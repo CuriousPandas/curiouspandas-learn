@@ -4975,6 +4975,265 @@ for (const deck of Object.values(DECKS).filter((d) => d.id.startsWith('tool-')))
   });
 }
 
+// ---- math: discrete maths (writer math-a)
+// Each lab is driven the way a learner would, the tempting wrong answer first, and every
+// assertion is on what the page shows. The numbers asserted here are the ones
+// tests/math-a-*.test.ts work out independently.
+{
+  const ticked = async (page, r, n) => {
+    const got = await page.locator(`${r} .m-steps li.done`).count();
+    if (got !== n) throw new Error(`${r}: ${got} mission steps ticked, expected ${n}`);
+  };
+  const runFirstCodeLab = async (page, re) => {
+    const lab = page.locator('[data-codelab]').first();
+    await lab.scrollIntoViewIfNeeded();
+    await lab.locator('[data-run]').click();
+    await expectText(page, '[data-codelab] >> nth=0 >> [data-out]', re);
+  };
+
+  await scenario('math-a-logic', '/learn/math/logic/', async (page) => {
+    const r = '[data-ttlab]';
+    await runFirstCodeLab(page, /False False False False True[\s\S]*True True True True False/);
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const compare = async (a, b = '') => { await page.fill(`${r} [data-a]`, a); await page.fill(`${r} [data-b]`, b); await page.click(`${r} [data-compare]`); };
+    const column = async (n) => (await page.locator(`${r} [data-rows] tr td:nth-child(${n})`).allInnerTexts()).join('');
+    await compare('p implies q');
+    await expectText(page, `${r} [data-verdict]`, /A is true on 3 of 4 rows/);
+    if (await column(3) !== 'TTFT') throw new Error(`p implies q showed the column ${await column(3)}`);
+    await expectText(page, `${r} [data-forms]`, /not p and not q or not p and q or p and q/);
+    await ticked(page, r, 1);
+    // The tempting belief: an implication reads the same backwards.
+    await compare('p implies q', 'q implies p');
+    await expectText(page, `${r} [data-verdict]`, /Not equivalent: A and B differ on 2 of 4 rows\. The first is p = F, q = T, where A is T and B is F/);
+    if (await page.locator(`${r} tr.tt-diff`).count() !== 2) throw new Error('two rows should be marked as differing');
+    if (await column(5) !== 'samedifferdiffersame') throw new Error(`the Same? column read ${await column(5)}`);
+    // A typo is refused in words, and the old table does not stay up as if it were the answer.
+    await compare('p implis q');
+    await expectText(page, `${r} [data-error]`, /Formula A: "implis" is not a word this lab knows/);
+    if (await page.locator(`${r} [data-rows] tr`).count() !== 0) throw new Error('a table stayed up after an unreadable formula');
+    await expectText(page, `${r} [data-verdict]`, /Nothing compared/);
+    // Enter in a box compares, as a form would.
+    await page.fill(`${r} [data-a]`, 'p implies q');
+    await page.fill(`${r} [data-b]`, 'not p or q');
+    await page.press(`${r} [data-b]`, 'Enter');
+    await expectText(page, `${r} [data-verdict]`, /agree on all 4 rows, so they are logically equivalent/);
+    if (await page.locator(`${r} [data-error]`).isVisible()) throw new Error('the error stayed up after a good formula');
+    // The inverse is the commonest wrong contrapositive: negated, not swapped.
+    await compare('p implies q', 'not p implies not q');
+    await expectText(page, `${r} [data-verdict]`, /Not equivalent/);
+    await ticked(page, r, 3);
+    await compare('p implies q', 'not q implies not p');
+    await ticked(page, r, 4);
+    // Negating both sides is the commonest wrong negation.
+    await compare('not (p implies q)', 'not p and not q');
+    await expectText(page, `${r} [data-verdict]`, /Not equivalent/);
+    await debriefHidden(page, r);
+    await compare('not (p implies q)', 'p and not q');
+    await debriefShows(page, r);
+    await expectText(page, `${r} .m-debrief`, /only one row can break it/);
+    // The argument forms the prose tells the learner to type.
+    await compare('((p implies q) and p) implies q');
+    await expectText(page, `${r} [data-verdict]`, /true on every row: a tautology/);
+    await compare('((p implies q) and q) implies p');
+    await expectText(page, `${r} [data-verdict]`, /A is true on 3 of 4 rows/);
+    await compare('a and b and c', 'd and e and f');
+    await expectText(page, `${r} [data-error]`, /Together those use 6 variables/);
+  });
+
+  await scenario('math-a-sets', '/learn/math/sets-and-functions/', async (page) => {
+    const r = '[data-rlab]';
+    await runFirstCodeLab(page, /\[1, 2, 3, 4, 5\]\s+\[3, 4\]\s+\[1, 2\]/);
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const rel = (a, b) => page.click(`${r} [data-rel] button[aria-label="(${a}, ${b})"]`);
+    const fn = (a, b) => page.click(`${r} [data-fn] button[aria-label="(${a}, ${b})"]`);
+    await expectText(page, `${r} [data-rel-out]`, /Reflexive: no\. \(1, 1\) is missing/);
+    for (const a of [1, 2, 3, 4]) await rel(a, a);
+    await expectText(page, `${r} [data-rel-sum]`, /an equivalence relation\. It sorts the set into 4 groups/);
+    await rel(1, 2); await rel(2, 1); await rel(2, 3);
+    await expectText(page, `${r} [data-rel-out]`, /Symmetric: no\. \(2, 3\) is in, but \(3, 2\) is not/);
+    await ticked(page, r, 0);
+    await rel(3, 2);
+    await expectText(page, `${r} [data-rel-out]`, /Transitive: no\. \(1, 2\) and \(2, 3\) are in, but \(1, 3\) is not/);
+    await ticked(page, r, 1);
+    if (await page.locator(`${r} [data-rel] button[aria-pressed="true"]`).count() !== 8) throw new Error('eight pairs should be ticked');
+    // Repair it into two groups.
+    await rel(2, 3); await rel(3, 2); await rel(3, 4); await rel(4, 3);
+    await expectText(page, `${r} [data-rel-sum]`, /It sorts the set into 2 groups: \{1, 2\}, \{3, 4\}/);
+    await ticked(page, r, 2);
+    await page.click(`${r} [data-clear-rel]`);
+    await expectText(page, `${r} [data-rel-sum]`, /0 of 16 pairs are in/);
+    for (const [a, b] of [[1, 1], [2, 2], [3, 3], [4, 4], [1, 2], [1, 3], [1, 4], [2, 3], [2, 4], [3, 4]]) await rel(a, b);
+    await expectText(page, `${r} [data-rel-sum]`, /an order \(a partial order\)/);
+    await ticked(page, r, 3);
+    // Functions: the sizes decide what is possible before anything is ticked.
+    await expectText(page, `${r} [data-fn-sum]`, /With 3 inputs and 4 outputs, no function can be onto/);
+    await fn('a', 1); await fn('b', 2);
+    await expectText(page, `${r} [data-fn-out]`, /A function: no\. c has no output/);
+    await fn('c', 2);
+    await expectText(page, `${r} [data-fn-out]`, /One-to-one: no\. b and c both go to 2/);
+    await ticked(page, r, 3);
+    await fn('c', 2); await fn('c', 3);
+    await expectText(page, `${r} [data-fn-out]`, /One-to-one: yes[\s\S]*Onto: no\. Nothing goes to 4/);
+    await ticked(page, r, 4);
+    await page.selectOption(`${r} [data-outputs]`, '2');
+    await expectText(page, `${r} [data-fn-sum]`, /no function can be one-to-one/);
+    // The columns that no longer exist are gone, not merely greyed.
+    if (await page.locator(`${r} [data-fn] button[aria-label="(a, 3)"]`).isVisible()) throw new Error('output 3 is still on screen with 2 outputs chosen');
+    await fn('a', 1); await fn('b', 2); await fn('c', 2);
+    await expectText(page, `${r} [data-fn-out]`, /Onto: yes/);
+    await ticked(page, r, 5);
+    await debriefHidden(page, r);
+    await page.selectOption(`${r} [data-outputs]`, '3');
+    await fn('a', 2); await fn('b', 3); await fn('c', 1);
+    await expectText(page, `${r} [data-fn-sum]`, /One-to-one and onto: a bijection/);
+    await debriefShows(page, r);
+    // Going back to 4 outputs finds that grid as it was left.
+    await page.selectOption(`${r} [data-outputs]`, '4');
+    if (await page.locator(`${r} [data-fn] button[aria-pressed="true"]`).count() !== 3) throw new Error('the 4-output grid lost its ticks');
+  });
+
+  await scenario('math-a-proof', '/learn/math/proof/', async (page) => {
+    const r = '[data-plab]';
+    await runFirstCodeLab(page, /first failure at n = 40\s+1681 is 41 x 41/);
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const test = async (n) => { await page.fill(`${r} [data-upto]`, String(n)); await page.click(`${r} [data-test]`); };
+    await test(39);
+    await expectText(page, `${r} [data-result]`, /Tested n = 0 to 39: 40 cases, no counterexample\. That is evidence, not proof: it says nothing about n = 40/);
+    await ticked(page, r, 1);
+    await test(40);
+    await expectText(page, `${r} [data-result]`, /Counterexample at n = 40: 40² \+ 40 \+ 41 = 1,681 = 41 × 41/);
+    await ticked(page, r, 2);
+    await page.fill(`${r} [data-upto]`, '');
+    await page.click(`${r} [data-test]`);
+    await expectText(page, `${r} [data-result]`, /Not tested\. For this claim, "test up to" has to be a whole number from 0 to 2,000/);
+    await page.selectOption(`${r} [data-claim]`, 'fermat');
+    await expectText(page, `${r} [data-result]`, /Nothing tested yet for this claim/);
+    await test(7);
+    await expectText(page, `${r} [data-result]`, /whole number from 0 to 6/);
+    await test(4);
+    await expectText(page, `${r} [data-result]`, /5 cases, no counterexample/);
+    await test(5);
+    await expectText(page, `${r} [data-result]`, /2\^\(2\^5\) \+ 1 = 4,294,967,297 = 641 × 6,700,417/);
+    await ticked(page, r, 3);
+    await page.selectOption(`${r} [data-claim]`, 'power');
+    await test(100);
+    await expectText(page, `${r} [data-result]`, /Counterexample at n = 3: 2\^3 = 8, which is less than 3² = 9/);
+    // The bench shows facts, and the verdict is the learner's.
+    const f = (id) => `${r} [data-formula="${id}"]`;
+    await expectText(page, `${f('plus-one')} [data-base]`, /the formula gives 2\. The sum of the first one number is 1/);
+    await expectText(page, `${f('plus-one')} [data-step]`, /the formula grows by k \+ 1\./);
+    await expectText(page, `${f('square')} [data-base]`, /the formula gives 1\./);
+    await expectText(page, `${f('square')} [data-step]`, /the formula grows by 2k\./);
+    await expectText(page, `${f('gauss')} [data-step]`, /the formula grows by k \+ 1\./);
+    // The tempting verdict: its step is flawless, so call it proved.
+    await page.selectOption(`${f('plus-one')} [data-verdict]`, 'proved');
+    await expectText(page, `${f('plus-one')} [data-feedback]`, /^Not quite\. Proved needs both halves/);
+    await page.selectOption(`${f('square')} [data-verdict]`, 'step-fails');
+    await expectText(page, `${f('square')} [data-feedback]`, /^Right\.[\s\S]*first wrong value is at n = 3/);
+    await page.selectOption(`${f('gauss')} [data-verdict]`, 'proved');
+    await expectText(page, `${f('gauss')} [data-feedback]`, /^Right\./);
+    await debriefHidden(page, r);
+    await page.selectOption(`${f('plus-one')} [data-verdict]`, 'base-fails');
+    await expectText(page, `${f('plus-one')} [data-feedback]`, /^Right\.[\s\S]*first wrong value is at n = 1/);
+    await debriefShows(page, r);
+    await expectText(page, `${r} .m-debrief`, /You need both halves/);
+  });
+
+  await scenario('math-a-counting', '/learn/math/counting/', async (page) => {
+    const r = '[data-clab]';
+    await runFirstCodeLab(page, /60 60[\s\S]*10 10/);
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const set = async (n, k) => { await page.fill(`${r} [data-n]`, String(n)); await page.fill(`${r} [data-k]`, String(k)); };
+    await expectText(page, `${r} [data-count]`, /^20 ways$/);
+    await expectText(page, `${r} [data-list]`, /^All 20 listed, using the digits 0 to 4: 01 {2}02/);
+    await set(10, 4);
+    // Without repeats first: the tempting reading of a PIN.
+    await expectText(page, `${r} [data-count]`, /^5,040 ways$/);
+    await ticked(page, r, 0);
+    await page.check(`${r} [data-repeats]`);
+    await expectText(page, `${r} [data-count]`, /^10,000 ways$/);
+    await expectText(page, `${r} [data-formula]`, /n\^k = 10\^4/);
+    await expectText(page, `${r} [data-list]`, /Too many to list here/);
+    await ticked(page, r, 1);
+    await set(8, 3);
+    await expectText(page, `${r} [data-count]`, /^512 ways$/);
+    await page.uncheck(`${r} [data-repeats]`);
+    await expectText(page, `${r} [data-count]`, /^336 ways$/);
+    await expectText(page, `${r} [data-formula]`, /8 × 7 × 6/);
+    await ticked(page, r, 2);
+    await page.uncheck(`${r} [data-ordered]`);
+    await expectText(page, `${r} [data-count]`, /^56 ways$/);
+    await expectText(page, `${r} [data-formula]`, /336 ÷ 6/);
+    const listed = await expectText(page, `${r} [data-list]`, /^All 56 listed/);
+    // The list is made by trying every pick, so count what is on the page, not what it says.
+    if ((listed.match(/\{/g) ?? []).length !== 56) throw new Error(`the page listed ${(listed.match(/\{/g) ?? []).length} teams, not 56`);
+    await ticked(page, r, 3);
+    await page.fill(`${r} [data-n]`, '');
+    await expectText(page, `${r} [data-count]`, /Not counted/);
+    await debriefHidden(page, r);
+    await set(52, 5);
+    await expectText(page, `${r} [data-count]`, /^2,598,960 ways$/);
+    await debriefShows(page, r);
+    await set(3, 5);
+    await expectText(page, `${r} [data-count]`, /^0 ways$/);
+    await expectText(page, `${r} [data-formula]`, /no way to pick 5 different things from 3/);
+    // The largest count the lab can show still fits a phone-width card.
+    await page.check(`${r} [data-ordered]`);
+    await page.check(`${r} [data-repeats]`);
+    await set(60, 60);
+    await expectText(page, `${r} [data-count]`, /^48,873,677,980,689,257,[\d,]+ ways$/);
+  });
+
+  await scenario('math-a-modular', '/learn/math/modular-arithmetic/', async (page) => {
+    const r = '[data-mlab]';
+    await runFirstCodeLab(page, /week 2048 is broadcast as 0/);
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const calc = async (m, op, a, b) => {
+      await page.fill(`${r} [data-m]`, String(m));
+      await page.selectOption(`${r} [data-op]`, op);
+      await page.fill(`${r} [data-a]`, String(a));
+      await page.fill(`${r} [data-b]`, String(b));
+      await page.click(`${r} [data-calc]`);
+    };
+    await calc(12, 'add', 9, 100);
+    await expectText(page, `${r} [data-result]`, /^9 \+ 100 lands on 1 on a clock of 12\.$/);
+    await expectText(page, `${r} [data-work]`, /109 = 9 × 12 \+ 1\. 9 full laps, then 1 more/);
+    // The picture is drawn from the same numbers: 12 marks and a ring, and the answer in words for a screen reader.
+    if (await page.locator(`${r} [data-face] circle`).count() !== 13) throw new Error('a 12-position clock should draw 12 marks and a ring');
+    const alt = await page.locator(`${r} [data-face-title]`).textContent();
+    if (!/12 positions, numbered 0 to 11\. Marked: 9, where the first number sits, and 1, the answer/.test(alt)) throw new Error(`the clock's text alternative reads: ${alt}`);
+    await ticked(page, r, 1);
+    await calc(26, 'times', 7, 4);
+    await expectText(page, `${r} [data-result]`, /^7 × 4 lands on 2 on a clock of 26\.$/);
+    await ticked(page, r, 1);
+    await expectText(page, `${r} [data-extra]`, /\[1\][\s\S]*A 1 appears, at 7 × 15/);
+    await calc(26, 'times', 7, 15);
+    await expectText(page, `${r} [data-work]`, /7 × 15 = 105, and 105 = 4 × 26 \+ 1/);
+    await ticked(page, r, 2);
+    await calc(26, 'times', 2, 5);
+    await expectText(page, `${r} [data-extra]`, /No 1 appears, so nothing undoes multiplying by 2 here\. The reason: 2 and 26 share the factor 2/);
+    const row = await page.locator(`${r} [data-extra]`).innerText();
+    if (/\[1\]/.test(row)) throw new Error('times 2 on a clock of 26 showed a 1 in its row');
+    await ticked(page, r, 3);
+    await debriefHidden(page, r);
+    await calc(1, 'add', 2, 3);
+    await expectText(page, `${r} [data-result]`, /Not calculated: the clock size has to be a whole number from 2 to 60/);
+    await calc(10, 'power', 7, 4);
+    await expectText(page, `${r} [data-work]`, /7 \^ 4 = 2,401, and 2,401 = 240 × 10 \+ 1/);
+    await debriefHidden(page, r);
+    await calc(10, 'power', 7, 2026);
+    await expectText(page, `${r} [data-result]`, /^7 \^ 2,026 lands on 9 on a clock of 10\.$/);
+    await expectText(page, `${r} [data-work]`, /The full number is not shown, and is never needed[\s\S]*11 rounds of repeated squaring/);
+    await expectText(page, `${r} [data-extra]`, /on this clock: 7, 9, 3, 1\. Then it starts again: the pattern repeats every 4/);
+    await debriefShows(page, r);
+    await expectText(page, `${r} .m-debrief`, /2026 leaves 2 when divided by 4/);
+    // The biggest clock still draws and still fits.
+    await calc(60, 'power', 2, 50);
+    await expectText(page, `${r} [data-extra]`, /After the first 1, the pattern repeats every 4/);
+    if (await page.locator(`${r} [data-face] circle`).count() !== 61) throw new Error('a 60-position clock should draw 60 marks and a ring');
+  });
+}
+
 await browser.close();
 server?.kill();
 

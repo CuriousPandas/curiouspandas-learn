@@ -1,0 +1,209 @@
+---
+title: Sets, relations and functions
+summary: Are there more whole numbers than square numbers? Galileo asked in 1638 and gave up on the question. Learn the three structures nearly everything in computing is made of, build relations and functions pair by pair, and see how pairing things off answers him.
+minutes: 22
+xp: 55
+tiers: [browser]
+builds_on: [math/logic]
+sources:
+  - title: Wikipedia - Galileo's paradox (the 1638 argument, and the quotation from Two New Sciences)
+    url: https://en.wikipedia.org/wiki/Galileo%27s_paradox
+  - title: Oscar Levin - Discrete Mathematics, An Open Introduction, 4th edition, section 5.1 Sets (free)
+    url: https://discrete.openmathbooks.org/dmoi4/sec_structures-sets.html
+  - title: Oscar Levin - Discrete Mathematics, An Open Introduction, section 5.2 Functions (free)
+    url: https://discrete.openmathbooks.org/dmoi4/sec_structures-functions.html
+  - title: Oscar Levin - Discrete Mathematics, An Open Introduction, section 2.6 Relations and Graphs (free)
+    url: https://discrete.openmathbooks.org/dmoi4/sec_gt-relations.html
+---
+
+Are there more whole numbers than square numbers?
+
+The obvious answer is yes. The squares are 1, 4, 9, 16 and so on, and most numbers aren't one of them: among the first hundred numbers only ten are squares, and they get rarer as you go.
+
+But try pairing them off. Give 1 its square, 1. Give 2 its square, 4. Give 3 the 9, and carry on:
+
+| Number | 1 | 2 | 3 | 4 | 5 | 6 | ... |
+|---|---|---|---|---|---|---|---|
+| Its square | 1 | 4 | 9 | 16 | 25 | 36 | ... |
+
+Every number gets a square of its own, and every square is taken by exactly one number. Nothing is left over on either side. That looks like two collections of the same size.
+
+Galileo set out this puzzle in 1638, in his last scientific book, *Two New Sciences*, and it's now called Galileo's paradox. His way out was to stop asking. In the passage as Wikipedia's article quotes it, "the attributes "equal", "greater", and "less", are not applicable to infinite, but only to finite, quantities."
+
+The modern answer is different, and it needs three ideas that are worth having for their own sake, because nearly every structure in computing is one of them: a **set**, a **relation**, or a **function**. This lesson builds each one, and comes back to Galileo at the end.
+
+## Sets
+
+A **set** is a collection of things where only one question matters: is this thing in it, or not? Levin's free textbook calls it "an unordered collection of objects." So two details that matter in a list don't matter here. There's no order, and nothing is in twice.
+
+Sets are written with curly brackets: `{1, 2, 3}`. The things in a set are its **elements**. The number of elements is its **cardinality**, or size. The set with nothing in it is the **empty set**.
+
+The ways of combining sets are the connectives of [the logic lesson](/learn/math/logic/) under other names:
+
+| Name | Written | Contains x when | In Python |
+|---|---|---|---|
+| Union | A ∪ B | x is in A **or** x is in B | `A.union(B)` |
+| Intersection | A ∩ B | x is in A **and** x is in B | `A.intersection(B)` |
+| Difference | A ∖ B | x is in A and **not** in B | `A - B` |
+
+And `A` is a **subset** of `B` when every element of A is also in B. That's an implication: for every x, "x is in A" implies "x is in B". It's the reason the empty set is a subset of every set: there's no element to break the promise.
+
+Python has sets built in. The last line builds a set from a rule, "the numbers below 20 that divide exactly by 3", the way mathematics does when it writes a set as a rule:
+
+<CodeLab code={`a = {1, 2, 3, 4}
+b = {3, 4, 5}
+
+print(sorted(a.union(b)))
+print(sorted(a.intersection(b)))
+print(sorted(a - b))
+print(3 in a, 5 in a)
+print({1, 2}.issubset(a), a.issubset(b))
+print(len({1, 1, 2, 2, 2}))
+
+threes = {n for n in range(20) if n % 3 == 0}
+print(sorted(threes))
+`} />
+
+### How many subsets?
+
+The set of all the subsets of a set is its **power set**. To build a subset you make one yes-or-no decision per element: in, or out. So a set with `n` elements has `2 × 2 × ... × 2` subsets, which is `2ⁿ`. It's the same count as the rows of a truth table with `n` variables, for the same reason.
+
+This program starts with one subset, the empty one, and for each new element doubles the list: every subset so far, with and without the newcomer.
+
+<CodeLab code={`subsets = [[]]
+for item in ["a", "b", "c"]:
+    subsets = subsets + [s + [item] for s in subsets]
+    print(item, len(subsets))
+
+print(subsets)
+`} />
+
+### Pairs
+
+One more way to combine two sets: the **Cartesian product** `A × B` is the set of every ordered pair `(a, b)` with `a` from A and `b` from B. A pair is ordered, so `(1, 2)` and `(2, 1)` are different. If A has 3 elements and B has 4, there are 3 × 4 = 12 pairs, which is where the name "product" comes from. A chessboard's squares are a product: 8 columns times 8 rows.
+
+## Relations
+
+Pick a set of pairs, any pairs, and you have a **relation**. Levin again: "A binary relation is a set of ordered pairs." That's the whole definition. "Is less than" on the numbers 1 to 4 is the set `{(1, 2), (1, 3), (1, 4), (2, 3), (2, 4), (3, 4)}`. A table with two columns, such as who follows whom, is a set of pairs too. So is a road map: which towns have a road between them. Draw a relation as dots with a line for each pair and you have a **graph**, which [the graphs lesson](/learn/algorithms/graphs/) is about.
+
+Because a relation on a 4-element set is any subset of its 16 pairs, there are 2¹⁶ = 65,536 of them. Most have no pattern. The useful ones have some of these four properties:
+
+| Property | Meaning | Example |
+|---|---|---|
+| **Reflexive** | Everything is related to itself | "is the same age as" |
+| **Symmetric** | If a is related to b, then b is related to a | "is a sibling of" |
+| **Antisymmetric** | Two different things are never related both ways | "is at most" |
+| **Transitive** | If a is related to b and b to c, then a is related to c | "is an ancestor of" |
+
+Each property is an "if ... then" or "for every" claim about the pairs, so each can be broken by one counterexample. The lab finds it for you.
+
+Two combinations matter most:
+
+- Reflexive, symmetric and transitive together make an **equivalence relation**. It sorts the set into groups, called **equivalence classes**, with everything in exactly one group. "Has the same remainder when divided by 2" sorts the whole numbers into odd and even.
+- Reflexive, antisymmetric and transitive together make an **order**, strictly a **partial order**, because some pairs may not be comparable at all. "Is at most" is one. So is "is a subset of".
+
+## Functions
+
+A **function** from a set A to a set B is a relation with one rule: every element of A appears in exactly one pair. Each input has one output, never none and never two. A is the **domain**, the inputs. B is the **codomain**, the outputs that are allowed. The **range** is the outputs that are really used, and it can be smaller than the codomain.
+
+Three more words say how the inputs and outputs line up. Levin's definitions:
+
+- **One-to-one** (injective): "every element of the codomain is the image of at most one element from the domain." No two inputs share an output.
+- **Onto** (surjective): "every element of the codomain is the image of at least one element from the domain." Nothing in the codomain is missed.
+- A **bijection** "is a function that is both an injection and surjection." Everything pairs off exactly.
+
+## Try it
+
+Build some. The top grid is a relation on a four-element set, and the bottom one is a function from three inputs. The lab reads the properties off whatever you tick.
+
+<RelationLab />
+
+## Why bijections matter
+
+In the lab, the sizes of the two sets decided what was possible before you ticked anything. Three inputs can't go one-to-one into two outputs, and can't cover four. A bijection needed three and three.
+
+Turn that round and it's a way to compare sizes **without counting**: if there's a bijection between two sets, they have the same number of elements. To check that a room has as many chairs as people, you don't count either. You ask everyone to sit down and look for anything left over.
+
+Whether a function is one-to-one depends on its domain as much as on its rule. Squaring is one-to-one on the numbers from 0 up, and not once negative numbers are allowed in, because -3 and 3 land in the same place:
+
+<CodeLab code={`def square(x):
+    return x * x
+
+def one_to_one(f, inputs):
+    outputs = [f(x) for x in inputs]
+    return len(set(outputs)) == len(outputs)
+
+print(one_to_one(square, range(0, 10)))
+print(one_to_one(square, range(-5, 6)))
+print(square(-3), square(3))
+`} />
+
+A function that isn't one-to-one can't be undone: given the output 9, you can't say whether the input was 3 or -3. Only a bijection has an **inverse**, a function that runs it backwards. That's the difference between encrypting, which has to be undone, and [hashing](/learn/security/passwords-and-hashing/), which is built not to be.
+
+## Back to Galileo
+
+"Give each number its square" is a function from the whole numbers 1, 2, 3, ... to the square numbers. It's one-to-one, because two different positive numbers have different squares. It's onto, because every square is the square of something. So it's a bijection.
+
+By the chairs-and-people test, the two sets are the same size. And one of them is a part of the other with pieces missing. Both of Galileo's observations were right. What fails is the feeling that a part must be smaller than the whole, which is true of every finite set and of no infinite one.
+
+Wikipedia's article says that in the nineteenth century the mathematician Georg Cantor "found a framework" in which "it is possible to define comparisons amongst infinite sets in a meaningful way". That framework is the one in this lesson: two sets are the same size when there's a bijection between them. It works for finite sets, where it agrees with counting, and it keeps working where counting can't finish.
+
+<Callout kind="trap">
+A function in a program isn't always a function in this sense. A mathematical function gives the same output for the same input, every time, and does nothing else. A piece of code called a "function" may read the clock, a file or a random number, and return something different on each call. When a result is saved and reused to avoid computing it again, the code is being trusted to be a function in the mathematical sense, and if it isn't, the saved answer is stale and nothing reports it.
+</Callout>
+
+<Callout kind="real">
+A Python `set` follows the idea closely, with limits the idea doesn't have. It has to be finite and fit in memory, so "the set of all whole numbers" can't be one. Its elements have to be values that can't change, so a set can hold numbers, text and tuples, and it can't hold a list or another ordinary set. The Relation Lab is small on purpose too: four elements, 16 pairs, every property checked by looking at all of them. That works because the set is tiny. A relation on a million elements has a trillion possible pairs, and real systems never list them: they keep only the pairs that are in, in a table or a graph.
+</Callout>
+
+<GoDeeper title="Countable and uncountable, and why the power set is always bigger">
+A set is **countably infinite** if there's a bijection between it and the whole numbers 1, 2, 3, .... The squares are, by the pairing above. So are the even numbers (pair n with 2n), and so are all the integers, negative ones included: list them as 0, 1, -1, 2, -2, 3, -3, ... and every integer gets a position.
+
+Not every infinite set is countable. **Cantor's diagonal argument** shows the set of all infinite sequences of 0s and 1s is not. Suppose you had a list pairing each whole number with a sequence. Build a new sequence whose first digit differs from the first digit of sequence 1, whose second digit differs from the second digit of sequence 2, and so on. It differs from the n-th sequence in the n-th place, for every n, so it isn't anywhere in the list. So no list contains them all, and this set is strictly bigger than the whole numbers. It's a proof by contradiction, a method [the next lesson](/learn/math/proof/) covers.
+
+The same idea gives **Cantor's theorem**: no function from a set A to its power set is onto, so the power set is always strictly bigger. Given any function f from A to the subsets of A, let D be the set of elements x that are not in f(x). If D were f(d) for some d, then d would be in D exactly when d is not in D. For a finite set this is the count from earlier: 2ⁿ is more than n.
+
+An equivalence relation and a **partition**, a splitting of a set into non-overlapping groups that cover it, are the same information. The relation gives the groups as its classes, and the groups give the relation "is in the same group as". This lesson's tests check that on all 15 equivalence relations a four-element set has.
+
+Functions **compose**: doing f and then g is a function, written g ∘ f. The composition of two one-to-one functions is one-to-one, of two onto functions is onto, and so of two bijections is a bijection. That's why "is the same size as" is transitive.
+</GoDeeper>
+
+<Quiz
+  id="math-sets-1"
+  q="A set has 10 elements. How many subsets does it have, counting the empty set and the set itself?"
+  options={["20, two for each element", "100, ten times ten", "1,024, because each element is either in or out, and that is ten two-way choices"]}
+  answer={2}
+  explain="Each element is a separate yes-or-no decision, so the choices multiply: 2 × 2 × ... ten times, which is 1,024. It's the same count as the rows of a truth table with ten variables."
+/>
+
+<Quiz
+  id="math-sets-2"
+  q="On a social site, 'follows' is a relation between accounts. Ana follows Ben, and Ben follows Cy. Which property would have to hold for you to conclude that Ana follows Cy?"
+  options={["Symmetric", "Transitive", "Reflexive"]}
+  answer={1}
+  explain="Transitive means a chain of two pairs always comes with the shortcut pair. 'Follows' usually isn't transitive, and it usually isn't symmetric either, since Ben needn't follow Ana back. Naming the property tells you which conclusions you're allowed to draw."
+/>
+
+<Quiz
+  id="math-sets-3"
+  q="A function turns every possible password into a 4-digit number. There are far more than 10,000 possible passwords. What can you say for certain?"
+  options={["It is a bijection, since every password gets a number", "It cannot be one-to-one: some two passwords must get the same number", "It cannot be a function, since two passwords might get the same number"]}
+  answer={1}
+  explain="With more inputs than outputs, two inputs have to share an output, however the function is built. It's still a function: each password gets exactly one number. Sharing outputs breaks one-to-one, not the definition of a function."
+/>
+
+<Quiz
+  id="math-sets-4"
+  q="Why are there exactly as many even numbers as whole numbers, in the sense this lesson uses?"
+  options={["Because both are infinite, and all infinite sets are the same size", "Because pairing each whole number n with 2n is a bijection: every whole number gets one even number and every even number is used once", "There aren't: the even numbers are half of the whole numbers"]}
+  answer={1}
+  explain="Same size means a bijection exists, and n to 2n is one. The first option reaches the right answer for a reason nothing here supports: this lesson never showed that all infinite sets are the same size, and they aren't. The third applies a rule that holds only for finite sets."
+/>
+
+## What to remember
+
+- A set is an unordered collection with no repeats. Union, intersection and difference are `or`, `and` and `not` applied to membership.
+- A set with `n` elements has `2ⁿ` subsets. The pairs from two sets number the product of their sizes.
+- A relation is a set of pairs. Reflexive, symmetric and transitive together sort a set into groups. Swap symmetric for antisymmetric and you have an order.
+- A function gives each input exactly one output. One-to-one means no shared outputs, onto means none missed, and a bijection is both.
+- Two sets are the same size when there's a bijection between them. That works without counting, and it's the answer to Galileo.
