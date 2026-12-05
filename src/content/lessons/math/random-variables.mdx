@@ -26,7 +26,7 @@ That average has a name, and it's the main idea of this lesson.
 
 ## A random variable is a number that depends on chance
 
-[The last two lessons](/learn/math/chance/) dealt in events: things that happen or don't. A **random variable** attaches a number to every outcome. Roll two dice and "the sum" is a random variable. So is "the bigger of the two", and so is "1 if it's a double, else 0".
+[The lesson on chance](/learn/math/chance/) dealt in events: things that happen or don't. A **random variable** attaches a number to every outcome. Roll two dice and "the sum" is a random variable. So is "the bigger of the two", and so is "1 if it's a double, else 0".
 
 That last kind, worth 1 when an event happens and 0 when it doesn't, is called an **indicator**. It looks too plain to matter and turns out to be one of the most useful tools in the subject.
 
@@ -97,8 +97,8 @@ The binomial's mean is linearity again: it's a sum of n indicators, each with me
 
 Other variables are **continuous**: a waiting time or a height can be any number in a range. Then the chance of any one exact value is 0, and the useful question is the chance of landing in an interval. The tool for that is the **cumulative distribution function**, F(x) = P(X ≤ x). The chance of landing between a and b is F(b) - F(a).
 
-- **Uniform** on 0 to 1: every equal-width slice is equally likely. F(x) = x.
-- **Exponential**: the waiting time for an event that is equally likely to happen at any moment. With an average wait of 1, F(x) = 1 - e^(-x), so the chance of waiting more than 3 times the average is e^(-3), about 5%.
+- **Uniform** on 0 to 1: every equal-width slice is equally likely. F(x) = x. Its mean is 1/2 and its variance is 1/12.
+- **Exponential**: the waiting time for an event that is equally likely to happen at any moment. With an average wait of 1, F(x) = 1 - e^(-x), so the chance of waiting more than 3 times the average is e^(-3), about 5%. Its mean and its variance are both 1. This is the lab's "Waiting time".
 - **Normal**: the bell curve, set by its mean and standard deviation. About 68.3% of it lies within one standard deviation of the mean, 95.4% within two and 99.7% within three.
 
 ## Try it
@@ -109,9 +109,9 @@ The lab draws samples from a seed. Pick a variable, choose how many values to av
 
 ## The two laws you watched
 
-**The law of large numbers.** The MIT notes in the sources state it informally: "The average of many independent samples is (with high probability) close to the mean of the underlying distribution." With seed 1, the lab's first 100 die rolls average 3.36 and its 10,000 rolls average 3.4856, against a true 3.5. That is one seed, and another gives other numbers, but the tightening is the law.
+**The law of large numbers.** The MIT notes in the sources state it informally: "The average of many independent samples is (with high probability) close to the mean of the underlying distribution." With seed 1, the lab's first 100 die rolls average 3.360 and its 10,000 rolls average 3.486, against a true 3.5. That is one seed, and another gives other numbers, but the tightening is the law.
 
-**The central limit theorem.** The same notes: "the sum or average of many independent copies of a random variable is approximately a normal random variable." It did not matter that "rolls until a 6" is lopsided. Averages of 30 of them made a bell. The theorem also says how wide the bell is: if one value has standard deviation s, the average of n of them has standard deviation s divided by the square root of n, called the **standard error**. For the waiting time, s is about 5.48, so averages of 30 have a standard error of exactly 1.
+**The central limit theorem.** The same notes: "the sum or average of many independent copies of a random variable is approximately a normal random variable." It did not matter that "rolls until a 6" is lopsided. Averages of 30 of them made a bell. The theorem also says how wide the bell is: if one value has standard deviation s, the average of n of them has standard deviation s divided by the square root of n, called the **standard error**. For rolls until a 6, s is about 5.48, so averages of 30 have a standard error of exactly 1.
 
 <Callout kind="trap" title="Three things these laws don't say">
 **Nothing is "due".** After ten rolls with no six, the chance of a six on the next roll is still 1/6. Averages settle because the mass of later rolls swamps an early streak, not because the dice make up for it.
@@ -123,7 +123,7 @@ The lab draws samples from a seed. Pick a variable, choose how many values to av
 
 ## Two variables at once
 
-Take two random variables from the same roll: X, the first die, and S, the sum. A table of P(X = x and S = s) for every pair is their **joint distribution**. Add up a row or a column and you get a **marginal** distribution: X alone, or S alone. Pick one row and rescale it to add up to 1, and you have a **conditional** distribution: S given that X is 6, say. (It is the same row-and-column reading as the table in the [Bayes lab](/learn/math/bayes/).)
+Take two random variables from the same roll: X, the first die, and S, the sum. A table of P(X = x and S = s) for every pair is their **joint distribution**. Add up a row or a column and you get a **marginal** distribution: X alone, or S alone. Pick one row and rescale it to add up to 1, and you have a **conditional** distribution: S given that X is 6, say. (If you have done the [Bayes lesson](/learn/math/bayes/), its lab's table is read the same way, by rows and columns. Nothing here depends on it.)
 
 A conditional distribution has an expected value like any other, the **conditional expectation**. The code works out E[S given X = x] for each x by keeping only the outcomes where the first die is x.
 
@@ -146,7 +146,7 @@ Knowing the first die moves the expected sum from 7 to x + 3.5. Two random varia
 ## Where a programmer meets this
 
 - **Hash tables.** Put n keys into m buckets, evenly at random. How many other keys share your key's bucket? Give each other key an indicator, "lands in my bucket", with mean 1/m, and add: (n - 1)/m. That one line is the reason a [hash table](/learn/algorithms/hash-tables/) lookup takes about the same time however many keys it holds, as long as the buckets grow with the keys.
-- **Randomised algorithms.** [Quicksort with a random pivot](/learn/algorithms/sorting/) has a running time that is itself a random variable. Saying it is fast "on average" is a statement about its expected value, over the algorithm's own coin flips, for any input.
+- **Randomised algorithms.** [Quicksort with a random pivot](/learn/algorithms/sorting/) has a running time that is itself a random variable. Saying it is fast "on average" is a statement about its expected value, over the algorithm's own coin flips, for any fixed input whose values are all different. The sorting lesson shows what repeated values do to that.
 - **Retries and timeouts.** The geometric distribution is what a retry loop does, and the exponential is the simplest model of time between arrivals.
 - **Simulation.** When a sum is too hard to do exactly, draw samples and average. The law of large numbers is why that works and the standard error is how far to trust it.
 
@@ -161,7 +161,7 @@ Both laws are about independent draws from one unchanging distribution. Real dat
 
 **Central limit theorem.** With the same setup and standard deviation s, the standardised average (An - m) / (s / √n) has a distribution that approaches the standard normal as n grows. "Approaches" hides a real question, how big n must be, and the answer depends on how lopsided the starting distribution is. The lab lets you see it: averages of 2 dice are a triangle, and averages of 5 scratch cards are nowhere near a bell.
 
-**For continuous variables** the sums become integrals: a density f(x) plays the part of the probability table, F(x) is the area under f to the left of x, and E[X] is the integral of x f(x). The trail's lesson on [integrals](/learn/math/adding-up-slices/) is what that needs.
+**For continuous variables** the sums become integrals: a density f(x) plays the part of the probability table, F(x) is the area under f to the left of x, and E[X] is the integral of x f(x). For the uniform on 0 to 1 the density is 1 across the range, so E[X] is the integral of x from 0 to 1, which is 1/2, and E[X²] is the integral of x², which is 1/3. The variance is E[X²] minus the square of the mean: 1/3 - 1/4 = 1/12. Joint, marginal and conditional distributions carry over in the same way, with a joint density over the plane and integrals where the tables had row and column sums; this lesson does not work one through. The trail's lesson on [integrals](/learn/math/adding-up-slices/) is what that needs.
 
 **Expected utility.** Expected value in money is not always what a sensible person maximises. Insurance has a negative expected value in money for the buyer, and people rightly buy it, because a rare ruinous loss costs them more than its size in coins suggests. Decision theory handles this by attaching a **utility** to each outcome, a number for how much it is worth to you, and choosing the action with the highest expected utility. The arithmetic is the same sum as above with utilities in place of coins. An agent that plans under uncertainty is doing this sum.
 

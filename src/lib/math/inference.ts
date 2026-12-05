@@ -4,7 +4,7 @@
 //   exact*      what a procedure does in the long run, summed over every possible sample
 //               with its binomial probability. No random numbers involved.
 //   simulate*   one seeded random run of the same procedure.
-// Each simulate function has an exact twin, and tests/math-b-inference.test.ts holds the
+// Each simulate function has an exact twin, and tests/math-b-stats.test.ts holds the
 // simulations to them. That is how a wrong p-value formula would be caught: the exact
 // false-positive rate of a correct 5% test on identical pages has to come out near 5%.
 

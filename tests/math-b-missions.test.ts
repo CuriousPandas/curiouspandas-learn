@@ -219,3 +219,56 @@ test('regression: a near-miss line counts, a line good on another dataset does n
   assert.equal(ticked(REGRESSION_MISSION, s), 2, 'degrees tried on the quartet are not degrees tried on the curve');
   assert.throws(() => l.setDegree(4), /not on offer/);
 });
+
+// ---- wording pinned by the accuracy review (Maths review part 2) ------------------------------
+
+test('bayes step 3 does not claim one number alone does it: 100% with 99.9% passes where 99.9% alone fails (M2-12)', () => {
+  // Original failure: the step read "Only one of its two numbers can get you there" and the
+  // debrief "Sensitivity could not rescue it", while sensitivity 100% + specificity 99.9%
+  // ticks the step (50.03%) and specificity 99.9% on its own does not (49.77%). A learner on
+  // that route needed both numbers and was told one was irrelevant.
+  const both = BAYES_MISSION.setup();
+  both.lab.set('prev', '1000'); both.lab.set('sens', '99'); both.lab.set('spec', '99');
+  both.lab.set('prev', '100'); both.lab.set('prev', '1000');
+  both.lab.set('spec', '99.9');
+  assert.equal(ticked(BAYES_MISSION, both), 2, 'specificity 99.9% alone: 49.77%');
+  both.lab.set('sens', '100');
+  assert.equal(ticked(BAYES_MISSION, both), 3, 'with sensitivity 100% as well: 50.03%');
+  const step = BAYES_MISSION.steps[2].text;
+  assert.doesNotMatch(step, /only one/i);
+  assert.match(step, /Sensitivity alone can't get you there/);
+  assert.doesNotMatch(BAYES_MISSION.debrief, /Sensitivity could not rescue/);
+  assert.match(BAYES_MISSION.debrief, /Sensitivity alone could not rescue it/);
+  // And the claim that is made stays true: no sensitivity on the menu passes with specificity 99%.
+  for (const sens of ['70', '90', '99', '100']) {
+    const s = BAYES_MISSION.setup();
+    s.lab.set('prev', '1000'); s.lab.set('spec', '99'); s.lab.set('sens', sens);
+    assert.ok(!BAYES_MISSION.steps[2].done(s), `sensitivity ${sens}% alone passed`);
+  }
+});
+
+test('the A/B debrief does not assert a count the learner may not have drawn (M2-09)', () => {
+  // Original failure: "about 95 of your 100 intervals contained the true rate", whatever was
+  // drawn. At 200 visitors, where the lesson sends the learner, seed 1 draws 86 of 100 and the
+  // recipe's exact coverage is 92.7%.
+  const s = AB_MISSION.setup();
+  const strip = s.lab.strip(200, 1);
+  assert.equal(strip.covered, 86);
+  assert.equal((strip.exact * 100).toFixed(1), '92.7');
+  assert.doesNotMatch(AB_MISSION.debrief, /about 95 of/);
+  assert.match(AB_MISSION.debrief, /most of your 100 intervals contained the true rate/);
+  // "Most" holds for every size and the first twenty seeds; "under 95% when the sample is small" holds at 200.
+  for (const n of [200, 1000, 5000]) for (let seed = 1; seed <= 20; seed++) assert.ok(AB_MISSION.setup().lab.strip(n, seed).covered > 75);
+  assert.ok(strip.exact < 0.95);
+});
+
+test('the random-variables debrief names the variable by its menu label (M2-08)', () => {
+  // Original failure: "The waiting-time variable is lopsided", when the lab's menu has a
+  // different variable labelled exactly "Waiting time" (exponential, standard deviation 1).
+  assert.doesNotMatch(SHAPE_MISSION.debrief, /waiting-time/i);
+  assert.match(SHAPE_MISSION.debrief, /"Rolls until a 6" is lopsided/);
+});
+
+test('the chance debrief does not call exclusive events the opposite of independent (M2-07)', () => {
+  assert.doesNotMatch(CHANCE_MISSION.debrief, /are the opposite/);
+});

@@ -5292,7 +5292,7 @@ for (const deck of Object.values(DECKS).filter((d) => d.id.startsWith('tool-')))
     await pick(page, `${r} [data-b]`, 'double');
     await pick(page, `${r} [data-a]`, 'sum7');
     await row('A and B', /0 of 36\s+0\s+0\.0%/);
-    await expectText(page, `${r} [data-verdict]`, /^Not independent, and as far from it as two events get/);
+    await expectText(page, `${r} [data-verdict]`, /^Not independent: they can't both happen, so knowing B happened drops A from 1\/6 to 0/);
     await pick(page, `${r} [data-b]`, 'first6');
     await expectText(page, `${r} [data-verdict]`, /^Independent\. P\(A and B\) = 1\/36, and P\(A\) × P\(B\) = 1\/6 × 1\/6 = 1\/36/);
     await notDone(page, r);
@@ -5427,6 +5427,8 @@ for (const deck of Object.values(DECKS).filter((d) => d.id.startsWith('tool-')))
   await scenario('math-samples-and-tests', '/learn/math/samples-and-tests/', async (page) => {
     await runCode(page, 0, /^\(8\.1, 11\.9\)\n\(4\.1, 15\.9\)\n\(9\.4, 10\.6\)\n1\.43 beyond 1\.96\? False\n3\.2 beyond 1\.96\? True/);
     await runCode(page, 1, /^0\.35\n0\.1 0\.011\n0\.2 0\.296\n0\.35 1\.0\n0\.5 0\.401\n0\.7 0\.006/);
+    // The MAP estimate, pulled towards the prior's 10% with 20 visitors and much less with 200.
+    await runCode(page, 2, /^7 of 20:\s+maximum likelihood 0\.35 MAP 0\.225\n70 of 200: maximum likelihood 0\.35 MAP 0\.327/);
     const r = '[data-ablab]';
     await page.locator(r).scrollIntoViewIfNeeded();
     const batch = async (re) => { await page.click(`${r} [data-batch]`); return expectText(page, `${r} [data-many]`, re, 20000); };

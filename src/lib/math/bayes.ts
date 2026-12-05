@@ -136,7 +136,7 @@ const is99 = (s: Seen) => s.sens === '99' && s.spec === '99';
 export const sawHeadline = (l: BayesLab) => l.seen.some((s) => s.prev === '1000' && is99(s));
 /** The same 99%/99% test made trustworthy by who gets tested, not by a better test. */
 export const sawBaseRateFix = (l: BayesLab) => l.seen.some((s) => is99(s) && s.ppv !== null && cmp(s.ppv, HALF) >= 0);
-/** At 1 in 1,000, a positive that is more likely right than wrong. Only specificity gets there. */
+/** At 1 in 1,000, a positive that is more likely right than wrong. Sensitivity alone never gets there: specificity 99.99% does, and so does 99.9% together with sensitivity 100%. */
 export const sawSpecificityFix = (l: BayesLab) => l.seen.some((s) => s.prev === '1000' && s.ppv !== null && cmp(s.ppv, HALF) > 0);
 export const sawRetest = (l: BayesLab) => l.retests.some((s) => s.prev === '1000' && is99(s));
 export const sawTown = (l: BayesLab) => l.towns.some((s) => s.prev === '1000' && is99(s) && s.town.people >= 100000);

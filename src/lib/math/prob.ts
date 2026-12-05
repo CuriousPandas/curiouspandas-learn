@@ -127,7 +127,10 @@ export function verdict(p: Pair): string {
   if (p.nA === 0 || p.nB === 0) return `"${p.nA === 0 ? A : B}" can't happen: no outcome is in it. An impossible event is independent of everything by the definition, which is correct and tells you nothing.`;
   const given = p.aGivenB!;
   if (p.independent) return `Independent. P(A and B) = ${show(p.pBoth)}, and P(A) × P(B) = ${show(p.pA)} × ${show(p.pB)} = ${show(mul(p.pA, p.pB))}. Knowing B happened leaves A where it was: P(A given B) = ${show(given)} = P(A).`;
-  if (p.exclusive) return `Not independent, and as far from it as two events get: they can't both happen, so knowing B happened drops A from ${show(p.pA)} to 0. Mutually exclusive is not the same as independent.`;
+  // No superlative here. This once read "as far from it as two events get", which is false:
+  // "Sum is 7" and "A double" exclude each other, yet learning that one did NOT happen barely
+  // moves the other (1/6 to 1/5). An event and its opposite are the pair settled both ways.
+  if (p.exclusive) return `Not independent: they can't both happen, so knowing B happened drops A from ${show(p.pA)} to 0. Mutually exclusive is not the same as independent.`;
   const dir = cmp(given, p.pA) > 0 ? 'raises' : 'lowers';
   return `Not independent. P(A and B) = ${show(p.pBoth)}, but P(A) × P(B) = ${show(mul(p.pA, p.pB))}. Knowing B happened ${dir} A from ${show(p.pA)} to ${show(given)}.`;
 }

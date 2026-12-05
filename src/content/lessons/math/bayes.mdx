@@ -104,9 +104,9 @@ The table in the lab is worth a second look, because it holds three kinds of pro
 
 ## A second test, and what "independent" means now
 
-Press **Test the positives again** in the lab and the 9% becomes about 91%. The first positive did its work: those people are no longer 1 in 1,000 but about 1 in 11, and that becomes the prior for the second test. Yesterday's posterior is today's prior.
+Set the lab to the test from the people-count, 1 in 1,000 with 99% and 99%, then press **Test the positives again**: the 9% becomes about 91%. (On the gynaecologists' numbers, which also start at 9%, the same press only reaches 50%, because that test's false positive rate is nine times higher.) The first positive did its work: those people are no longer 1 in 1,000 but about 1 in 11, and that becomes the prior for the second test. Yesterday's posterior is today's prior.
 
-There's an assumption in that step. The two results are certainly not independent: across the whole town a positive turns up 1.1% of the time, but among people whose first test was positive, the second is positive 9.8% of the time. What the sum assumes is that they are **conditionally independent**: once you know whether the person has the condition, the first result tells you nothing more about the second. In symbols, P(both positive given condition) = P(positive given condition) × P(positive given condition), and the same for no condition.
+There's an assumption in that step. The two results are certainly not independent: with the 1-in-1,000 test, across the whole town a positive turns up 1.1% of the time, but among people whose first test was positive, the second is positive 9.8% of the time. What the sum assumes is that they are **conditionally independent**: once you know whether the person has the condition, the first result tells you nothing more about the second. In symbols, P(both positive given condition) = P(positive given condition) × P(positive given condition), and the same for no condition.
 
 Whether a real test behaves like that is a fact about the test. If something about a person fools it every time, a second positive adds almost nothing, however confident the arithmetic looks.
 
@@ -170,7 +170,7 @@ The condition and the test in the lab are invented. Real sensitivities and speci
 
 <Quiz
   id="math-bayes-3"
-  q="After one positive the chance is 9%. A second positive from the same kind of test raises it to 91%. What does that second step assume?"
+  q="On the 1-in-1,000 test, after one positive the chance is 9%. A second positive from the same kind of test raises it to 91%. What does that second step assume?"
   options={["That the two results are independent of each other", "That, once you know whether the person has the condition, the first result says nothing more about the second", "That the second test is more accurate than the first"]}
   answer={1}
   explain="That's conditional independence. The results are not independent overall: a first positive makes a second far more likely. The assumption fails if the same thing about the person fools the test both times, and then the second positive is worth much less."

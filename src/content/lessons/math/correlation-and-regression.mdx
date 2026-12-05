@@ -8,6 +8,8 @@ builds_on: [math/describing-data]
 sources:
   - title: R documentation - the anscombe dataset, citing Anscombe (1973)
     url: https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/anscombe.html
+  - title: F. J. Anscombe - Graphs in Statistical Analysis (The American Statistician, volume 27 number 1, February 1973), scanned copy
+    url: https://www.sjsu.edu/faculty/gerstman/StatPrimer/anscombe1973.pdf
   - title: R source - the anscombe data
     url: https://raw.githubusercontent.com/wch/r-source/trunk/src/library/datasets/data/anscombe.R
   - title: NIST/SEMATECH e-Handbook of Statistical Methods - Scatter Plot
@@ -71,6 +73,8 @@ To predict y from x you want a line, y = intercept + slope × x. For any candida
 
 The standard answer is **least squares**. In NIST's words, the unknown slope and intercept "are estimated by finding numerical values for the parameters that minimize the sum of the squared deviations between the observed responses and the functional portion of the model". Square each residual, add them up, and pick the line that makes that total smallest. Squaring makes misses in both directions count, and makes big misses count much more than small ones.
 
+There is a second reason for squares. A **maximum likelihood** estimate is the value of a model's numbers that makes the observed data most probable (the [lesson on samples and tests](/learn/math/samples-and-tests/) finds one by trying every candidate). The least-squares line is the maximum likelihood line, under one assumption about the scatter: each y is the line's value plus an error, and the errors are independent, follow a normal (bell) curve, and have the same spread at every x. Anscombe's paper states that model in the same terms, with errors "drawn independently from a 'normal' (Gauss-Laplace) probability distribution having zero mean and constant variance". When the scatter isn't like that, least squares still gives a line, but no longer the most likely one. The reasoning is in the Go deeper box at the end.
+
 For a straight line there's a formula for the winner, so no searching is needed. (Python 3.10 added `statistics.correlation` and `statistics.linear_regression`, which do what the code below does. The site's Python has no `import`, so here it is written out.)
 
 ```text
@@ -128,18 +132,18 @@ NIST makes the general point about the headline number: "a high R² value does n
 
 The name comes from a finding, not from the method. In 1886 Francis Galton studied the heights of 205 sets of parents and their adult children. He scaled the women's heights up by a factor of 1.08, combined each pair of parents into what he called a "mid-parent", and compared. Tall parents had tall children, but not as tall: in his words, "the height-deviate of the offspring is, on the average, two-thirds of the height-deviate of its mid-parentage." He called it "regression towards mediocrity", meaning towards the average.
 
-This is a property of every imperfect correlation, not of heredity. Measure x and y in standard deviations from their means, and the least-squares slope is r. So when x is 2 standard deviations above its mean, the best prediction for y is only 2r standard deviations above. Unless r is 1, predictions sit closer to the average than the thing they're predicted from.
+This is a property of every imperfect correlation, not of heredity. Measure x and y in standard deviations from their means, and the least-squares slope is r. So when x is 2 standard deviations above its mean, the best prediction for y is only 2r standard deviations above. Unless r is exactly 1 or -1, predictions sit closer to the average than the thing they're predicted from.
 
 You will see it wherever luck plays a part. The service with the worst error rate last week will probably look better this week, whatever you did to it. The salesperson with the best quarter will probably have a less good next one. Part of an extreme result is the stable cause, and part is noise that won't repeat. Before crediting a fix for an improvement, ask what would have happened anyway.
 
 <Callout kind="trap" title="Correlation is not causation, in three specific ways">
 NIST's scatter plot page has a heading for it: "Causality Is Not Proved By Association". When x and y move together, at least three things besides "x causes y" could be going on.
 
-**Something else drives both.** At Berkeley in the [last lesson but one](/learn/math/describing-data/), sex was associated with admission, and the link ran through a third variable, the department applied to. A hidden third variable like that is called a **confounder**.
+**Something else drives both.** Suppose that on the days a service's processors are busiest, it also returns the most errors. Neither need cause the other: more traffic raises both. A third variable that drives both like that is called a **confounder**.
 
 **The arrow points the other way.** Suppose the servers with the most monitoring also have the most recorded incidents. It may be that the troublesome servers were given the monitoring.
 
-**Chance.** Compare enough pairs of variables and some will line up. With 20 unrelated pairs tested at the 5% level, there is a 64% chance that at least one looks significant.
+**Chance.** Compare enough pairs of variables and some will line up by luck. If each unrelated pair has a 1 in 20 chance of looking like a real link, then with 20 such pairs the chance that at least one does is 1 - 0.95^20, which is 64%.
 
 The dependable way to show cause is to intervene: change x yourself, at random, and see whether y follows. That's what an [A/B test](/learn/math/samples-and-tests/) is.
 </Callout>
@@ -202,7 +206,7 @@ The line beats "only the mean" on points it hasn't seen, so it has learned somet
 The [lesson on overfitting](/learn/ml/overfitting/) shows the same thing happening inside a neural network, and how a validation set is used to stop it.
 
 <Callout kind="real" title="What this lab is and isn't">
-Anscombe's four datasets are real published data, and were constructed to make this point: nobody measured them. The noisy curve is invented: 24 points from a known degree-2 curve plus random noise, drawn once from a fixed seed, which is how the lesson can say what the right degree is. With real data you never know that.
+Anscombe's four datasets are real published data, and nobody measured them: his paper introduces them as "four fictitious data sets, each consisting of eleven (x, y) pairs". The noisy curve is invented: 24 points from a known degree-2 curve plus random noise, drawn once from a fixed seed, which is how the lesson can say what the right degree is. With real data you never know that.
 
 Cross-validation on 24 points is itself noisy. A different split into five groups would move the held-back numbers, and the gap between degree 2 and degree 3 here is small enough that another split could reverse it. The gap between degree 2 and degree 8 is much larger.
 
@@ -210,7 +214,7 @@ Real modelling has more in it than fitting: missing values, units, categories th
 </Callout>
 
 <GoDeeper title="Why squares, what regularisation is, and many variables">
-**Least squares is maximum likelihood.** Suppose each y is the line's value plus noise from a normal distribution with a fixed standard deviation s. The probability density of one point is then proportional to e to the power of minus its squared residual over 2s². Multiply over all the points and the exponents add: the likelihood of the whole dataset is e to the power of minus the *sum of squared residuals* over 2s². Making the likelihood as large as possible is therefore the same as making the sum of squared residuals as small as possible. So "least squares" is the [maximum likelihood estimate](/learn/math/samples-and-tests/) of the line, under normal noise. If the noise isn't like that, for instance if wild outliers are common, the same reasoning recommends a different rule, such as minimising absolute misses.
+**Least squares is maximum likelihood.** This is the reasoning behind the claim in the main text. Suppose each y is the line's value plus noise, drawn independently for each point from a normal distribution with a fixed standard deviation s. The probability density of one point is then proportional to e to the power of minus its squared residual over 2s². Multiply over all the points and the exponents add: the likelihood of the whole dataset is e to the power of minus the *sum of squared residuals* over 2s². Making the likelihood as large as possible is therefore the same as making the sum of squared residuals as small as possible. So "least squares" is the [maximum likelihood estimate](/learn/math/samples-and-tests/) of the line, under normal noise. If the noise isn't like that, for instance if wild outliers are common, the same reasoning recommends a different rule, such as minimising absolute misses.
 
 **Regularisation is a prior.** Add a belief that the coefficients are probably small, written as a normal prior centred on zero, and take the most probable coefficients given the data (the MAP estimate). The same algebra turns that into: minimise the sum of squared residuals *plus* a penalty proportional to the sum of squared coefficients. That is ridge regression, which scikit-learn describes as "imposing a penalty on the size of the coefficients". It tames the degree-8 wiggles without lowering the degree, and how strong to make the penalty is chosen by, again, held-back error.
 

@@ -9,9 +9,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PyProgram } from '../src/lib/py/vm.ts';
 import { TRACKS } from '../src/data/tracks.ts';
-import { TWO_DICE, compare, frac, num, show } from '../src/lib/math/prob.ts';
-import { afterPositives, table } from '../src/lib/math/bayes.ts';
-import { CARD, binomial, cdf, geometricVariance, mean as pmfMean, normalCdf, run, zQuantile } from '../src/lib/math/dist.ts';
+import { TWO_DICE, compare, frac, num, show, verdict } from '../src/lib/math/prob.ts';
+import { BayesLab, afterPositives, table } from '../src/lib/math/bayes.ts';
+import { CARD, binomial, cdf, geometricVariance, kindById, mean as pmfMean, normalCdf, normalPdf, run, zQuantile } from '../src/lib/math/dist.ts';
 import { BERKELEY, LOAD_TIMES, SALARIES, pstdev, pvariance, quantile, quartiles, rates, stdev, summary } from '../src/lib/math/stats.ts';
 import { RATE_A, abTest, exactCoverage, exactPeeking, exactSignificant, waldInterval, wilsonInterval } from '../src/lib/math/inference.ts';
 import { ANSCOMBE, CURVE, crossValidate, degreeTable, facts, leastSquares, mse, pearson, polyFit, sse } from '../src/lib/math/regression.ts';
@@ -179,8 +179,10 @@ test('random variables: the problem of points, the table, the code and the lab n
   says('random-variables', 'About 68.3% of it lies within one standard deviation of the mean, 95.4% within two and 99.7% within three');
   assert.deepEqual([1, 2, 3].map((k) => ((normalCdf(k) - normalCdf(-k)) * 100).toFixed(1)), ['68.3', '95.4', '99.7']);
   // The lab's seed-1 numbers.
-  says('random-variables', "the lab's first 100 die rolls average 3.36 and its 10,000 rolls average 3.4856");
-  assert.equal(run('die', 1, 100, 1).grand, 3.36); assert.equal(run('die', 1, 10000, 1).grand, 3.4856);
+  // Written to three decimals because that is what the lab prints (review M2-13: the page
+  // said 3.36 and 3.4856 beside a screen showing 3.360 and 3.486).
+  says('random-variables', "the lab's first 100 die rolls average 3.360 and its 10,000 rolls average 3.486");
+  assert.equal(run('die', 1, 100, 1).grand.toFixed(3), '3.360'); assert.equal(run('die', 1, 10000, 1).grand.toFixed(3), '3.486');
   says('random-variables', 's is about 5.48, so averages of 30 have a standard error of exactly 1');
   assert.equal(Math.sqrt(geometricVariance(1 / 6)).toFixed(2), '5.48'); assert.ok(Math.abs(run('wait', 30, 10, 1).standardError - 1) < 1e-12);
   // The trap callout and the quizzes.
@@ -236,7 +238,18 @@ test('describing data: the Berkeley table, the salaries, the percentiles and the
 // ---- samples and tests -------------------------------------------------------------------
 
 test('samples and tests: every number in the prose, from the library', () => {
-  const [a, b] = labsOf('samples-and-tests').map(outOf);
+  const [a, b, c] = labsOf('samples-and-tests').map(outOf);
+  // MAP, computed by the learner (review M2-03: it was only described, in GoDeeper). With a
+  // prior shaped like a buyers in b visitors the peak is (k + a) / (n + b), exactly.
+  assert.equal(c, '7 of 20:   maximum likelihood 0.35 MAP 0.225\n70 of 200: maximum likelihood 0.35 MAP 0.327\n');
+  assert.deepEqual([(7 + 2) / (20 + 20), ((70 + 2) / (200 + 20)).toFixed(3), 7 / 20, 70 / 200], [0.225, '0.327', 0.35, 0.35]);
+  says('samples-and-tests', 'from 0.35 down to 0.225, which is 9 buyers in 40'); says('samples-and-tests', 'it only reaches 0.327, which is 72 in 220');
+  says('samples-and-tests', 'p^2 × (1 - p)^18, which peaks at 10%'); assert.equal(2 / 20, 0.1);
+  { // The prior's own peak, found the way the lab finds things.
+    let best = 0, at = 0;
+    for (let i = 1; i < 1000; i++) { const p = i / 1000, v = p ** 2 * (1 - p) ** 18; if (v > best) { best = v; at = p; } }
+    assert.equal(at, 0.1);
+  }
   assert.equal(a, '(8.1, 11.9)\n(4.1, 15.9)\n(9.4, 10.6)\n1.43 beyond 1.96? False\n3.2 beyond 1.96? True\n');
   assert.equal(b, '0.35\n0.1 0.011\n0.2 0.296\n0.35 1.0\n0.5 0.401\n0.7 0.006\n');
   says('samples-and-tests', 'which is 0.0095'); assert.equal(Math.sqrt(0.1 * 0.9 / 1000).toFixed(4), '0.0095');
@@ -298,6 +311,115 @@ test('correlation and regression: the opening table, what each Anscombe set is s
   for (const r of degreeTable(CURVE)) assert.ok(src.includes(`| ${r.degree} | ${r.train.toFixed(2)} | ${r.held.toFixed(2)} |`), `degree ${r.degree}`);
   says('correlation-and-regression', "These are the lab's figures for its 24 points"); assert.equal(CURVE.xs.length, 24);
   says('correlation-and-regression', 'had the lowest error on its own points (0.28) and nearly the worst on held-back points (1.03), while degree 2 had the best held-back error (0.38)');
-  says('correlation-and-regression', 'there is a 64% chance that at least one looks significant');
+  says('correlation-and-regression', 'the chance that at least one does is 1 - 0.95^20, which is 64%'); assert.equal(((1 - 0.95 ** 20) * 100).toFixed(0), '64');
   says('correlation-and-regression', 'A curve of degree 2 has three, and a curve of degree 8 has nine');
+});
+
+// ---- fixes from the accuracy review (Maths review part 2) -----------------------------------
+// Each test names the statement that was wrong or unsupported, and recomputes what replaced it.
+
+test('M2-01 bayes: the second-test figures are tied to the test they belong to', () => {
+  // Original failure: "Press Test the positives again and the 9% becomes about 91%", on a lab
+  // that opens on the gynaecologists' numbers, where the same press gives 9.17% then 50.25%.
+  const lab = new BayesLab();
+  assert.deepEqual([lab.prev, lab.sens, lab.spec], ['100', '90', '91'], 'the lab still opens on the gynaecologists\' numbers');
+  assert.equal((num(lab.now().ppv!) * 100).toFixed(2), '9.17');
+  assert.equal((num(lab.retest()!) * 100).toFixed(2), '50.25');
+  says('bayes', 'Set the lab to the test from the people-count, 1 in 1,000 with 99% and 99%, then press Test the positives again: the 9% becomes about 91%');
+  says('bayes', 'the same press only reaches 50%, because that test\'s false positive rate is nine times higher');
+  assert.equal(Math.round((1 - 0.91) / (1 - 0.99)), 9);
+  assert.ok(!prose('bayes').includes('Press Test the positives again in the lab and the 9%'));
+});
+
+test('M2-07 chance: exclusive events are dependent, and not "as dependent as two events can be"', () => {
+  // Original failure: the lesson and the lab's verdict both used the superlative. Learning that
+  // "A double" did NOT happen moves "Sum is 7" only from 1/6 to 1/5; an event and its opposite
+  // are settled in both directions.
+  const notDouble = TWO_DICE.filter(([x, y]) => x !== y);
+  assert.equal(notDouble.filter(([x, y]) => x + y === 7).length / notDouble.length, 1 / 5);
+  assert.doesNotMatch(read('chance'), /as dependent as two events can be/);
+  assert.doesNotMatch(verdict(compare('sum7', 'double')), /as far from it/);
+  assert.match(verdict(compare('sum7', 'double')), /^Not independent: they can't both happen, so knowing B happened drops A from 1\/6 to 0\./);
+  says('chance', 'That makes them strongly dependent: if one happened, the other certainly didn\'t.');
+});
+
+test('M2-04, M2-06, M2-08 random variables: continuous mean and variance, the quicksort caveat, and which variable has s = 5.48', () => {
+  // The uniform on 0 to 1 by a midpoint sum, against the 1/2 and 1/12 the lesson states.
+  const N = 100000; let m = 0, m2 = 0;
+  for (let i = 0; i < N; i++) { const x = (i + 0.5) / N; m += x / N; m2 += x * x / N; }
+  assert.ok(Math.abs(m - 1 / 2) < 1e-9 && Math.abs(m2 - 1 / 3) < 1e-9 && Math.abs(m2 - m * m - 1 / 12) < 1e-9);
+  says('random-variables', 'Its mean is 1/2 and its variance is 1/12'); says('random-variables', '1/3 - 1/4 = 1/12');
+  // The exponential the lab calls "Waiting time": mean 1, variance 1, by the same kind of sum.
+  const exp = kindById('exp');
+  assert.deepEqual([exp.label, exp.mean, exp.variance], ['Waiting time', 1, 1]);
+  let em = 0, em2 = 0; const h = 1e-3;
+  for (let x = h / 2; x < 60; x += h) { const f = Math.exp(-x) * h; em += x * f; em2 += x * x * f; }
+  assert.ok(Math.abs(em - 1) < 1e-5 && Math.abs(em2 - em * em - 1) < 1e-5);
+  says('random-variables', 'Its mean and its variance are both 1. This is the lab\'s "Waiting time".');
+  // Original failure (M2-08): "For the waiting time, s is about 5.48", which a learner checks
+  // against the menu entry "Waiting time" and finds 1.00.
+  says('random-variables', 'For rolls until a 6, s is about 5.48');
+  assert.equal(kindById('wait').label, 'Rolls until a 6');
+  assert.ok(!prose('random-variables').includes('For the waiting time'));
+  // Original failure (M2-06): "for any input", which the sorting lesson contradicts.
+  says('random-variables', 'for any fixed input whose values are all different');
+  assert.match(readFileSync('src/content/lessons/algorithms/sorting.mdx', 'utf8'), /all the same number\*\* in the lab: 1,000 items cost 499,500 comparisons at every seed/);
+});
+
+test('M2-05, M2-11, M2-16 samples and tests: what the 16 rule aims at, the base-rate count, and one-sided p-values', () => {
+  // The rule n = 16 s^2 / d^2 puts d at sqrt(8) standard errors when both arms have variance
+  // s^2, so the power of a two-sided 5% test is the normal area below sqrt(8) - 1.96.
+  const aim = normalCdf(Math.sqrt(8) - zQuantile(0.975));
+  assert.ok(aim > 0.80 && aim < 0.81, `the rule aims at ${aim}`);
+  says('samples-and-tests', 'it gives about 80% when both pages have the variance you put in');
+  says('samples-and-tests', "Miller's page doesn't say what power the rule aims for");
+  says('samples-and-tests', 'page B\'s is larger: 0.12 × 0.88 = 0.1056'); assert.equal((0.12 * 0.88).toFixed(4), '0.1056'); assert.equal((0.1 * 0.9).toFixed(2), '0.09');
+  // Fed the larger variance for both arms the rule asks for more visitors, and at that size the exact power is over 80%.
+  const n = Math.round(16 * 0.1056 / 0.02 ** 2);
+  assert.equal(n, 4224); assert.ok(exactSignificant(n, RATE_A, 0.12) > 0.8);
+  // The trap callout now stands on the chance lesson (in the builds_on chain), with its own count.
+  says('samples-and-tests', 'You get 15 true "significant" results, and 5% of the 950 duds give about 48 false ones. Three "significant" results in four are then false alarms.');
+  assert.equal(50 * 0.3, 15); assert.equal(950 * 0.05, 47.5); assert.equal((47.5 / (47.5 + 15)).toFixed(2), '0.76');
+  assert.match(read('chance'), /\*\*Given runs one way\.\*\*/);
+  // One-sided: half the two-sided value on the side you named, and above a half on the other.
+  const t = abTest(100, 1000, 120, 1000);
+  const upper = 1 - normalCdf(t.z), lower = normalCdf(t.z);
+  assert.ok(Math.abs(upper - t.p / 2) < 1e-12 && Math.abs(lower - (1 - t.p / 2)) < 1e-12 && lower > 0.5);
+  says('samples-and-tests', 'halves the p-value when the result falls on the side you named');
+  // M2-09: the quiz no longer asserts a count.
+  assert.ok(!prose('samples-and-tests').includes('about 95 of 100 intervals'));
+});
+
+test('M2-03, M2-10 regression: least squares is the maximum likelihood line under equal-spread normal errors, and r = -1', () => {
+  // Likelihood of Anscombe I under y = a + b x + normal noise of standard deviation s, as a
+  // product of densities. On a grid around the least-squares line, and for three different s,
+  // the most likely line is the least-squares one.
+  const one = ANSCOMBE[0], ls = leastSquares(one);
+  const logLik = (a: number, b: number, s: number) => one.xs.reduce((t, x, i) => t + Math.log(normalPdf(one.ys[i], a + b * x, s)), 0);
+  for (const s of [0.5, 1.24, 3]) {
+    let best = -Infinity, at = [NaN, NaN];
+    for (let i = -20; i <= 20; i++) for (let j = -20; j <= 20; j++) {
+      const a = ls.intercept + i * 0.05, b = ls.slope + j * 0.005, v = logLik(a, b, s);
+      if (v > best) { best = v; at = [i, j]; }
+    }
+    assert.deepEqual(at, [0, 0], `with s = ${s} the most likely line is not the least-squares line`);
+  }
+  // With unequal spreads the claim fails, which is why the lesson states the assumption:
+  // give the last four points ten times the spread and a different line is more likely.
+  const spread = (i: number) => (i >= 7 ? 10 : 1);
+  const logLikUnequal = (a: number, b: number) => one.xs.reduce((t, x, i) => t + Math.log(normalPdf(one.ys[i], a + b * x, spread(i))), 0);
+  const firstSeven = leastSquares({ xs: one.xs.slice(0, 7), ys: one.ys.slice(0, 7) });
+  assert.ok(logLikUnequal(firstSeven.intercept, firstSeven.slope) > logLikUnequal(ls.intercept, ls.slope));
+  says('correlation-and-regression', 'the errors are independent, follow a normal (bell) curve, and have the same spread at every x');
+  const main = read('correlation-and-regression').split('<GoDeeper')[0];
+  assert.match(main, /The least-squares line is the maximum likelihood line/, 'stated in the main path, not only in GoDeeper');
+  assert.match(read('samples-and-tests').split('<GoDeeper')[0], /maximum a posteriori/, 'MAP is computed in the main path');
+  // M2-10. Original failure: "Unless r is 1": with r = -1 the prediction is as far out as x, on the other side.
+  const down = { xs: [1, 2, 3, 4], ys: [8, 6, 4, 2] };
+  assert.equal(pearson(down), -1);
+  assert.equal(leastSquares(down).slope * stdev(down.xs) / stdev(down.ys), -1);
+  says('correlation-and-regression', 'Unless r is exactly 1 or -1, predictions sit closer');
+  // M2-02: the confounder example is a common cause, and Berkeley's department (a step on the path) is no longer it.
+  const trap = /Something else drives both\.\*\*([^\n]*)/.exec(read('correlation-and-regression'))![1];
+  assert.match(trap, /more traffic raises both/); assert.doesNotMatch(trap, /Berkeley|department/);
 });

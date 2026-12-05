@@ -114,7 +114,7 @@ In the lab you are in a position no real experimenter is ever in: you set the tr
 
 **Peeking breaks the agreement.** Check ten times and stop at the first p under 0.05, and identical pages come out "significant" 19.4% of the time. This is Miller's point: "Repeated significance testing always increases the rate of false positives". Each look is another chance for luck to cross the line, and you only need it to cross once. His remedy is plain: "Decide on a sample size in advance and wait until the experiment is over".
 
-**Not significant is not "no effect".** When B really was better, 12% against 10%, an honest test with 1,000 visitors per page found it only 29.8% of the time. The chance of detecting a real effect of a given size is the test's **power**, and missing one is a **type II error**. With 5,000 visitors per page the power is 89.2%. Miller gives a rule of thumb for choosing the sample size before you start: 16 times the variance, divided by the square of the difference you want to be able to detect. Here that's 16 × 0.09 / 0.02² = 3,600 per page, and the exact power of this lesson's test at that size works out to 77.5%.
+**Not significant is not "no effect".** When B really was better, 12% against 10%, an honest test with 1,000 visitors per page found it only 29.8% of the time. The chance of detecting a real effect of a given size is the test's **power**, and missing one is a **type II error**. With 5,000 visitors per page the power is 89.2%. Miller gives a rule of thumb for choosing the sample size before you start: 16 times the variance, divided by the square of the difference you want to be able to detect. Here that's 16 × 0.09 / 0.02² = 3,600 per page, and the exact power of this lesson's test at that size works out to 77.5%. Miller's page doesn't say what power the rule aims for. Worked through with the normal curve, it gives about 80% when both pages have the variance you put in. It comes out a little under here because 0.09 is page A's variance, 0.1 × 0.9, and page B's is larger: 0.12 × 0.88 = 0.1056.
 
 **Significant is not "big" or "important" either.** With enough visitors, a difference too small to matter will be significant. Always read the interval for the difference as well as the p-value: it tells you how big the effect plausibly is.
 
@@ -125,7 +125,7 @@ In March 2016 the American Statistical Association issued a statement on all thi
 - "A p-value, or statistical significance, does not measure the size of an effect or the importance of a result."
 
 <Callout kind="trap" title="'p = 0.03, so there's a 97% chance B is better'">
-A p-value is P(data this extreme, given no difference). The sentence above claims P(a difference, given this data). That is the swap from the [Bayes lesson](/learn/math/bayes/): the patient who reads a test's 99% sensitivity as a 99% chance of being ill. To go from one to the other you would need a base rate, here how often ideas like this one really work, and the p-value doesn't contain it. If most ideas you test do nothing, most of your "significant" results can be false alarms, for the same reason most positives were.
+A p-value is P(data this extreme, given no difference). The sentence above claims P(a difference, given this data). That is the swap the [lesson on chance](/learn/math/chance/) warned about: "given" only runs one way, and P(A given B) is not P(B given A). To go from one to the other you would need a base rate, here how often ideas like this one really work, and the p-value doesn't contain it. Count it out: test 1,000 ideas of which 50 really work, with a test that finds 30% of real effects. You get 15 true "significant" results, and 5% of the 950 duds give about 48 false ones. Three "significant" results in four are then false alarms. (The [Bayes lesson](/learn/math/bayes/) is about this kind of sum.)
 </Callout>
 
 ## The best single guess: maximum likelihood
@@ -151,6 +151,29 @@ for p in [0.1, 0.2, 0.35, 0.5, 0.7]:
 
 The peak is at 0.35, which is 7/20: for a proportion, the maximum likelihood estimate is the sample proportion. The second half of the output shows why one number isn't enough. p = 0.2 and p = 0.5 make the data less likely than 0.35 does, but not wildly so. The interval is the honest companion to the point.
 
+Maximum likelihood listens to nothing but the data. Seven buyers in 20 visitors says 35%, even if every page you ran before converted near 10%. If you hold a belief like that before you look, you can write it down as a **prior**: a weight for each candidate p. Score each candidate by likelihood × prior and keep the best. That is the **maximum a posteriori** estimate, or **MAP**. Maximum likelihood picks the p that makes the data most probable. MAP picks the p that is most probable given the data and what you believed beforehand.
+
+The prior below is p^2 × (1 - p)^18, which peaks at 10%. It has the shape of the likelihood of 2 buyers in 20 visitors, so it acts like 20 imagined visitors seen before the real ones.
+
+<CodeLab code={`def best(buyers, visitors, prior_buyers, prior_visitors):
+    best_p = 0
+    best_score = 0
+    for step in range(1, 1000):
+        p = step / 1000
+        likelihood = p ** buyers * (1 - p) ** (visitors - buyers)
+        # With 0 and 0 the prior is 1 for every p: a flat prior, no belief at all.
+        prior = p ** prior_buyers * (1 - p) ** (prior_visitors - prior_buyers)
+        if likelihood * prior > best_score:
+            best_score = likelihood * prior
+            best_p = p
+    return best_p
+
+print("7 of 20:   maximum likelihood", best(7, 20, 0, 0), "MAP", best(7, 20, 2, 20))
+print("70 of 200: maximum likelihood", best(70, 200, 0, 0), "MAP", best(70, 200, 2, 20))
+`} />
+
+With 20 real visitors the prior drags the estimate from 0.35 down to 0.225, which is 9 buyers in 40: the real and the imagined visitors pooled. With 200 real visitors, and the same 35% of them buying, it only reaches 0.327, which is 72 in 220. A prior matters most when data is scarce, and plenty of data outvotes it. With a flat prior, MAP and maximum likelihood are the same estimate, as the first number on each line shows.
+
 <Callout kind="real" title="What the lab leaves out, and one thing it shows about itself">
 The lab's visitors are independent, each page's rate never changes, and there is one outcome. Real experiments have returning visitors, weekday and weekend behaviour, a novelty effect when something changes, and dozens of metrics. That last one is peeking in another form: check 20 unrelated metrics at the 5% level and, if nothing at all has changed, the chance that at least one comes up "significant" is 1 - 0.95^20, which is 64%.
 
@@ -160,11 +183,11 @@ The lab is also honest about the textbook interval used in this lesson. Press "D
 <GoDeeper title="Bayesian and frequentist, MAP, and where the 1.96 comes from">
 **Two schools.** Everything in this lesson is **frequentist**: probabilities are long-run frequencies of data, and the unknown rate is a fixed number, so it makes no sense to give it a probability. The MIT notes summarise this school as one that "only uses conditional distributions of data given specific hypotheses". The **Bayesian** school "models uncertainty by a probability distribution over hypotheses": you start with a prior for the rate, apply Bayes' rule to the data, and get a posterior. A Bayesian *can* say "there's a 95% chance the rate is in this range", at the price of having chosen a prior, which, as the notes say, "may vary from one investigator to another". Neither is the correct one. They answer different questions, and the common mistake is to compute a frequentist answer and read it as a Bayesian one.
 
-**MAP.** Maximum likelihood picks the p that makes the data most probable. If you also have a prior, you can pick the p that is most probable *given* the data: the **maximum a posteriori** estimate. By Bayes' rule that means maximising likelihood × prior. With a flat prior the two agree. With a prior that favours some values, the estimate is pulled towards them, strongly when data is scarce and hardly at all when it's plentiful.
+**MAP.** The MAP estimate you computed above is the Bayesian's point estimate. Bayes' rule says the probability of p given the data is proportional to likelihood × prior, which is why maximising that product finds the most probable p. For the prior used above there is a formula, so no search is needed: with k buyers in n visitors and a prior shaped like a buyers in b visitors, the peak is at (k + a) / (n + b). The [lesson on regression](/learn/math/correlation-and-regression/) meets the same idea again, where a prior on a line's coefficients turns into a penalty on their size.
 
 **The 1.96.** It is the point on the standard normal curve with 2.5% of the area beyond it on each side, leaving 95% between -1.96 and 1.96. For a 99% interval the multiplier is 2.58. For small samples of measurements, where the standard deviation is itself estimated, the multiplier comes from a slightly wider curve called Student's t.
 
-**One-sided and two-sided.** This lesson's p-values count gaps in either direction as "at least this extreme". Counting one direction only halves the p-value, which is a decision to make before looking, for the same reason as the sample size.
+**One-sided and two-sided.** This lesson's p-values count gaps in either direction as "at least this extreme". Counting one direction only halves the p-value when the result falls on the side you named (and leaves it above a half when it falls on the other), which is a decision to make before looking, for the same reason as the sample size.
 </GoDeeper>
 
 <Quiz
@@ -180,7 +203,7 @@ The lab is also honest about the textbook interval used in this lesson. Press "D
   q="A report says: 'conversion rate 10%, 95% confidence interval 8.1% to 11.9%'. What does the 95% describe?"
   options={["The chance that the true rate is between 8.1% and 11.9%", "The method: used on many samples, intervals built this way contain the true rate about 95% of the time", "The share of visitors whose behaviour was between 8.1% and 11.9%"]}
   answer={1}
-  explain="The true rate is a fixed number, so this particular interval either contains it or doesn't. The 95% is how often the recipe succeeds across many uses, and only if its assumptions hold. In the lab, about 95 of 100 intervals crossed the true line, and nothing marked which ones."
+  explain="The true rate is a fixed number, so this particular interval either contains it or doesn't. The 95% is how often the recipe succeeds across many uses, and only if its assumptions hold. In the lab, most of the 100 intervals crossed the true line and a few missed it, and nothing but knowing the truth could tell you which."
 />
 
 <Quiz
