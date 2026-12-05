@@ -5799,6 +5799,96 @@ for (const deck of Object.values(DECKS).filter((d) => d.id.startsWith('tool-')))
   });
 }
 
+// ---- limits: models of computation (writer limits-a)
+// Each lab is driven the way a learner would, the tempting wrong answer first, and every
+// assertion is on what the page shows. The numbers asserted here are the ones
+// tests/limits-a-*.test.ts work out independently.
+{
+  const ticked = async (page, r, n) => {
+    const got = await page.locator(`${r} .m-steps li.done`).count();
+    if (got !== n) throw new Error(`${r}: ${got} mission steps ticked, expected ${n}`);
+  };
+  const runCode = async (page, nth, re) => {
+    const lab = page.locator('[data-codelab]').nth(nth);
+    await lab.scrollIntoViewIfNeeded();
+    await lab.locator('[data-run]').click();
+    await expectText(page, `[data-codelab] >> nth=${nth} >> [data-out]`, re);
+  };
+
+  await scenario('limits-a-finite-automata', '/learn/limits/finite-automata/', async (page) => {
+    const r = '[data-alab]';
+    await runCode(page, 0, /1 odd\n0 odd\n1 even\n1 odd\n0 odd\nrejected/);
+    await page.locator(r).scrollIntoViewIfNeeded();
+    // The picture is drawn by script: circles for both states, and the start state marked as current.
+    if (await page.locator(`${r} [data-svg] .ad-node`).count() !== 2) throw new Error('the ready-made machine did not draw two states');
+    if (await page.locator(`${r} [data-svg] .ad-node.on`).count() !== 1) throw new Error('no state is marked as the current one');
+    const ring = await page.locator(`${r} [data-svg] .ad-node.on circle`).first().evaluate((e) => getComputedStyle(e).strokeWidth);
+    if (ring !== '3.5px') throw new Error(`the current state is not drawn heavier (stroke ${ring}): widget styles are not applying`);
+    // A symbol the machine cannot read is refused in words, and nothing is ticked.
+    await page.fill(`${r} [data-input]`, '1021');
+    await page.click(`${r} [data-run]`);
+    await expectText(page, `${r} [data-status]`, /Not run: "2" \(symbol 3\) is not in this machine's alphabet/);
+    await ticked(page, r, 0);
+    await page.fill(`${r} [data-input]`, '10110');
+    for (let i = 0; i < 2; i++) await page.click(`${r} [data-step]`);
+    await expectText(page, `${r} [data-status]`, /Read 2 of 5 symbols\. The last one was 0, which took it from q1 to q1\./);
+    await ticked(page, r, 0);
+    await page.click(`${r} [data-run]`);
+    await expectText(page, `${r} [data-status]`, /Read all 5 symbols \(q0 → q1 → q1 → q0 → q1 → q1\) and ended in q1, which is not an accepting state: rejected\./);
+    await ticked(page, r, 1);
+
+    const set = (s, c, to) => page.selectOption(`${r} select[aria-label="From ${s}, on ${c}, go to"]`, to);
+    const build = async (target, rows, accept) => {
+      await page.selectOption(`${r} [data-target]`, target);
+      await page.click(`${r} [data-reset]`);
+      for (let i = 1; i < rows.length; i++) await page.click(`${r} [data-add]`);
+      for (const [i, [a, b]] of rows.entries()) { await set(`q${i}`, '0', `q${a}`); await set(`q${i}`, '1', `q${b}`); }
+      for (const i of rows.keys()) await page.setChecked(`${r} input[aria-label="q${i} is an accepting state"]`, accept.includes(i));
+      await page.click(`${r} [data-check]`);
+    };
+    // The commonest slip: after 01, a 0 goes home and is forgotten. It passes 01, 001, 10 and 11.
+    await build('ends-01', [[1, 0], [1, 2], [0, 0]], [2]);
+    await expectText(page, `${r} [data-verdict]`, /Not yet\. Shortest string it gets wrong: "0101"\. Your machine rejects it, and it should accept it\./);
+    await expectText(page, `${r} .m-steps li.current .m-why`, /Shortest string it gets wrong: "0101"/);
+    await ticked(page, r, 1);
+    // An edit withdraws the old verdict rather than leaving it up as this machine's.
+    await set('q2', '0', 'q1');
+    await expectText(page, `${r} [data-verdict]`, /has changed since the last check: not checked/);
+    await page.click(`${r} [data-check]`);
+    await expectText(page, `${r} [data-verdict]`, /Correct on every string there is, of any length[\s\S]*It uses 3 states, and no machine for this can use fewer\./);
+    await ticked(page, r, 2);
+    // No trap: the bad state lets a 0 take it home.
+    await build('no-11', [[0, 1], [0, 2], [0, 2]], [0, 1]);
+    await expectText(page, `${r} [data-verdict]`, /Shortest string it gets wrong: "110"\. Your machine accepts it, and it should reject it\./);
+    await ticked(page, r, 2);
+    await build('no-11', [[0, 1], [0, 2], [2, 2]], [0, 1]);
+    await expectText(page, `${r} [data-verdict]`, /Correct on every string/);
+    await ticked(page, r, 3);
+    if (await page.locator(`${r} [data-svg] .ad-node`).count() !== 3) throw new Error('the picture did not follow the table to three states');
+
+    // The guessing machine: the set of live guesses after each symbol.
+    await page.locator(`${r} [data-ninput]`).scrollIntoViewIfNeeded();
+    await page.fill(`${r} [data-ninput]`, '0110');
+    await page.click(`${r} [data-nrun]`);
+    await expectText(page, `${r} [data-nstatus]`, /Now it could be in 3 states: \{q0, q2, q3\}\. One of them is q3, the accepting state, so some run of guesses works: accepted\./);
+    await ticked(page, r, 4);
+    await page.click(`${r} [data-convert]`);
+    await expectText(page, `${r} [data-converted]`, /The guessing machine has 4 states\. The ordinary machine that does the same job has 8,/);
+    if (await page.locator(`${r} [data-crows] tr`).count() !== 8) throw new Error('the converted machine did not list 8 states');
+    await debriefHidden(page, r);
+    await page.selectOption(`${r} [data-k]`, '5');
+    // Changing the machine withdraws the conversion shown for the old one.
+    await expectText(page, `${r} [data-converted]`, /Not converted yet/);
+    if (await page.locator(`${r} [data-cwrap]`).isVisible()) throw new Error('the old converted table stayed up after the machine changed');
+    await page.click(`${r} [data-convert]`);
+    await expectText(page, `${r} [data-converted]`, /has 6 states\. The ordinary machine that does the same job has 32,[\s\S]*fewer than 32\./);
+    await debriefShows(page, r);
+    await ticked(page, r, 5);
+    await runCode(page, 1, /0 \['q0'\]\n1 \['q0', 'q1'\]\n1 \['q0', 'q1', 'q2'\]\n0 \['q0', 'q2', 'q3'\]\naccepted/);
+    await runCode(page, 2, /timeout -> CLOSED\n\nactive OPEN -> SYN-SENT\nthis table has no move for rcv FIN in SYN-SENT/);
+  });
+}
+
 await browser.close();
 server?.kill();
 

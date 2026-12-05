@@ -1,0 +1,315 @@
+---
+// The lab for limits/finite-automata: build a machine as a table of moves, run it one symbol
+// at a time, and have it compared with a correct machine on every string there is. Then a
+// machine that guesses, and what it costs to turn it into one that does not. All the logic
+// is in src/lib/limits/automata.ts; this file only shows it.
+import '../styles/widgets.css';
+import { TARGETS } from '../lib/limits/automata.ts';
+---
+<div class="widget card alab" data-alab>
+  <div class="widget-head">
+    <strong>Automaton Lab</strong>
+    <span class="pill info">a machine that keeps one thing: which state it is in</span>
+  </div>
+  <div class="al-grid">
+    <div class="al-main">
+      <section>
+        <h4>A machine you build</h4>
+        <div class="controls">
+          <label>Target
+            <select data-target>
+              {TARGETS.map((t) => <option value={t.id}>{t.title}{t.built ? ' (built for you)' : ''}</option>)}
+              <option value="free">Free play: no target</option>
+            </select>
+          </label>
+        </div>
+        <p class="al-note" data-says></p>
+        <div class="al-pair">
+          <svg class="al-svg" data-svg></svg>
+          <div class="al-scroll">
+            <table class="al-table">
+              <thead><tr><th scope="col"><span class="al-sr">Here</span></th><th scope="col">State</th><th scope="col">On 0, go to</th><th scope="col">On 1, go to</th><th scope="col">Accepts</th></tr></thead>
+              <tbody data-rows></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="controls">
+          <button class="btn small" type="button" data-add>Add a state</button>
+          <button class="btn small" type="button" data-remove>Remove the last state</button>
+          <button class="btn small" type="button" data-reset>Start this one again</button>
+        </div>
+        <p class="al-note" data-edit-note role="status"></p>
+        <div class="controls">
+          <label>Input <input type="text" data-input value="10110" inputmode="numeric" autocomplete="off" spellcheck="false" /></label>
+          <button class="btn small" type="button" data-step>Step</button>
+          <button class="btn small primary" type="button" data-run>Run</button>
+          <button class="btn small" type="button" data-rewind>Rewind</button>
+        </div>
+        <p class="al-tape" data-tape aria-hidden="true"></p>
+        <p class="al-status" data-status role="status">Not run yet. The machine starts in q0.</p>
+        <div class="controls">
+          <button class="btn small primary" type="button" data-check>Check against the target</button>
+        </div>
+        <p class="al-status" data-verdict role="status">Not checked yet.</p>
+      </section>
+      <section>
+        <h4>A machine that guesses</h4>
+        <div class="controls">
+          <label>Accept when this symbol is 1
+            <select data-k>
+              <option value="2">2nd from the end</option>
+              <option value="3" selected>3rd from the end</option>
+              <option value="4">4th from the end</option>
+              <option value="5">5th from the end</option>
+            </select>
+          </label>
+        </div>
+        <p class="al-note">In q0 a 1 has two moves: stay, or guess "this is the one" and step to q1. The lab follows every guess at once.</p>
+        <div class="al-scroll" tabindex="0" role="region" aria-label="The guessing machine's moves">
+          <table class="al-table">
+            <thead><tr><th scope="col"><span class="al-sr">Here</span></th><th scope="col">State</th><th scope="col">On 0, go to</th><th scope="col">On 1, go to</th><th scope="col">Accepts</th></tr></thead>
+            <tbody data-nrows></tbody>
+          </table>
+        </div>
+        <div class="controls">
+          <label>Input <input type="text" data-ninput value="0110" inputmode="numeric" autocomplete="off" spellcheck="false" /></label>
+          <button class="btn small" type="button" data-nstep>Step</button>
+          <button class="btn small primary" type="button" data-nrun>Run</button>
+          <button class="btn small" type="button" data-nrewind>Rewind</button>
+        </div>
+        <p class="al-tape" data-ntape aria-hidden="true"></p>
+        <p class="al-status" data-nstatus role="status">Not run yet. The machine starts in q0.</p>
+        <div class="controls">
+          <button class="btn small primary" type="button" data-convert>Convert to an ordinary machine</button>
+        </div>
+        <p class="al-status" data-converted role="status">Not converted yet.</p>
+        <div class="al-scroll al-tall" tabindex="0" role="region" aria-label="The converted machine" data-cwrap hidden>
+          <table class="al-table">
+            <thead><tr><th scope="col">State: the guesses still alive</th><th scope="col">On 0</th><th scope="col">On 1</th><th scope="col">Accepts</th></tr></thead>
+            <tbody data-crows></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { AUTOMATON_MISSION } from '../lib/limits/models-missions.ts';
+  import { explainCheck, inputProblem, MAX_STATES, runDfa, runNfa, setName, targetById } from '../lib/limits/automata.ts';
+  import { drawMachine } from '../lib/limits/automata-draw.ts';
+  import { mountMission, el } from '../lib/ui.ts';
+
+  const list = (xs: string[]) => (xs.length ? xs.join(', ') : 'nothing');
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-alab]')) {
+    const q = <T extends Element = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = AUTOMATON_MISSION.setup();
+    const lab = state.lab;
+    const refresh = mountMission(q('[data-mission-panel]'), AUTOMATON_MISSION, () => state);
+    const input = q<HTMLInputElement>('[data-input]'), ninput = q<HTMLInputElement>('[data-ninput]');
+    let pos = 0, npos = 0;
+    let picture = { setActive: (_: string[]) => {} };
+    let marks = new Map<string, HTMLElement>(), nmarks = new Map<string, HTMLElement>();
+
+    /** The input with the part already read marked, and a caret under the symbol read next. */
+    const tape = (box: HTMLElement, text: string, at: number) => {
+      box.replaceChildren(...[...text].map((c, i) => el('span', { class: i < at ? 'read' : i === at ? 'next' : '' }, c)));
+      box.hidden = !text;
+    };
+
+    // ---- the machine the learner builds
+    const showRun = () => {
+      const d = lab.machine;
+      const bad = inputProblem(d.alphabet, input.value);
+      const status = q('[data-status]');
+      if (bad) {
+        pos = 0;
+        tape(q('[data-tape]'), '', 0);
+        picture.setActive([]);
+        for (const m of marks.values()) m.textContent = '';
+        status.textContent = `Not run: ${bad}`;
+        return;
+      }
+      const all = runDfa(d, input.value);
+      pos = Math.min(pos, input.value.length);
+      const here = all.path[pos];
+      tape(q('[data-tape]'), input.value, pos);
+      picture.setActive([here]);
+      for (const [s, m] of marks) m.textContent = s === here ? '▶' : '';
+      const read = [...input.value].slice(0, pos);
+      if (pos === 0 && input.value.length) status.textContent = `Nothing read yet. The machine is in its start state, ${here}.`;
+      else if (pos < input.value.length) status.textContent = `Read ${pos} of ${input.value.length} symbols. The last one was ${read[pos - 1]}, which took it from ${all.path[pos - 1]} to ${here}.`;
+      else {
+        // Only a run carried to the end counts for the mission, and the lab records it itself.
+        lab.run(input.value);
+        const how = input.value.length ? `Read all ${input.value.length} symbols (${all.path.join(' → ')})` : 'Nothing to read';
+        status.textContent = `${how} and ended in ${here}, which ${all.accepted ? 'is' : 'is not'} an accepting state: ${all.accepted ? 'accepted' : 'rejected'}.`;
+        refresh();
+      }
+    };
+
+    const rebuild = (note = '') => {
+      const d = lab.machine;
+      const t = targetById(lab.target);
+      q('[data-says]').textContent = t ? t.says : 'No target: build any machine and run it. There is nothing to check it against.';
+      q<HTMLButtonElement>('[data-check]').disabled = !t;
+      marks = new Map();
+      q('[data-rows]').replaceChildren(...d.states.map((s) => {
+        const mark = el('td', { class: 'al-mark' });
+        marks.set(s, mark);
+        const pick = (symbol: string) => {
+          const sel = el('select', { 'aria-label': `From ${s}, on ${symbol}, go to` }, ...d.states.map((to) => el('option', { value: to }, to)));
+          sel.value = d.next[s][symbol];
+          sel.addEventListener('change', () => { lab.setMove(s, symbol, sel.value); changed(); });
+          return el('td', {}, sel);
+        };
+        const box = el('input', { type: 'checkbox', 'aria-label': `${s} is an accepting state` });
+        box.checked = d.accept.includes(s);
+        box.addEventListener('change', () => { lab.setAccept(s, box.checked); changed(); });
+        return el('tr', {}, mark, el('th', { scope: 'row' }, s === d.start ? `${s} (start)` : s), pick('0'), pick('1'), el('td', {}, box));
+      }));
+      q<HTMLButtonElement>('[data-add]').disabled = d.states.length >= MAX_STATES;
+      q<HTMLButtonElement>('[data-remove]').disabled = d.states.length <= 1;
+      q('[data-edit-note]').textContent = note || `${d.states.length} ${d.states.length === 1 ? 'state' : 'states'}. A double ring in the picture marks an accepting state.`;
+      redraw();
+    };
+
+    const redraw = () => {
+      const d = lab.machine;
+      picture = drawMachine(q<SVGSVGElement>('[data-svg]'),
+        d.states.map((s) => ({ id: s, accept: d.accept.includes(s), start: s === d.start })),
+        d.states.flatMap((s) => d.alphabet.map((c) => ({ from: s, to: d.next[s][c], label: c }))),
+        `The machine as circles and arrows: ${d.states.length} ${d.states.length === 1 ? 'state' : 'states'}, starting in ${d.start}, accepting in ${list(d.accept)}. The table beside it lists the same moves.`);
+      pos = 0;
+      showRun();
+    };
+
+    // The verdict belongs to the machine it was given for. Left up after an edit, it would read as this one's.
+    const changed = () => { q('[data-verdict]').textContent = 'The machine has changed since the last check: not checked.'; redraw(); };
+
+    q<HTMLSelectElement>('[data-target]').addEventListener('change', (e) => { lab.setTarget((e.target as HTMLSelectElement).value); q('[data-verdict]').textContent = 'Not checked yet.'; rebuild(); });
+    q('[data-add]').addEventListener('click', () => { const ok = lab.addState(); rebuild(ok ? `Added ${lab.machine.states.at(-1)}. Both its moves loop back to itself until you change them.` : ''); q('[data-verdict]').textContent = 'The machine has changed since the last check: not checked.'; });
+    q('[data-remove]').addEventListener('click', () => { const gone = lab.machine.states.at(-1); const ok = lab.removeState(); rebuild(ok ? `Removed ${gone}. Any move that pointed at it now points at q0.` : ''); q('[data-verdict]').textContent = 'The machine has changed since the last check: not checked.'; });
+    q('[data-reset]').addEventListener('click', () => { lab.reset(); rebuild('Back to how this one started.'); q('[data-verdict]').textContent = 'Not checked yet.'; });
+    q('[data-step]').addEventListener('click', () => { pos += 1; showRun(); });
+    q('[data-run]').addEventListener('click', () => { pos = input.value.length; showRun(); });
+    q('[data-rewind]').addEventListener('click', () => { pos = 0; showRun(); });
+    input.addEventListener('input', () => { pos = 0; showRun(); });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { pos = input.value.length; showRun(); } });
+    q('[data-check]').addEventListener('click', () => {
+      const c = lab.check();
+      q('[data-verdict]').textContent = c ? explainCheck(c) : 'Free play has no target to check against.';
+      refresh();
+    });
+
+    // ---- the machine that guesses
+    const nrebuild = () => {
+      const n = lab.nfa;
+      nmarks = new Map();
+      q('[data-nrows]').replaceChildren(...n.states.map((s) => {
+        const mark = el('td', { class: 'al-mark' });
+        nmarks.set(s, mark);
+        const cell = (c: string) => el('td', {}, (n.next[s][c] ?? []).length ? (n.next[s][c] ?? []).join(' or ') : 'nowhere');
+        return el('tr', {}, mark, el('th', { scope: 'row' }, s === n.start ? `${s} (start)` : s), cell('0'), cell('1'), el('td', {}, n.accept.includes(s) ? 'yes' : 'no'));
+      }));
+      q('[data-converted]').textContent = 'Not converted yet.';
+      q('[data-cwrap]').hidden = true;
+      npos = 0;
+      nshow();
+    };
+
+    const nshow = () => {
+      const n = lab.nfa;
+      const bad = inputProblem(n.alphabet, ninput.value);
+      const status = q('[data-nstatus]');
+      if (bad) {
+        npos = 0;
+        tape(q('[data-ntape]'), '', 0);
+        for (const m of nmarks.values()) m.textContent = '';
+        status.textContent = `Not run: ${bad}`;
+        return;
+      }
+      const all = runNfa(n, ninput.value);
+      npos = Math.min(npos, ninput.value.length);
+      const here = all.sets[npos];
+      tape(q('[data-ntape]'), ninput.value, npos);
+      for (const [s, m] of nmarks) m.textContent = here.includes(s) ? '▶' : '';
+      const could = here.length ? `it could be in ${here.length} ${here.length === 1 ? 'state' : 'states'}: ${setName(here)}` : 'every guess has died, so it is in no state at all';
+      if (npos < ninput.value.length) status.textContent = `Read ${npos} of ${ninput.value.length} symbols. Now ${could}.`;
+      else {
+        // Recorded by the lab only for a run carried to the end.
+        lab.runNfa(ninput.value);
+        const k = lab.k;
+        status.textContent = `Read all ${ninput.value.length} symbols. Now ${could}. ${all.accepted ? `One of them is q${k}, the accepting state, so some run of guesses works: accepted.` : `None of them is q${k}, the accepting state, so no run of guesses works: rejected.`}`;
+        refresh();
+      }
+    };
+
+    q<HTMLSelectElement>('[data-k]').addEventListener('change', (e) => { lab.setK(Number((e.target as HTMLSelectElement).value)); nrebuild(); });
+    q('[data-nstep]').addEventListener('click', () => { npos += 1; nshow(); });
+    q('[data-nrun]').addEventListener('click', () => { npos = ninput.value.length; nshow(); });
+    q('[data-nrewind]').addEventListener('click', () => { npos = 0; nshow(); });
+    ninput.addEventListener('input', () => { npos = 0; nshow(); });
+    ninput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { npos = ninput.value.length; nshow(); } });
+    q('[data-convert]').addEventListener('click', () => {
+      const n = lab.nfa;
+      const { dfa, smallest } = lab.convert();
+      q('[data-converted]').textContent = `The guessing machine has ${n.states.length} states. The ordinary machine that does the same job has ${dfa.states.length}, one for each set of guesses that can be alive at once, and no ordinary machine for this job can have fewer than ${smallest}.`;
+      q('[data-crows]').replaceChildren(...dfa.states.map((s) => el('tr', {}, el('th', { scope: 'row' }, s === dfa.start ? `${s} (start)` : s), el('td', {}, dfa.next[s]['0']), el('td', {}, dfa.next[s]['1']), el('td', {}, dfa.accept.includes(s) ? 'yes' : 'no'))));
+      q('[data-cwrap]').hidden = false;
+      refresh();
+    });
+
+    // A browser can restore old values into the selects on reload; the lab starts from what they show.
+    lab.setTarget(q<HTMLSelectElement>('[data-target]').value);
+    lab.setK(Number(q<HTMLSelectElement>('[data-k]').value));
+    rebuild();
+    nrebuild();
+    refresh();
+  }
+</script>
+
+<style is:global>
+  .alab .al-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  @media (min-width: 1000px) { .alab .al-grid { grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr); } }
+  .alab .al-main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; align-content: start; }
+  .alab section { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .alab h4 { margin: 0; font-size: 0.95rem; }
+  .alab .al-note, .alab .al-status { margin: 0; font-size: 0.88rem; overflow-wrap: anywhere; }
+  .alab .al-status { font-weight: 600; }
+  .alab .al-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-items: center; }
+  @media (min-width: 640px) { .alab .al-pair { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); } }
+  .alab .al-svg { width: 100%; max-width: 360px; height: auto; justify-self: center; }
+  .alab .al-svg .ad-edge { fill: none; stroke: var(--ink-2); stroke-width: 1.5; }
+  .alab .al-svg .ad-head { fill: var(--ink-2); }
+  .alab .al-svg .ad-node circle { fill: var(--panel); stroke: var(--ink-2); stroke-width: 1.5; }
+  .alab .al-svg .ad-node .ad-inner { fill: none; }
+  .alab .al-svg text { font: 600 16px var(--mono); fill: var(--ink); text-anchor: middle; dominant-baseline: central; }
+  .alab .al-svg .ad-label { font-weight: 700; paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke-linejoin: round; }
+  /* The state the machine is in: a fill and a much heavier ring, and the table marks the same row with an arrow. */
+  .alab .al-svg .ad-node.on circle { fill: var(--sun-soft); stroke: var(--sun-text); stroke-width: 3.5; }
+  .alab .al-svg .ad-node.on .ad-inner { fill: none; stroke-width: 1.5; }
+  .alab .al-scroll { overflow-x: auto; max-width: 100%; }
+  .alab .al-tall { max-height: 300px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; }
+  .alab .al-scroll:focus-visible { outline: 3px solid var(--sky); outline-offset: 2px; }
+  /* A display rule beats the hidden attribute. */
+  .alab [hidden] { display: none; }
+  /* The lesson body makes every table display: block. Raised specificity keeps this one a table. */
+  .alab table.al-table { display: table; border-collapse: collapse; font-size: 0.88rem; margin: 0; }
+  .alab table.al-table th, .alab table.al-table td { padding: 4px 8px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  .alab table.al-table thead th { font-weight: 700; white-space: normal; }
+  .alab table.al-table tbody th { font: 600 0.88rem var(--mono); }
+  .alab table.al-table td.al-mark { width: 1.2em; padding-right: 0; color: var(--sun-text); font-weight: 700; }
+  .alab table.al-table select { font: inherit; padding: 3px 6px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel); color: var(--ink); min-width: 0; }
+  .alab table.al-table input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--bamboo); }
+  .alab .al-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .alab .controls input[type="text"] { font: 0.95rem var(--mono); padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel); color: var(--ink); width: 11em; max-width: 100%; min-width: 0; box-sizing: border-box; }
+  .alab .controls label { min-width: 0; }
+  .alab select:focus-visible, .alab input:focus-visible, .alab button:focus-visible { outline: 3px solid var(--sky); outline-offset: 2px; }
+  .alab .al-tape { margin: 0; font: 1.05rem var(--mono); letter-spacing: 0.25em; overflow-wrap: anywhere; }
+  .alab .al-tape span { border-bottom: 3px solid transparent; }
+  .alab .al-tape .read { color: var(--muted); text-decoration: line-through; }
+  .alab .al-tape .next { border-bottom-color: var(--sun-text); font-weight: 700; }
+</style>

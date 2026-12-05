@@ -359,7 +359,7 @@ export const TRACKS: Track[] = [
   {
     id: 'limits', group: 'foundations', title: 'Limits of Computing', tagline: 'What no program can ever do, what none can do quickly, and what a bit of information really is.', icon: 'flag', hue: 340,
     lessons: [
-      { slug: 'finite-automata', title: 'Machines that only remember a state', status: 'soon' },
+      { slug: 'finite-automata', title: 'Machines that only remember a state', status: 'ready' },
       { slug: 'regex-engine', title: 'Build a regex engine, and meet what it cannot match', status: 'soon' },
       { slug: 'grammars', title: 'Grammars and the stack that parses them', status: 'soon' },
       { slug: 'turing-machines', title: 'The simplest machine that can do anything', status: 'soon' },
