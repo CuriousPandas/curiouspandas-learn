@@ -25,13 +25,17 @@ export class VectorLab {
   get combo(): Vec { return add(scale(this.s, this.a), scale(this.t, this.b)); }
   /** Zero when a and b lie along one line (or one of them is the zero vector). */
   get cross(): number { return det2([[this.a[0], this.b[0]], [this.a[1], this.b[1]]]); }
-  get independent(): boolean { return Math.abs(this.cross) > EPS; }
+  // The tolerance is relative to both lengths, because the cross product scales with
+  // them: against a fixed 1e-9, a = (0.00001, 0) and b = (0, 0.00001), which are at
+  // right angles, were reported as lying along one line. A zero vector is never
+  // independent of anything (its cross product is exactly 0).
+  get independent(): boolean { return Math.abs(this.cross) > EPS * norm(this.a) * norm(this.b); }
   /** Whether any s and t at all could reach the target with the current a and b. */
   get targetReachable(): boolean {
     if (this.independent) return true;
     const dir = isZero(this.a) ? this.b : this.a;
     if (isZero(dir)) return isZero(VECTOR_TARGET);
-    return Math.abs(dir[0] * VECTOR_TARGET[1] - dir[1] * VECTOR_TARGET[0]) <= EPS;
+    return Math.abs(dir[0] * VECTOR_TARGET[1] - dir[1] * VECTOR_TARGET[0]) <= EPS * norm(dir) * norm(VECTOR_TARGET);
   }
 
   /**
@@ -46,7 +50,9 @@ export class VectorLab {
     if (!isZero(a) && !isZero(b)) {
       // The zero vector has dot product 0 with everything, and a learner who zeroes one
       // out has not found a right angle.
-      if (Math.abs(dot(a, b)) <= EPS) seen.add('perpendicular');
+      // Relative for the same reason as `independent`: two very short arrows at 45 degrees
+      // have a dot product under any fixed tolerance.
+      if (Math.abs(dot(a, b)) <= EPS * norm(a) * norm(b)) seen.add('perpendicular');
       if (seen.has('perpendicular') && cosine(a, b) > 1 - EPS && Math.abs(norm(a) - norm(b)) > EPS) seen.add('same-way');
       // Only an attempt counts: the step is to try s and t and find them useless.
       if (seen.has('reached') && tried && !this.independent && !this.targetReachable) seen.add('stuck-on-a-line');
@@ -83,7 +89,7 @@ export const VECTOR_MISSION: Mission<VectorState> = {
       why: (s) => (!isZero(s.lab.a) && !isZero(s.lab.b) && cosine(s.lab.a, s.lab.b) > 1 - EPS ? 'They point the same way and are the same length. Make one longer.' : 'They point the same way when one is a positive multiple of the other.'),
     },
     {
-      text: `Go back to two directions that differ. Then choose s and t so that s × a + t × b lands on the target (${VECTOR_TARGET.join(', ')})`, hint: 'With a = (3, 1) and b = (1, 2): s = 1, t = 2',
+      text: `Go back to two arrows that don't lie along one line. Then choose s and t so that s × a + t × b lands on the target (${VECTOR_TARGET.join(', ')})`, hint: 'With a = (3, 1) and b = (1, 2): s = 1, t = 2',
       done: (s) => s.lab.seen.has('reached'),
       why: (s) => (!s.lab.independent ? 'a and b lie along one line at the moment, so every combination stays on that line.' : `s × a + t × b is (${s.lab.combo.map((x) => Number(x.toFixed(2))).join(', ')}) now.`),
     },
@@ -93,7 +99,7 @@ export const VECTOR_MISSION: Mission<VectorState> = {
       why: (s) => (!s.lab.independent && !s.lab.targetReachable && !isZero(s.lab.a) && !isZero(s.lab.b) ? 'They are along one line now. Change s or t and watch where the sum goes.' : 'Make b a multiple of a, with neither of them (0, 0), on a line that misses the target.'),
     },
   ],
-  debrief: 'The dot product did three jobs. Zero meant a right angle. Divided by both lengths it became the cosine, which ignores length and keeps only direction, and that is why search engines for meaning compare vectors by cosine. And the last two steps were about reach: two arrows in different directions can be scaled and added to land anywhere on the plane, so they are a basis for it. Two arrows along one line are stuck on that line however you scale them. That second arrow added nothing new, which is what "linearly dependent" means.',
+  debrief: 'The dot product did three jobs. Zero meant a right angle. Divided by both lengths it became the cosine, which ignores length and keeps only direction, and that is why search engines for meaning compare vectors by cosine. And the last two steps were about reach: two arrows that do not lie along one line can be scaled and added to land anywhere on the plane, so they are a basis for it. Two arrows along one line are stuck on that line however you scale them. That second arrow added nothing new, which is what "linearly dependent" means.',
 };
 
 // ---- Matrix Lab ---------------------------------------------------------------
@@ -219,5 +225,5 @@ export const RATINGS_MISSION: Mission<RatingsState> = {
       why: (s) => { const base = smallestRankWithin(RATINGS, RATINGS_TOLERANCE); return !s.lab.edited ? 'Change a rating first: pick someone and give a film a score that goes against their taste.' : s.lab.smallest <= base ? `This table still needs only ${s.lab.smallest}. Try a rating that fits neither taste.` : `This table now needs ${s.lab.smallest}. Set "Patterns kept" to that.`; },
     },
   ],
-  debrief: 'Thirty ratings were nearly two patterns. The strongest was plain: some people score high across the board and some films are liked by nearly everyone. The second was the interesting one, action against romance, with each person and each film given a score along it. Nobody told the decomposition what a genre is. It found that split from the numbers alone, and listed the patterns strongest first. Keeping only the strong patterns is the whole trick behind compressing a table, and behind guessing a rating nobody gave. Then one rating that fitted neither taste cost a whole extra pattern. That is the method\'s limit as well as its use: it stores what many rows share cheaply, and one-off surprises expensively.',
+  debrief: 'Thirty ratings were nearly two patterns. The strongest was plain: some people score high across the board and some low. The second was the interesting one, action against romance, with each person and each film given a score along it. Nobody told the decomposition what a genre is. It found that split from the numbers alone, and listed the patterns strongest first. Keeping only the strong patterns is the whole trick behind compressing a table, and behind guessing a rating nobody gave. Then one rating that fitted neither taste cost a whole extra pattern. That is the method\'s limit as well as its use: it stores what many rows share cheaply, and one-off surprises expensively.',
 };

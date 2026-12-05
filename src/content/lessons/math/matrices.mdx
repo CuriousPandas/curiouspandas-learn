@@ -65,6 +65,8 @@ This means you can write a matrix for a movement without any formula. Decide whe
 
 "Do nothing" has a name, the **identity matrix**.
 
+Two smaller operations work the way they do for vectors. To **add** two matrices of the same shape, add them place by place: `1 2` / `3 4` plus `5 6` / `7 8` is `6 8` / `10 12`. To multiply a matrix by a number, multiply every entry: 2 times the identity is `2 0` / `0 2`, the doubling matrix in the table. Multiplying one matrix by another is a different thing, and comes further down.
+
 ## Try it
 
 The faint letter F is the shape before. The solid one is the shape after. Type numbers into matrix A, or load a ready-made one.
@@ -200,9 +202,9 @@ A function `T` from vectors to vectors is **linear** if `T(u + v) = T(u) + T(v)`
 
 Sliding (translation) isn't linear, because it moves the origin. The standard trick is **homogeneous coordinates**: write the point `(x, y)` as `(x, y, 1)` and use a 3 by 3 matrix whose top two rows are `a c tx` and `b d ty` and whose bottom row is `0 0 1`. Applying it gives `(ax + cy + tx, bx + dy + ty, 1)`: a linear part and a slide, in one matrix that still multiplies with others. This is the matrix MDN draws for CSS `matrix(a, b, c, d, tx, ty)`. Note the order of the letters: `a, b` is the first column.
 
-For an `n` by `n` matrix the determinant is the factor by which it multiplies `n`-dimensional volume, with a sign for orientation. `det(AB) = det(A) det(B)`, which is what you'd expect of scale factors, and `A` has an inverse exactly when `det(A) ≠ 0`. For 2 by 2, the inverse of `a b` / `c d` is `d -b` / `-c a`, all divided by the determinant. In practice nobody computes a large determinant from the formula. Row reduction gives it: reduce to a triangle and multiply the diagonal, tracking swaps.
+For an `n` by `n` matrix the determinant is the factor by which it multiplies `n`-dimensional volume, with a sign for orientation. `det(AB) = det(A) det(B)`, which is what you'd expect of scale factors, and `A` has an inverse exactly when `det(A) ≠ 0`. For 2 by 2, the inverse of `a b` / `c d` is `d -b` / `-c a`, all divided by the determinant. In practice nobody computes a large determinant from the formula. Row reduction gives it: reduce to a triangle using only row swaps and adding a multiple of one row to another, multiply the diagonal, and flip the sign once for each swap. (Dividing a row by a number, as the worked example does to make its leading 1s, divides the determinant by that number.)
 
-The number of non-zero rows left after row reduction is the matrix's **rank**: the dimension of the span of its columns. The form with leading 1s and zeros above and below them is **reduced row echelon form**, and it's unique for a given matrix. The reason row operations are safe is the one the textbook states with an exclamation mark: "The process of doing row operations to a matrix does not change the solution set of the corresponding linear equations!"
+Row-reduce a matrix on its own, without the right-hand column of the equations, and the number of non-zero rows left is its **rank**: the dimension of the span of its columns. The form with leading 1s and zeros above and below them is **reduced row echelon form**, and it's unique for a given matrix. The reason row operations are safe is the one the textbook states with an exclamation mark: "The process of doing row operations to a matrix does not change the solution set of the corresponding linear equations!"
 </GoDeeper>
 
 <Quiz

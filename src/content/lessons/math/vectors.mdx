@@ -81,8 +81,8 @@ Steps 3 and 4 of the mission were about one question: starting from two arrows, 
 
 An expression like `s × a + t × b` is called a **linear combination** of `a` and `b`. The set of every point you can reach that way is their **span**.
 
-- If `a` and `b` point in different directions, their span is the whole plane. Any point at all is some amount of `a` plus some amount of `b`. A set like that, with nothing spare, is a **basis**: a set of directions that every other vector can be built from. The usual basis is `(1, 0)` and `(0, 1)`, and that's what coordinates are: `(5, 5)` means 5 of the first plus 5 of the second.
-- If `b` is a multiple of `a`, the second arrow adds nothing new, and the span is a single line. The two are called **linearly dependent**. Vectors where none can be built from the others are **linearly independent**.
+- If `a` and `b` don't lie along one line, their span is the whole plane. Any point at all is some amount of `a` plus some amount of `b`. A set like that, with nothing spare, is a **basis**: a set of directions that every other vector can be built from. The usual basis is `(1, 0)` and `(0, 1)`, and that's what coordinates are: `(5, 5)` means 5 of the first plus 5 of the second.
+- If `b` is a multiple of `a`, the second arrow adds nothing new, and the span is a single line. That includes a negative multiple: two arrows pointing opposite ways lie along one line. The two are called **linearly dependent**. Vectors where none can be built from the others are **linearly independent**.
 
 This matters well beyond arrows. It's the same question as "does this set of equations have a solution?", which the [next lesson](/learn/math/matrices/) picks up.
 
@@ -182,14 +182,14 @@ De Casteljau's method for a Bézier curve with any number of control points is t
   q="You have a = (2, 4) and b = (1, 2), and you may scale each and add them. Which points can you reach?"
   options={["Every point on the plane", "Only points on one line through the origin, because b is half of a and adds no new direction", "Only (3, 6)"]}
   answer={1}
-  explain="b is a multiple of a, so every combination s × a + t × b is some multiple of (1, 2). The two are linearly dependent and their span is a line. Two arrows in different directions would reach the whole plane."
+  explain="b is a multiple of a, so every combination s × a + t × b is some multiple of (1, 2). The two are linearly dependent and their span is a line. Two arrows that don't lie along one line would reach the whole plane."
 />
 
 ## What to remember
 
 - A vector is a list of numbers. With two numbers you can draw it as an arrow, and the arithmetic is the same with 300.
-- Add place by place. Scaling changes length and keeps direction.
+- Add place by place. Scaling changes length and keeps the arrow on its line. A negative amount turns it round.
 - The dot product multiplies place by place and adds. Zero means a right angle.
 - Cosine is the dot product divided by both lengths. It compares direction and ignores length, which is why searches for meaning use it.
-- Two arrows in different directions reach the whole plane. Two along one line reach only that line.
+- Two arrows that don't lie along one line reach the whole plane. Two along one line, pointing the same way or opposite ways, reach only that line.
 - A vector of all zeros has no direction. Code that takes its cosine divides by zero.

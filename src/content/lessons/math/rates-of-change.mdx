@@ -79,7 +79,7 @@ Nobody works through that algebra each time. A handful of rules covers every cur
 
 | Curve | Its slope | In words |
 |---|---|---|
-| a constant, like `5` | `0` | a flat line has no slope |
+| a constant, like `5` | `0` | a flat line has slope 0 |
 | `x` | `1` | |
 | `x²` | `2x` | |
 | `x³` | `3x²` | |
@@ -127,7 +127,9 @@ Step 3 of the mission showed a better move than shrinking `h`: put one point on 
 
 The sign of the slope says which way the curve is going. Positive is uphill as `x` increases, negative is downhill, and **zero means flat**.
 
-Flat spots are where the interesting things are. A smooth curve can only turn round, from rising to falling or the other way, by passing through a flat spot. So to find the highest or lowest point of a curve, find where its slope is 0. For `x³ - 3x` the rule gives `3x² - 3`, which is 0 when `x² = 1`: at `x = 1`, the bottom of a valley, and at `x = -1`, the top of a hill.
+Flat spots are where the interesting things are. A smooth curve can only turn round, from rising to falling or the other way, by passing through a flat spot. So the highest and lowest points of a smooth curve are found among the places where its slope is 0, or at the ends, if the curve stops somewhere. For `x³ - 3x` the rule gives `3x² - 3`, which is 0 when `x² = 1`: at `x = 1`, the bottom of a valley, and at `x = -1`, the top of a hill.
+
+Not every flat spot is one of those. `x³` has slope `3x²`, which is 0 at `x = 0`, and the curve climbs on both sides of it: a level shelf, neither a top nor a bottom. A slope of 0 tells you where to look, and you still have to look.
 
 That's the most used fact in this lesson. "Make this as small as possible" comes up constantly: the cheapest route, the least error, the best-fitting line. The method is nearly always the same. Find where the slope is 0, or follow the slope downhill until it is. Training a neural network is the second of those, and [Gradients and the chain rule behind backprop](/learn/math/many-knobs/) gets there.
 
@@ -150,7 +152,7 @@ Not every curve has a slope everywhere. `|x|` has a corner at 0: slopes from the
 
 Two more rules. The **product rule**: `(f g)' = f' g + f g'`. The **chain rule**, for a function of a function: `f(g(x))' = f'(g(x)) × g'(x)`. The chain rule gets a lesson of its own, because it's how neural networks are trained. Some slopes worth knowing beyond powers: `sin x` has slope `cos x`, `eˣ` is its own slope, and the natural logarithm `ln x` has slope `1/x`.
 
-The slope of the slope is the **second derivative**, `f''`. Where it's positive the curve bends upwards like a bowl, and a flat spot there is a minimum. Where it's negative, a flat spot is a maximum. A curve whose second derivative is never negative is **convex**: it has no separate valleys, so any flat spot is the lowest point of all.
+The slope of the slope is the **second derivative**, `f''`. Where it's positive the curve bends upwards like a bowl, and a flat spot there is a minimum. Where it's negative, a flat spot is a maximum. Where it's 0 the test says nothing: that's the case of `x³` at 0. A curve whose second derivative is never negative is **convex**: it has no separate valleys, so at any flat spot the curve is as low as it ever gets.
 
 Why one point each side is better: near `x`, a smooth function is `f(x + h) = f(x) + h f'(x) + (h²/2) f''(x) + (h³/6) f'''(x) + ...`. This is its **Taylor series**, a sum that rebuilds the function near a point from its derivatives at that point. Put it into the one-sided slope and the error starts with `(h/2) f''(x)`: proportional to `h`. Put it into the two-sided slope and the `h²` terms cancel, leaving `(h²/6) f'''(x)`: proportional to `h²`. For `x³ - 3x` at 2 those are `6h + h²` and `h²`. Rounding error in either is roughly the computer's precision divided by `h`, which is why the best `h` is around `1e-8` for the one-sided slope: the square root of the precision.
 </GoDeeper>
@@ -184,5 +186,5 @@ Why one point each side is better: near `x`, a smooth function is `f(x + h) = f(
 - An average rate is the slope between two points. The rate at an instant is what that slope settles on as the two points close up. That's the derivative.
 - For powers, bring the power down and lower it by one: `x²` gives `2x`, `x³` gives `3x²`. Sums go part by part.
 - A program estimates a slope with a small gap. Too large, and the answer is rough. Too small, and rounding ruins it. One point each side is better than a smaller gap.
-- A slope of 0 means flat: the top of a hill or the bottom of a valley. Finding those is how "make this as small as possible" gets solved.
+- A slope of 0 means flat. Hill tops and valley bottoms are flat, so that's where to look for them, but a flat spot can also be a level shelf, as `x³` has at 0. Finding flat spots is how "make this as small as possible" gets solved.
 - The slope of distance is velocity. The slope of velocity is acceleration.

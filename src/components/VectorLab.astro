@@ -115,7 +115,7 @@ import '../styles/widgets.css';
             ? `s × a + t × b lands on the target ${showVec(VECTOR_TARGET)}.`
             : dot(a, b) === 0
               ? 'The dot product is 0: a and b are at right angles, and the shadow of a on b is a single point.'
-              : `a and b point in different directions, so some s and t reach any point on the grid, the target ${showVec(VECTOR_TARGET)} included.`;
+              : `a and b don't lie along one line, so some s and t reach any point on the grid, the target ${showVec(VECTOR_TARGET)} included.`;
       q('[data-desc]').textContent = `Picture: a grid from -7 to 7 each way. Arrow a (solid, round tip) runs from the centre to ${showVec(a)}. Arrow b (solid, square tip) runs to ${showVec(b)}. A dashed arrow with a diamond tip shows s × a + t × b at ${showVec(combo)}. A ring marks the target at ${showVec(VECTOR_TARGET)}.${isZero(b) ? '' : ` A thick pale line along b shows the shadow of a, ending at ${showVec(p)}.`}${far ? ' Part of this is off the edge of the picture: the numbers below are still right.' : ''}`;
       refresh();
     };

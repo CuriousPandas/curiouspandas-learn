@@ -158,6 +158,12 @@ test('show() and showSmall() round on purpose', () => {
   assert.equal(showSmall(0), '0');
   assert.equal(showSmall(0.0527), '0.0527');
   assert.equal(showSmall(3.5e-8), '3.5 × 10^-8');
+  // Review finding M3-14: below 0.001 these printed two significant digits ("3.6 × 10^-8",
+  // "1.4 × 10^-4") while the lesson says three, and the larger sizes already printed three.
+  assert.equal(showSmall(3.64648e-8), '3.65 × 10^-8');
+  assert.equal(showSmall(0.000137), '1.37 × 10^-4');
+  assert.equal(showSmall(-0.000137), '-1.37 × 10^-4');
+  assert.equal(showSmall(1e-11), '1 × 10^-11');
   assert.equal(showSmall(0.671), '0.671');
   assert.equal(showSmall(12.3456), '12.3');
 });

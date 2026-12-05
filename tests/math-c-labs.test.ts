@@ -103,6 +103,33 @@ test('Vector Lab: states passed through while typing do not tick later steps ear
   assert.equal(ticked(VECTOR_MISSION, s), 0);
 });
 
+test('Vector Lab: very short arrows are judged by their directions, not their size', () => {
+  // Review finding M3-20. The lab compared the cross product with a fixed 1e-9, so after
+  // step 3, a = (0.00001, 0) and b = (0, 0.00001), which are at right angles, were reported
+  // as lying along one line with the target out of reach, and changing s ticked step 4.
+  const s = VECTOR_MISSION.setup(), lab = s.lab;
+  lab.set('bx', -1); lab.set('by', 3);
+  lab.set('bx', 6); lab.set('by', 2);
+  lab.set('bx', 1); lab.set('by', 2); lab.set('t', 2);
+  assert.equal(ticked(VECTOR_MISSION, s), 3);
+  lab.set('ax', 0.00001); lab.set('ay', 0); lab.set('bx', 0); lab.set('by', 0.00001); lab.set('s', 3);
+  assert.equal(lab.independent, true, 'two short arrows at a right angle span the plane');
+  assert.equal(lab.targetReachable, true);
+  assert.ok(!lab.seen.has('stuck-on-a-line'));
+  assert.equal(ticked(VECTOR_MISSION, s), 3);
+  // Short arrows that really do lie along one line still count, on a line that misses the target.
+  lab.set('bx', 0.00002); lab.set('by', 0); lab.set('s', 4);
+  assert.equal(lab.independent, false);
+  assert.equal(lab.targetReachable, false);
+  assert.equal(ticked(VECTOR_MISSION, s), 4);
+  // The same fixed tolerance took two short arrows at 45 degrees for a right angle.
+  const short = new VectorLab();
+  short.set('ax', 0.00001); short.set('ay', 0); short.set('bx', 0.00001); short.set('by', 0.00001);
+  assert.ok(!short.seen.has('perpendicular'));
+  short.set('bx', 0);
+  assert.ok(short.seen.has('perpendicular'));
+});
+
 // ---- matrices -------------------------------------------------------------------
 
 test('Matrix Lab: the intended route passes every step', () => {

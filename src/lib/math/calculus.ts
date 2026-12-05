@@ -38,13 +38,17 @@ export function show(x: number, dp = 4): string {
   const r = Number(x.toFixed(dp));
   return String(r === 0 ? 0 : r);
 }
-/** A size that may be tiny, such as an error: three significant figures, so 1e-11 does not print as 0. */
+/**
+ * A size that may be tiny, such as an error: three significant figures, so 1e-11 does not print as 0.
+ * Both branches give three, less any trailing zeros. The small branch used toExponential(1), which is two, while the
+ * lesson told the learner three (3.64648e-8 printed as "3.6 × 10^-8").
+ */
 export function showSmall(x: number): string {
   if (x === 0) return '0';
   const a = Math.abs(x);
   if (a >= 0.001 && a < 1e6) return String(Number(x.toPrecision(3)));
-  const [m, e] = x.toExponential(1).split('e');
-  return `${m} × 10^${Number(e)}`;
+  const [m, e] = x.toExponential(2).split('e');
+  return `${Number(m)} × 10^${Number(e)}`;
 }
 
 // ---- slopes -------------------------------------------------------------------
@@ -124,7 +128,8 @@ export function euler(rate: (t: number, y: number) => number, y0: number, t0: nu
  * Seconds from the gun at each 20 m mark in the 100 m final, from the German
  * Athletics Federation's biomechanics report for the championships (page 5,
  * "Medal winners", row "Bolt Usain ... Fi"). The times include his 0.146 s
- * reaction time.
+ * reaction time. Page 6 of the same report prints 2,89 and 1,75 for the first
+ * two stretches (same 9,58 total); the lesson cites page 5 and uses page 5.
  */
 export const BOLT = { marks: [0, 20, 40, 60, 80, 100], times: [0, 2.88, 4.64, 6.31, 7.92, 9.58], reaction: 0.146 };
 

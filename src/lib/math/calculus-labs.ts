@@ -65,7 +65,7 @@ export const SLOPE_MISSION: Mission<SlopeState> = {
       why: (s) => (s.lab.curveId !== 'cubic' ? 'Set the curve to x³ - 3x.' : `At x = ${s.lab.x} the exact slope is ${Number(s.lab.exact.toFixed(3))}.`),
     },
   ],
-  debrief: 'A slope at a point is what the slope between two nearby points settles on as they close up. A program can\'t make h zero, since that divides by zero, so it picks a small h and accepts a small error. Smaller is better only up to a point: past it, the two heights are so close that the computer\'s rounding swamps their difference, and the answer gets worse. Taking one point each side cancels most of the error at the same h. And where the slope is 0 the curve is flat for an instant: the top of a hill or the bottom of a valley. Finding those spots is what optimisation, and training a neural network, comes down to.',
+  debrief: 'A slope at a point is what the slope between two nearby points settles on as they close up. A program can\'t make h zero, since that divides by zero, so it picks a small h and accepts a small error. Smaller is better only up to a point: past it, the two heights are so close that the computer\'s rounding swamps their difference, and the answer gets worse. Taking one point each side cancels most of the error at the same h. And where the slope is 0 the curve is flat for an instant. On this curve those were the top of a hill and the bottom of a valley, and every hill top and valley bottom of a smooth curve is a flat spot, though not every flat spot is one of those: x³ is flat at 0 and climbs on both sides. Finding flat spots is what optimisation, and training a neural network, comes down to.',
 };
 
 // ---- Slice Lab ----------------------------------------------------------------

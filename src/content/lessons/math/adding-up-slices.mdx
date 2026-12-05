@@ -63,7 +63,7 @@ The reason is in the picture. A left-edge rectangle is wrong by a wedge whose si
 
 ## From measurements
 
-Tai's case had no formula at all, only blood samples taken at a few times, and the times weren't evenly spaced. The trapezoid handles that without fuss: join each pair of neighbouring points with a straight line and take the area under it, which is the width times the average of the two heights.
+Tai's case had no formula at all, only blood samples taken at a few times, and the abstract makes a point of the times not needing to be evenly spaced: "samples can be taken with differing time intervals". The trapezoid handles that without fuss: join each pair of neighbouring points with a straight line and take the area under it, which is the width times the average of the two heights.
 
 The numbers below are invented: a level measured at 0, 30, 60 and 120 minutes.
 
@@ -145,7 +145,7 @@ The fundamental theorem has two parts. Part 1: if `F(x) = ∫ₐˣ f(t) dt` and 
 
 Error bounds for `n` equal slices, where `M` is the largest size of the second derivative on the interval: the midpoint rule is off by at most `M(b - a)³ / (24n²)` and the trapezoid rule by at most `M(b - a)³ / (12n²)`. For `x²` on 0 to 3, `M` is 2, which gives `2.25 / n²` and `4.5 / n²`, and for this curve those bounds are the exact errors. The `n²` underneath is why doubling the slices divides the error by four. **Simpson's rule** fits a parabola through each pair of slices and its error falls with `n⁴`. It's exact for `x²` with any even number of slices.
 
-A **sequence** is a list of numbers that goes on for ever, and it **converges** if its terms settle on one value. The slice estimates for 1, 2, 4, 8, ... slices are a sequence that converges to the integral. A **series** is the sum of a sequence's terms: `1/2 + 1/4 + 1/8 + ...` has partial sums `1/2, 3/4, 7/8, ...`, which converge to 1. An infinite sum can have a finite total, and that is all a limit of Riemann sums is.
+A **sequence** is a list of numbers that goes on for ever, and it **converges** if its terms settle on one value. The slice estimates for 1, 2, 4, 8, ... slices are a sequence that converges to the integral. A **series** is the sum of a sequence's terms: `1/2 + 1/4 + 1/8 + ...` has partial sums `1/2, 3/4, 7/8, ...`, which converge to 1. An infinite sum can have a finite total. The integral is a limit of the first kind, not a series: each slice sum is a finite sum, every one of its terms changes when the slices are cut finer, and it's the sequence of those sums that converges.
 
 An equation that gives a rate of change in terms of the current value, like "the tea's rate is -0.5 times its excess temperature", is an **ordinary differential equation**. This one has an exact solution, `80 e^(-0.5 t)`, where `e` is about 2.718, and at `t = 5` that is 6.57. Most don't. Euler's method has an error roughly proportional to the step size, so ten times the steps buys about one more digit: for the tea, steps of 0.1 are off by 0.41 and steps of 0.01 by 0.041.
 </GoDeeper>
@@ -180,5 +180,5 @@ An equation that gives a rate of change in terms of the current value, like "the
 - Distance is the area under a speed graph. Area below the axis counts as negative.
 - More slices means less error. A better rule for each slice, the midpoint or the trapezoid, means far less.
 - Areas and slopes undo each other. If you know a function whose slope is your curve, the area is its value at one end minus its value at the other.
-- Most real curves have no such function, and slicing is the method.
+- Many curves have no such function that can be written down as a formula, and curves from measurements have no formula at all. Then slicing is the method.
 - A simulation that steps through time is slicing too. The step size is part of the answer.

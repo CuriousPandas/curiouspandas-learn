@@ -5733,7 +5733,7 @@ for (const deck of Object.values(DECKS).filter((d) => d.id.startsWith('tool-')))
     await page.selectOption(`${r} [data-curve]`, 'recip');
     await slide(page, `${r} [data-n]`, 5);
     await out('exact', /^1\.386294, from/);
-    await out('error', /^3\.4 × 10\^-4$/);
+    await out('error', /^3\.43 × 10\^-4$/);
     await debriefShows(page, r);
     await ticks(page, r, 4);
     // Area below the axis counts as negative, and the lab says why the answer is 0.

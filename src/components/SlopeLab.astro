@@ -106,7 +106,7 @@ import { CURVES } from '../lib/math/calculus.ts';
           : lab.hIndex >= 12 && lab.error > 1e-4
             ? `The gap is now so small that the two heights agree in nearly all of their 16 or so digits. Subtracting them leaves only a few digits that mean anything, and dividing by ${showH(lab.hIndex)} blows those few up. This is the computer's rounding, not the mathematics.`
             : lab.exact === 0
-              ? 'The exact slope is 0: the curve is flat at this point, at the top of a hill or the bottom of a valley.'
+              ? 'The exact slope is 0: the curve is flat at this point. Look at the picture to see which kind of flat spot it is: the top of a hill or the bottom of a valley.'
               : `The slope between the two points is off by ${showSmall(lab.error)}.`;
       } else {
         for (const k of ['points', 'estimate', 'exact', 'error']) out(k).textContent = 'undefined';
