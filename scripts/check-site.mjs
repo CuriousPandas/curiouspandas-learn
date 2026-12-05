@@ -6111,6 +6111,74 @@ for (const deck of Object.values(DECKS).filter((d) => d.id.startsWith('tool-')))
     await ticked(page, r, 6);
     await runCode(page, 0, /\('accept', 8, '1100'\)\n\('accept', 8, '1000'\)/);
   });
+
+  await scenario('limits-a-lambda-calculus', '/learn/limits/lambda-calculus/', async (page) => {
+    const r = '[data-lmlab]';
+    await runCode(page, 0, /7 15\n6\n\[4, 5, 6\]/);
+    await runCode(page, 1, /2 3 5\n\*\*\*\*\*/);
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const press = (what) => page.click(`${r} [data-${what}]`);
+    const lines = () => page.locator(`${r} [data-steps] li`).allInnerTexts();
+    // Step by step: the first press writes the names out, each later press is one substitution.
+    await press('step');
+    if ((await lines()).join('|') !== '(λb. b (λt. λf. f) (λt. λf. t)) (λt. λf. t)') throw new Error(`NOT TRUE was written out as ${(await lines()).join('|')}`);
+    await ticked(page, r, 0);
+    await press('step');
+    await expectText(page, `${r} [data-status]`, /^1 step so far\.$/);
+    await press('step');
+    await ticked(page, r, 0);
+    await press('step');
+    await expectText(page, `${r} [data-status]`, /Nothing left to rewrite after 3 steps\. That is FALSE\. It is also the numeral 0: the two are the same term\./);
+    if ((await lines()).at(-1) !== 'λt. λf. f' || (await lines()).length !== 4) throw new Error(`the steps of NOT TRUE read ${(await lines()).join(' | ')}`);
+    await ticked(page, r, 1);
+    // A term that cannot be read is refused in words, and the old steps do not stay up.
+    await page.fill(`${r} [data-term]`, 'PLUS 2 +3');
+    await press('run');
+    await expectText(page, `${r} [data-error]`, /"\+" \(character 8\) is not part of a term/);
+    if ((await lines()).length !== 0) throw new Error('steps stayed on show after an unreadable term');
+    await page.fill(`${r} [data-term]`, 'PLUS 2 3');
+    await press('run');
+    await expectText(page, `${r} [data-status]`, /Nothing left to rewrite after 6 steps\. That is the numeral 5: f applied 5 times\./);
+    if (await page.locator(`${r} [data-error]`).isVisible()) throw new Error('the error stayed up after a good term');
+    if ((await lines()).at(-1) !== 'λf. λx. f (f (f (f (f x))))') throw new Error(`PLUS 2 3 ended on ${(await lines()).at(-1)}`);
+    await ticked(page, r, 2);
+    // OMEGA: stopped by the lab, said as that.
+    await page.fill(`${r} [data-term]`, 'OMEGA');
+    await press('run');
+    await expectText(page, `${r} [data-status]`, /Stopped by the lab after 2,000 steps\. That is the lab's limit, not an answer: it says nothing about whether this term would ever finish\./);
+    await expectText(page, `${r} [data-steps]`, /\(1,975 more steps, not listed\)/);
+    await ticked(page, r, 3);
+    // The same term, both ways. Arguments first never returns; outermost first is one step.
+    await page.fill(`${r} [data-term]`, '(\\x. y) OMEGA');
+    await page.check(`${r} [data-order][value="applicative"]`);
+    await press('run');
+    await expectText(page, `${r} [data-status]`, /Stopped by the lab after 2,000 steps/);
+    await ticked(page, r, 3);
+    await page.check(`${r} [data-order][value="normal"]`);
+    await press('run');
+    await expectText(page, `${r} [data-status]`, /^Nothing left to rewrite after 1 step\.$/);
+    if ((await lines()).join('|') !== '(λx. y) ((λx. x x) (λx. x x))|y') throw new Error(`outermost first showed ${(await lines()).join('|')}`);
+    await ticked(page, r, 4);
+    // OR. The box opens on a tempting wrong answer, which is "implies".
+    await press('check');
+    await expectText(page, `${r} [data-overdict]`, /Not yet\. Applied to TRUE and FALSE it gives FALSE\. OR should give TRUE\./);
+    if (await page.locator(`${r} [data-cases] li`).count() !== 4) throw new Error('the four cases of OR were not listed');
+    await expectText(page, `${r} .m-steps li.current .m-why`, /OR should give TRUE/);
+    await page.fill(`${r} [data-or]`, 'OR');
+    await press('check');
+    await expectText(page, `${r} [data-oerror]`, /OR is the term you are being asked to write/);
+    if (await page.locator(`${r} [data-cases]`).isVisible()) throw new Error('the old cases stayed on show after an unreadable term');
+    await debriefHidden(page, r);
+    await page.fill(`${r} [data-or]`, '\\a b. a TRUE b');
+    await page.press(`${r} [data-or]`, 'Enter');
+    await expectText(page, `${r} [data-overdict]`, /Your OR is correct\. Applied to all four pairs of TRUE and FALSE it gives what OR should\./);
+    await expectText(page, `${r} [data-cases]`, /TRUE, TRUE: gives TRUE\. Right\.[\s\S]*FALSE, FALSE: gives FALSE\. Right\./);
+    await debriefShows(page, r);
+    await ticked(page, r, 5);
+    // The names list is there for whoever opens it.
+    await page.click(`${r} .lm-names summary`);
+    await expectText(page, `${r} .lm-names dl`, /PLUS\s+λm\. λn\. λf\. λx\. m f \(n f x\)/);
+  });
 }
 
 await browser.close();

@@ -13,7 +13,7 @@ import { TRACKS } from '../src/data/tracks.ts';
 
 python();
 
-const LESSONS = ['finite-automata', 'regex-engine', 'grammars', 'turing-machines'];
+const LESSONS = ['finite-automata', 'regex-engine', 'grammars', 'turing-machines', 'lambda-calculus'];
 const read = (slug: string) => readFileSync(`src/content/lessons/limits/${slug}.mdx`, 'utf8');
 const labsOf = (slug: string) => [...read(slug).matchAll(/code=\{`([\s\S]*?)`\}/g)].map((m) => m[1]);
 const lab = (code: string) => {
@@ -88,7 +88,7 @@ for (const slug of LESSONS) {
 test('no quiz depends on a Go deeper section: the words those sections introduce appear in no quiz', () => {
   for (const slug of LESSONS) {
     const quizzes = [...read(slug).matchAll(/<Quiz[\s\S]*?\/>/g)].map((m) => m[0]).join('\n');
-    assert.doesNotMatch(quizzes, /5-tuple|Myhill|Nerode|transducer|Mealy|Moore|closed under|complement|ε|pumping|lemma|Kleene|Thompson|4-tuple|Catalan|leftmost|\bLL\b|\bLR\b|linear bounded|inherently|7-tuple|nondeterministic|Turing-complete|Shannon/i, slug);
+    assert.doesNotMatch(quizzes, /5-tuple|Myhill|Nerode|transducer|Mealy|Moore|closed under|complement|ε|pumping|lemma|Kleene|Thompson|4-tuple|Catalan|leftmost|\bLL\b|\bLR\b|linear bounded|inherently|7-tuple|nondeterministic|Shannon|combinator|alpha conversion|bPAIRb|bPREDb|typed/i, slug);
   }
 });
 

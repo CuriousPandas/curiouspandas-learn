@@ -363,7 +363,7 @@ export const TRACKS: Track[] = [
       { slug: 'regex-engine', title: 'Build a regex engine, and meet what it cannot match', status: 'ready' },
       { slug: 'grammars', title: 'Grammars and the stack that parses them', status: 'ready' },
       { slug: 'turing-machines', title: 'The simplest machine that can do anything', status: 'ready' },
-      { slug: 'lambda-calculus', title: 'Computing with nothing but functions', status: 'soon' },
+      { slug: 'lambda-calculus', title: 'Computing with nothing but functions', status: 'ready' },
       { slug: 'halting', title: 'The program no one can write', status: 'soon' },
       { slug: 'p-vs-np', title: 'Easy to check, hard to find', status: 'soon' },
       { slug: 'coping-with-hard-problems', title: 'Reductions, and what you do instead of giving up', status: 'soon' },

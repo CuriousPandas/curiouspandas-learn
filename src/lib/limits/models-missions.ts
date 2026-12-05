@@ -6,6 +6,7 @@
 import type { Mission } from '../missions.ts';
 import { AutomatonLab, explainCheck, lastCheck } from './automata.ts';
 import { GrammarLab } from './grammar.ts';
+import { LambdaLab, sawFalse, sawFive, sawForEver, sawOrderMatter, wroteOr } from './lambda.ts';
 import { TuringLab } from './turing.ts';
 import { RegexLab, sawBlowUp, sawFooled, sawFooledExact, sawMatch } from './regex.ts';
 
@@ -73,3 +74,26 @@ export const TURING_MISSION: Mission<TuringState> = {
   ],
   debrief: 'Everything this machine did was one kind of step: look at one square, and from that and the state, write a symbol, move one square and change state. Adding, comparing three counts and running for ever all came out of tables of such steps. Two of your runs did not end by themselves, and the lab treated them differently for a reason. The machine that went back and forth returned to a configuration it had already been in, so its future was settled: it can only repeat. The machine that kept writing never repeated, so all the lab could honestly report was that it had stopped watching. Telling those two cases apart for every machine is the subject of a later lesson, and the answer there is that no program can.',
 };
+
+export type LambdaState = { lab: LambdaLab };
+
+export const LAMBDA_MISSION: Mission<LambdaState> = {
+  id: 'limits-lambda-lab', title: 'Compute by substituting', xp: 80,
+  setup: () => ({ lab: new LambdaLab() }),
+  steps: [
+    { text: 'Reduce NOT TRUE to the end and read what is left. There are no truth values in this lab: follow how a function ends up choosing', hint: 'Type NOT TRUE and press Step until it stops, or press Run', done: (s) => sawFalse(s.lab), why: (s) => orderHint(s.lab) },
+    { text: 'Add 2 and 3 without any numbers: reduce a term whose answer is the numeral 5', hint: 'PLUS 2 3', done: (s) => sawFive(s.lab) },
+    { text: 'Run OMEGA, a term that rewrites to itself. Read what the lab says, and what it does not say', hint: 'Type OMEGA and press Run', done: (s) => sawForEver(s.lab) },
+    { text: 'Reduce (λx. y) OMEGA with "arguments first", then the very same term with "outermost first". One of them never needed the argument', hint: 'Type (\\x. y) OMEGA, choose Arguments first and press Run. Then choose Outermost first and press Run again', done: (s) => sawOrderMatter(s.lab) },
+    { text: 'Write OR yourself, as a term that takes two of this lab\'s truth values. Press Check my OR', hint: 'TRUE picks its first argument and FALSE its second. If a is TRUE the answer is TRUE already, and otherwise it is whatever b is: λa. λb. a TRUE b', done: (s) => wroteOr(s.lab), why: (s) => (s.lab.or && !s.lab.or.ok ? s.lab.or.why : '') },
+  ],
+  debrief: 'Every step you watched was the same step: find a function applied to an argument, and put the argument in wherever the function\'s variable stood. There were no numbers in the machine, no true or false, no if. TRUE is a function that keeps its first argument, a number is a function that applies something that many times, and adding is fitting two of those together. Which part you rewrite first never changed an answer, but it did decide whether you got one: taking the outermost part first threw the endless argument away unread, and working on arguments first never came back. Your OR was checked on all four inputs it can have, which is all there is to know about it.',
+};
+
+/** The first step is easy to do in a way that does not count: say which. */
+function orderHint(lab: LambdaLab): string {
+  const last = lab.runs.at(-1);
+  if (!last || sawFalse(lab)) return '';
+  if (last.run.how !== 'normal-form') return 'That one did not reach an end, so there is nothing to read yet.';
+  return '';
+}
