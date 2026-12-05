@@ -62,6 +62,14 @@ export const VIDEOS: Video[] = [
     minutes: 2,
     about: 'Tilt lab 10 on a real cluster. A deployment is asked for six copies and shows three of six, with every pod healthy. The refusal is found in the events, in the conditions of the deployment and in the quota, and after the quota is raised the missing pods take 57 seconds to appear.',
   },
+  {
+    lesson: 'web/tls-trust',
+    youtube: 'HLCJb7tlEVg',
+    title: 'Two ways to break TLS, on a real cluster',
+    poster: '/video/web-tls-trust.jpg',
+    minutes: 2,
+    about: 'Tilt lab 04 on a real cluster. The name of an app is taken off its certificate, the browser shows its warning, and OpenSSL gives 62, hostname mismatch. With the name back, the same certificate checked by a machine that does not trust the signer gives 20, and 0 on one that does.',
+  },
 ];
 
 export function videoFor(lesson: string): Video {
