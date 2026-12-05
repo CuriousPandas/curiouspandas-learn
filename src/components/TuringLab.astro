@@ -58,6 +58,8 @@ import { PRESETS } from '../lib/limits/turing.ts';
     const error = q('[data-error]'), status = q('[data-status]'), verdict = q('[data-verdict]'), where = q('[data-where]'), tape = q('[data-tape]');
     let cur: { rules: string; input: string; machine: Machine; config: Config; told: boolean } | null = null;
 
+    const current = () => cur;
+
     const draw = () => {
       if (!cur) { tape.replaceChildren(); tape.setAttribute('aria-label', 'The tape. Nothing has been run yet.'); where.textContent = 'Not started.'; return; }
       const c = cur.config;
@@ -131,9 +133,10 @@ import { PRESETS } from '../lib/limits/turing.ts';
     });
     q('[data-reset]').addEventListener('click', () => {
       cur = null;
-      if (!ensure() || !cur) return;
+      if (!ensure()) return;
       draw();
-      status.textContent = `Back at the start, in state ${cur.config.state} with the head on the first square.`;
+      // Read through a function: the compiler otherwise holds that `cur` is still the null set two lines up.
+      status.textContent = `Back at the start, in state ${current()?.config.state} with the head on the first square.`;
     });
     q('[data-check]').addEventListener('click', () => {
       const c = lab.checkAdd(rules.value);
