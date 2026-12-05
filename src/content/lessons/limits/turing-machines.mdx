@@ -1,0 +1,188 @@
+---
+title: The simplest machine that can do anything
+summary: In 1936 a computer was a person with a pencil, and Alan Turing asked what the least such a person needs is. Run his answer, a tape, a head and a table of rules, fix one, watch two that never stop, and learn what the Church-Turing thesis claims and why it's called a thesis.
+minutes: 26
+xp: 65
+tiers: [browser]
+builds_on: [limits/grammars]
+sources:
+  - title: Alan Turing - On Computable Numbers, with an Application to the Entscheidungsproblem (read 12 November 1936; scan hosted by the University of Virginia)
+    url: https://www.cs.virginia.edu/~robins/Turing_Paper_1936.pdf
+  - title: Stanford Encyclopedia of Philosophy - Turing Machines (De Mol; revised May 2025)
+    url: https://plato.stanford.edu/entries/turing-machine/
+  - title: Stanford Encyclopedia of Philosophy - The Church-Turing Thesis (Copeland; revised December 2023)
+    url: https://plato.stanford.edu/entries/church-turing/
+  - title: Anil Maheshwari and Michiel Smid - Introduction to Theory of Computation, chapter 4, Turing Machines and the Church-Turing Thesis (free textbook)
+    url: https://cglab.ca/~michiel/TheoryOfComputation/TheoryOfComputation.pdf
+---
+
+In 1936 a computer was a person. Offices and laboratories employed people to do long calculations by fixed rules, with pencil and paper, and "computer" was the job title. The Stanford Encyclopedia of Philosophy puts it this way: "These human rote-workers were in fact called "computers"."
+
+That year a mathematician called Alan Turing wanted to know exactly which numbers could be calculated by following rules, and which, if any, could not. To answer that he first had to say what following rules **is**. So he watched, in his imagination, a computer at work, and threw away everything that didn't matter.
+
+The paper is unusually easy to picture. "Computing is normally done by writing certain symbols on paper", he wrote. "We may suppose this paper is divided into squares like a child's arithmetic book." The two-dimensional page isn't needed, he argued, so make it a strip: "a tape divided into squares". The person can only take in so much at a glance, and Turing's machine looks at one square at a time. And what they do next depends on two things only: "The behaviour of the computer at any moment is determined by the symbols which he is observing, and his "state of mind" at that moment."
+
+The computer in that sentence is a "he". Turing is describing a person. Then he replaces the person with a machine that has the same few abilities, and that machine is the subject of this lesson. Alonzo Church, reviewing the paper the next year, was the first to call it a **Turing machine**.
+
+## A tape, a head and a table
+
+A Turing machine has four parts:
+
+- A **tape**: a row of squares, as long as is ever needed in both directions. Each square holds one symbol, or is **blank**.
+- A **head**, which sits over one square. It can read that square, write on it, and move one square left or right.
+- A **state**: one of a fixed, finite list, as in a finite automaton.
+- A **transition table**: for each state and each symbol the head might be reading, one rule saying what to write, which way to move, and which state to go to next.
+
+That's the whole machine. One step is: look up the rule for the current state and the symbol under the head, write, move, change state. Then do it again.
+
+To use it, write the **input** on the tape, put the head on its first symbol, and start the machine in its start state. It stops, or **halts**, when it reaches a state that has no way forward. This lesson's machines have two special states for that. Reaching `accept` means the machine halts and says yes: it **accepts** the input. Reaching `reject` means it halts and says no: it **rejects**. In this lab a machine also halts and rejects if no rule fits where it is. Whatever is left on the tape when it halts is its **output**.
+
+Here's a complete machine. It adds one to a number written in binary, the way you add one on paper: go to the right-hand end, then work leftwards, turning 1s into 0s until you find a 0 to turn into a 1. Each line is a rule, and `_` stands for a blank square.
+
+```text
+right 0 -> 0 R right
+right 1 -> 1 R right
+right _ -> _ L carry
+carry 1 -> 0 L carry
+carry 0 -> 1 S accept
+```
+
+Read the fourth line as: "in state `carry`, reading a 1: write a 0, move left, stay in state `carry`". `R` is right, `L` is left and `S` is stay.
+
+On the input `1011` it takes 8 steps and leaves `1100`. That's 11 plus one, which is 12. But the table above has a hole in it, and the first job in the lab is to find it.
+
+## Try it
+
+<TuringLab />
+
+<Callout kind="trap">
+"It hasn't stopped yet" and "it never stops" are different claims, and only one of them can be seen by watching. The lab gives up on a machine after 10,000 steps, and when it does, it says only that. A machine that halts at step 10,001 looks identical, up to that point, to one that runs for ever. The back-and-forth machine was different: the lab caught it in exactly the configuration it had been in before, and a machine in the same state, at the same square, with the same tape can only do the same thing again. That's a proof. A timeout isn't.
+</Callout>
+
+## Three ways a run can go
+
+A finite automaton reads its input once and stops when the input runs out. It can't fail to finish. A Turing machine decides for itself when to stop, so there are three possibilities for any input, not two:
+
+- it halts and accepts
+- it halts and rejects
+- it never halts
+
+That third outcome is new, and it's the price of the machine's power. It also splits "this machine handles that language" into two meanings. A machine **decides** a language if it halts on every input, accepting the strings in the language and rejecting the rest. A machine only **recognises** a language if it accepts the strings in it, and on other strings may reject or may run for ever. With a machine that only recognises, a "yes" arrives eventually, and a "no" might never come.
+
+## Memory it can use any way it likes
+
+The last lesson ended on a job one stack couldn't do: equal numbers of a's, b's and c's, in that order. The third machine in the lab does it. It crosses off one `a`, walks right and crosses off one `b`, walks on and crosses off one `c`, then walks back and starts again. If everything is crossed off at the same moment, it accepts.
+
+A stack only gives back the last thing put in. The tape has no such rule. The head can go back to anything it wrote, as often as it likes, and change it. That freedom is the whole difference between this rung of the ladder and the one below.
+
+It isn't free in time, though. All that walking adds up. The lab's machine for a's and b's takes 61 steps on five of each and 3,281 steps on forty of each: eight times the input, about fifty-four times the work. Counting a machine's steps as its input grows is how the difficulty of problems is measured, and a later lesson in this trail is about exactly that.
+
+## A machine that runs machines
+
+A table of rules is only data. You can type it, store it, and hand it to something else. Here's a Python program that takes any table and runs it:
+
+<CodeLab code={`rules = {
+    ("right", "0"): ("0", 1, "right"),
+    ("right", "1"): ("1", 1, "right"),
+    ("right", "_"): ("_", -1, "carry"),
+    ("carry", "1"): ("0", -1, "carry"),
+    ("carry", "0"): ("1", 0, "accept"),
+    ("carry", "_"): ("1", 0, "accept"),
+}
+
+def run(rules, text, state):
+    tape = {}
+    for i in range(len(text)):
+        tape[i] = text[i]
+    head = 0
+    steps = 0
+    while (state, tape.get(head, "_")) in rules:
+        write, move, state = rules[(state, tape.get(head, "_"))]
+        tape[head] = write
+        head = head + move
+        steps = steps + 1
+    cells = "".join([tape[i] for i in sorted(tape)])
+    return state, steps, cells.strip("_")
+
+print(run(rules, "1011", "right"))
+print(run(rules, "111", "right"))
+`} rows={25} />
+
+The function `run` knows nothing about adding. Give it a different table and it's a different machine. Nothing in it would be hard to do with a tape and a head, and Turing showed as much in the same paper: "It is possible to invent a single machine which can be used to compute any computable sequence." Feed that one machine the table of any other, written out on its tape, and it does what the other would have done. It's called the **universal machine**.
+
+A program stored as data, and one fixed machine that carries out whatever program it's handed, is how every computer you've used works: [fetch, decode, execute](/learn/computer/toy-cpu/) is that loop. How much the engineers who built the first such computers took from Turing is argued over by historians. The Stanford Encyclopedia says only that "one could argue that the stored-program concept originates in Turing's notion of the universal Turing machine".
+
+## The Church-Turing thesis
+
+So how much can this machine do? The claim in this lesson's title is a strong one, and it has a name.
+
+The Stanford Encyclopedia gives a common form of it: "every effective computation can be carried out by a Turing machine". An effective computation is one that can be done by following exact instructions, a finite number of them, with no insight or cleverness needed: what a human computer of 1936 did. Maheshwari and Smid's textbook words it for today: "Every computational process that is intuitively considered to be an algorithm can be converted to a Turing machine."
+
+Look closely at the second version. One side of it is "Turing machine", which has an exact definition. The other is "intuitively considered to be an algorithm", which doesn't. That's why it's called a **thesis** and not a theorem. A theorem needs both sides to be mathematical objects. Turing said so himself, about his own argument: "All arguments which can be given are bound to be, fundamentally, appeals to intuition, and for this reason rather unsatisfactory mathematically."
+
+What it has in place of a proof is evidence, of two kinds.
+
+**Nothing has beaten it.** The encyclopedia summarises the case as it was put in 1952: "Every effectively calculable function that has been investigated in this respect has turned out to be computable by Turing machine." It adds that "Inductive evidence for the thesis has continued to accumulate."
+
+**Different ideas keep arriving at the same place.** In the same years, Alonzo Church proposed a completely different definition of "computable", built from functions and nothing else. It looks nothing like a tape. Turing proved the two definitions pick out exactly the same things. The next lesson is about Church's version.
+
+Two cautions keep the claim honest. The thesis is about **what** can be computed, never about how fast: a Turing machine can do what your laptop does, and takes vastly more steps over it. And "anything" in the title means anything that can be computed at all. It turns out that some clearly stated questions can't be, by this machine or by any other. That's where this trail goes after the next lesson.
+
+Not everyone accepts that it can't be proved. The encyclopedia reports that some logicians have offered proofs from axioms about what an algorithm is, and sets out why Turing took the other view. The disagreement is over whether those axioms capture the informal idea, which is the same question one level up.
+
+<Callout kind="real">
+A Turing machine is a tool for reasoning, and nobody builds computers this way. Real machines reach any part of their memory in one step, where a head has to walk there. The lab's limits are its own: it stops a run at 10,000 steps, takes inputs of up to 40 symbols, and looks for a repeated configuration only while at most 40 squares are in use. Its conventions are one choice among several. Turing's own machines differed in detail from the ones in today's textbooks, and textbooks differ from each other on whether the tape runs both ways and on how halting is written. Those differences don't change what can be computed. And one idealisation is doing real work: the tape never runs out. A physical computer has a fixed amount of memory, which strictly makes it a very large finite automaton. The Turing machine is the right model anyway, because for most questions the limit that matters is the method, not the memory.
+</Callout>
+
+<GoDeeper title="The formal definition, variations, and the word Turing-complete">
+Maheshwari and Smid define a deterministic Turing machine as a 7-tuple: an input alphabet, a tape alphabet that includes the blank, a finite set of states, a start state, an accept state, a reject state, and a transition function. For a machine with one tape, the transition function takes a state and a tape symbol and gives a state, a symbol to write and a move. They call it "basically the "program" of the Turing machine", the same word they used for a finite automaton's table.
+
+Many variations compute exactly the same things: several tapes, a tape that is endless in one direction only, a tape alphabet of two symbols. The encyclopedia's article on Turing machines notes, for instance, that "any Turing machine, including the universal machine, can be reduced to a binary Turing machine", citing a 1956 result of Claude Shannon. A machine with several tapes can be much faster than one with a single tape, and no more powerful.
+
+A **nondeterministic** Turing machine may have several rules for one state and symbol, and accepts if some sequence of choices leads to `accept`. As with finite automata, guessing adds no power: an ordinary machine can try the choices in turn. Whether guessing saves time, and how much, is one of the great open questions, and it's what the lesson on easy-to-check problems in this trail is about.
+
+A system is called **Turing-complete** when it can simulate any Turing machine, given enough memory. Most programming languages are. So are some things that were never meant to be languages, which is why the phrase turns up in surprising places.
+
+A **linear bounded automaton** is a Turing machine that may only use the squares its input was written on. That's the machine for the context-sensitive rung of the last lesson's ladder, and the lab's machine for a's, b's and c's is one: it never changes a square outside its input.
+</GoDeeper>
+
+<Quiz
+  id="limits-tm-1"
+  q="A machine is in state carry with its head on a square holding 1. Its table has the rule: carry 1 -> 0 L carry. What does it do?"
+  options={["Writes 1, moves right, and goes to state 0", "Writes 0 on that square, moves one square left, and stays in state carry", "Moves left until it finds a 0"]}
+  answer={1}
+  explain="A rule is one small step: what to write on the square under the head, which way to move one square, and which state comes next. Anything that looks like a loop, such as 'keep going left', comes from the same rule applying again on the next step."
+/>
+
+<Quiz
+  id="limits-tm-2"
+  q="You run a machine in the lab and it is stopped after 10,000 steps. What have you learned about that machine on that input?"
+  options={["It never halts", "It rejects the input", "Only that it does not halt within 10,000 steps. It might halt later, or never"]}
+  answer={2}
+  explain="Stopping a run is something the lab did, not something the machine did. A machine that would halt on step 10,001 and one that runs for ever look the same from here. To know that a machine never halts you need an argument, such as catching it in a configuration it has been in before."
+/>
+
+<Quiz
+  id="limits-tm-3"
+  q="Why is the Church-Turing thesis called a thesis and not a theorem?"
+  options={["Because it has been shown to be false in some cases", "Because it connects an exactly defined thing, the Turing machine, with an informal idea, what counts as a computation by rules, and a proof needs both sides defined exactly", "Because Turing and Church disagreed about it"]}
+  answer={1}
+  explain="It can be supported and it could in principle be refuted, by someone exhibiting a method everyone agrees is mechanical and that no Turing machine can carry out. Nobody has. Church's and Turing's definitions were proved to agree with each other, which is part of the evidence for it."
+/>
+
+<Quiz
+  id="limits-tm-4"
+  q="What can a Turing machine's tape do that the stack of a pushdown automaton cannot?"
+  options={["Hold more than one kind of symbol", "Be read and rewritten anywhere, in any order, as often as needed, where a stack only ever gives back the last thing put on it", "Grow as long as needed"]}
+  answer={1}
+  explain="A stack can hold many kinds of symbol and can grow without limit too. What it can't do is look below its top without throwing the top away. That's why one stack could match a's against b's and then had nothing left for the c's, and why the tape machine could do all three."
+/>
+
+## What to remember
+
+- A Turing machine is a tape, a head, a state and a table. One step: read the square, then write, move one square and change state as the table says.
+- It halts when it reaches accept or reject, and what is left on the tape is its output. It may also never halt.
+- A machine decides a language if it halts on every input with the right answer. If it may run for ever on strings outside the language, it only recognises it.
+- Watching a run can show that a machine halts. It can't show that it never will: for that you need a reason.
+- A table is data, and one universal machine can run any table. That's the idea of a stored program.
+- The Church-Turing thesis says anything computable by following rules is computable by a Turing machine. It's a thesis because "following rules" isn't a mathematical definition, and it's believed because nothing has beaten it and every other definition has turned out equivalent.

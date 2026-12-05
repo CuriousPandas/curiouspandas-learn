@@ -66,3 +66,9 @@ print(has_duplicate([2, 7, 1, 8]))
   ...COMPUTER_MISSIONS,
   ...COMPILER_CODE_MISSIONS,
 };
+
+// ---- limits: models of computation (writer limits-a)
+// Added to the registry here, in one block at the end of the file, so two writers adding
+// missions at once never touch the same lines. Imports are hoisted, so its place is fine.
+import { LIMITS_A_CODE_MISSIONS } from '../limits/models-code-missions.ts';
+Object.assign(CODE_MISSIONS, LIMITS_A_CODE_MISSIONS);

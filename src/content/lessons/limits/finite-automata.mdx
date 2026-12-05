@@ -1,0 +1,226 @@
+---
+title: Machines that only remember a state
+summary: Every TCP connection your browser opens follows a diagram of eleven states, printed in the standard. Build machines like it from a table of moves, have them checked against every possible input, and meet a machine that guesses and what the guessing costs.
+minutes: 24
+xp: 60
+tiers: [browser]
+builds_on: [math/sets-and-functions]
+sources:
+  - title: RFC 9293 - Transmission Control Protocol (August 2022), section 3.3.2, State Machine Overview, and Figure 5
+    url: https://www.rfc-editor.org/rfc/rfc9293.txt
+  - title: Anil Maheshwari and Michiel Smid - Introduction to Theory of Computation, chapter 2 (free textbook, Carleton University)
+    url: https://cglab.ca/~michiel/TheoryOfComputation/TheoryOfComputation.pdf
+  - title: Wikipedia - Nondeterministic finite automaton (who introduced them, and when)
+    url: https://en.wikipedia.org/wiki/Nondeterministic_finite_automaton
+  - title: Wikipedia - Powerset construction (turning a guessing machine into an ordinary one)
+    url: https://en.wikipedia.org/wiki/Powerset_construction
+  - title: Russ Cox - Regular Expression Matching Can Be Simple And Fast (2007), the section on finite automata
+    url: https://swtch.com/~rsc/regexp/regexp1.html
+---
+
+A great deal of what crosses the internet travels over TCP, a protocol for sending data reliably between two computers. Each time a connection is opened, the program at each end follows a diagram. The diagram is printed in the standard, RFC 9293, as Figure 5, and the text beside it reads:
+
+"A connection progresses through a series of states during its lifetime. The states are: LISTEN, SYN-SENT, SYN-RECEIVED, ESTABLISHED, FIN-WAIT-1, FIN-WAIT-2, CLOSE-WAIT, CLOSING, LAST-ACK, TIME-WAIT, and the fictional state CLOSED."
+
+That's eleven states. The standard goes on: "A TCP connection progresses from one state to another in response to events." A message arrives, or the program using the connection asks for something, and the diagram says which state comes next. [The handshake lesson](/learn/network/ports-and-tcp/) follows the messages that open a connection.
+
+The interesting part is what the diagram leaves out. A connection in the state ESTABLISHED doesn't keep a record of how it got there. It doesn't need one: the state is the summary of everything in the past that still matters for choosing the next move.
+
+That idea, a fixed list of states and a rule for moving between them, is the simplest model of a computer there is. This lesson builds some, finds out what they can do, and ends at the edge of what they can't.
+
+## A state, and a table of moves
+
+Start with a job small enough to hold in your head. A machine reads a string of 0s and 1s, one symbol at a time, left to right. At the end it has to say whether the number of 1s was even.
+
+It can't go back and look again, and it has no paper to keep a count on. It doesn't need a count. It needs one fact, and the fact has two possible values: "even so far" or "odd so far". Those are its two **states**. Reading a 0 leaves the state alone, and reading a 1 flips it:
+
+| In state | Read 0, go to | Read 1, go to |
+|---|---|---|
+| even (start, accepts) | even | odd |
+| odd | odd | even |
+
+That table is the whole machine. Five things define it:
+
+- a finite set of **states**
+- an **alphabet**: the set of symbols it can read, here `{0, 1}`
+- the table, called the **transition function**
+- one **start state**
+- a set of **accepting states**
+
+The machine starts in the start state, follows the table once for each symbol, and stops when the input runs out. If it's then in an accepting state, it **accepts** the string. Otherwise it **rejects** it.
+
+The table really is a function in the sense of [the sets and functions lesson](/learn/math/sets-and-functions/). Its inputs are the pairs (state, symbol), which is the Cartesian product of the two sets, and it gives each pair exactly one state. A free textbook by Maheshwari and Smid puts it this way: "You can think of the transition function δ as being the "program" of the finite automaton".
+
+The names for this kind of machine are **finite automaton**, **finite-state machine**, and, when each pair has exactly one move as it does here, **DFA**, for deterministic finite automaton. "Automaton" is one machine, and "automata" is the plural.
+
+A table lookup in a loop is all it takes to run one. This is Python, run by a small interpreter built into this page. Press **Run**:
+
+<CodeLab code={`moves = {
+    ("even", "0"): "even", ("even", "1"): "odd",
+    ("odd", "0"): "odd", ("odd", "1"): "even",
+}
+
+state = "even"
+for symbol in "10110":
+    state = moves[(state, symbol)]
+    print(symbol, state)
+
+print("accepted" if state == "even" else "rejected")
+`} />
+
+`10110` has three 1s, so the machine ends in `odd` and rejects it.
+
+The set of all the strings a machine accepts is called its **language**. That's a set in the ordinary sense, and it's usually an infinite one: there's no longest string with an even number of 1s. So a table with two rows is a finite description of an infinite set. A language that some finite automaton accepts is called a **regular language**.
+
+## Try it
+
+The lab opens on that same machine, with its states named `q0` and `q1`. Then it's your turn to build two more. **Check** doesn't try a handful of test strings: it compares your machine with a correct one on every string there is, and if they differ it shows you the shortest string that proves it.
+
+<AutomatonLab />
+
+<Callout kind="trap">
+An accepting state isn't a stopping state. The machine doesn't stop when it reaches one: it reads every symbol, and only the state it's in after the last one counts. The "even number of 1s" machine passes through its accepting state over and over on `10110`, and still rejects. The other common slip is to think the machine remembers the input. It doesn't. Two different inputs that leave it in the same state are, from then on, the same input as far as the machine can tell.
+</Callout>
+
+## How a check can cover every string
+
+There are infinitely many strings, so no test can try them all one by one. The check in the lab doesn't have to.
+
+Run your machine and a correct one side by side on the same input. At each moment the two of them are in some pair of states, such as (your `q1`, its `q2`). If your machine has 3 states and the correct one has 3, there are at most 3 × 3 = 9 such pairs, however long the input is. That's the Cartesian product again.
+
+So the check explores pairs, not strings. It starts from the pair of start states and follows every symbol to every pair that can be reached. If it ever reaches a pair where one machine accepts and the other doesn't, the symbols that led there are a string the two disagree on. If it runs out of new pairs without finding one, no such string exists, of any length.
+
+That's a small example of something this trail keeps returning to. Testing shows what happens on the inputs you tried. An argument over a finite structure can settle all of them.
+
+## A machine that guesses
+
+The second machine in the lab breaks a rule. In its state `q0`, reading a 1 has two possible moves, and from its last state there are no moves at all. A machine like that is **nondeterministic**: an **NFA**. It accepts a string if **some** way of choosing its moves ends in an accepting state.
+
+It reads like a machine that guesses correctly. For "the 3rd symbol from the end is 1", the machine has to act on a symbol before it can know how many more are coming. So it waits in `q0`, and at some 1 it guesses "this is the one", then counts two more symbols. If the input ends exactly then, the guess was right.
+
+No real machine guesses. The lab does what a program has to do: it keeps the **set** of states the machine could be in, and moves the whole set at once. Here is that in Python, using the sets from the last lesson:
+
+<CodeLab code={`moves = {
+    ("q0", "0"): {"q0"}, ("q0", "1"): {"q0", "q1"},
+    ("q1", "0"): {"q2"}, ("q1", "1"): {"q2"},
+    ("q2", "0"): {"q3"}, ("q2", "1"): {"q3"},
+}
+
+states = {"q0"}
+for symbol in "0110":
+    after = set()
+    for s in states:
+        after = after | moves.get((s, symbol), set())
+    states = after
+    print(symbol, sorted(states))
+
+print("accepted" if "q3" in states else "rejected")
+`} />
+
+Look at what that program remembers between symbols: one set of states, and nothing else. A set of states is one of finitely many things, so it can serve as a state itself. That's the trick behind **Convert** in the lab. It builds an ordinary machine whose states are the sets the guessing machine can be in. It's called the **subset construction**, and it shows that guessing adds no power: whatever an NFA accepts, some DFA accepts too. Wikipedia's article credits both the machines and this result to Michael Rabin and Dana Scott, in 1959.
+
+What guessing buys is size. A set with `n` elements has `2ⁿ` subsets, so the converted machine can have up to `2ⁿ` states. Often far fewer can really arise. For this job, though, the doubling is real:
+
+| Position from the end | Guessing machine | Ordinary machine |
+|---|---|---|
+| 2nd | 3 states | 4 states |
+| 3rd | 4 states | 8 states |
+| 4th | 5 states | 16 states |
+| 5th | 6 states | 32 states |
+
+The reason is that an ordinary machine has to keep the whole of the last few symbols. To know whether the 5th from the end is 1 at the moment the input stops, wherever that is, it has to hold the last five symbols, and there are 2 × 2 × 2 × 2 × 2 = 32 ways those can be. Two different windows of five can't share a state, because some run of further symbols would bring the place where they differ to 5th from the end.
+
+## State machines you already use
+
+The TCP diagram is one of these machines, with events in place of symbols. Here are six of its moves, the ones taken by the end that opens a connection and later closes it, copied from Figure 5 of the standard:
+
+<CodeLab code={`moves = {
+    ("CLOSED", "active OPEN"): "SYN-SENT",
+    ("SYN-SENT", "rcv SYN,ACK"): "ESTABLISHED",
+    ("ESTABLISHED", "CLOSE"): "FIN-WAIT-1",
+    ("FIN-WAIT-1", "rcv ACK of FIN"): "FIN-WAIT-2",
+    ("FIN-WAIT-2", "rcv FIN"): "TIME-WAIT",
+    ("TIME-WAIT", "timeout"): "CLOSED",
+}
+
+def run(events):
+    state = "CLOSED"
+    for event in events:
+        if (state, event) not in moves:
+            print("this table has no move for", event, "in", state)
+            return state
+        state = moves[(state, event)]
+        print(event, "->", state)
+    return state
+
+run(["active OPEN", "rcv SYN,ACK", "CLOSE", "rcv ACK of FIN", "rcv FIN", "timeout"])
+print()
+run(["active OPEN", "rcv FIN"])
+`} />
+
+The second run shows the most useful question a state diagram lets you ask: what happens when an event arrives in a state that has no arrow for it? The six moves above are one path through a bigger diagram, and the standard says of the diagram itself that it "illustrates only state changes" and "addresses neither error conditions nor actions that are not connected with state changes". It adds that the diagram "is only a summary and must not be taken as the total specification". A table makes the gaps visible, because every blank cell is a decision somebody has to make.
+
+Traffic lights, vending machines, the menu of a microwave and the login screen of an app can all be described the same way. So can a processor. [A register](/learn/computer/clocks-and-memory/) holds bits, and the bits together are the machine's state: on each tick of the clock, the current state and the inputs decide the next state. The difference is one of scale. A machine with only 64 bits of memory has 2⁶⁴ states, which is 18,446,744,073,709,551,616. Nobody draws that diagram, and the lessons on [how a machine computes](/learn/computer/toy-cpu/) describe it in other ways.
+
+## What a fixed set of states can't hold
+
+Every machine in this lesson has a number of states that was fixed before it read anything. That's a real limit.
+
+Try to design a machine that accepts a string when it's some 0s followed by exactly as many 1s: `01`, `0011`, `000111` and so on. To do that the machine has to know, when the 1s begin, how many 0s it saw. With four states it can tell apart at most four different counts. Give it five 0s, or five hundred, and two different counts have to land in the same state. From then on it treats them alike.
+
+The next lesson, on regular expressions, makes that argument exact and lets you watch a machine fail on a string of your choosing. For now the point is the shape of the limit: a finite automaton can remember any fixed amount, and it can't count without bound.
+
+<Callout kind="real">
+The lab's machines are small on purpose: at most 8 states and an alphabet of two symbols, so that every pair of states can be checked and the picture stays readable. Real state machines do more than accept or reject. They act on each move, as TCP does when it sends a reply, and the standard's diagram lists those actions next to the events. And TCP as a whole isn't a finite automaton of eleven states: each end also keeps numbers, such as how much data has been acknowledged, which the diagram doesn't show. The eleven states are the part of its memory that the diagram describes.
+</Callout>
+
+<GoDeeper title="The formal definition, closure, and the smallest machine">
+Maheshwari and Smid's definition: "A finite automaton is a 5-tuple M = (Q, Σ, δ, q, F)", where Q is a finite set of states, Σ is the alphabet, δ is the transition function from Q × Σ to Q, q is the start state, and F, a subset of Q, is the set of accept states. For an NFA the transition function gives a set of states instead of one, so it goes from Q × Σ to the power set of Q. Most textbooks also let an NFA move without reading a symbol, written as an ε-move, and the subset construction handles that by adding every state reachable by ε-moves to each set.
+
+The pair-walking idea behind the lab's check does more than compare. Run two machines side by side and accept when both accept, and you have a machine for the **intersection** of their languages. Accept when either does, and it's the **union**. Swap the accepting and non-accepting states of a DFA, and it accepts the **complement**. So the regular languages are **closed** under all three operations: combining regular languages these ways gives a regular language.
+
+Every regular language has a smallest DFA, and it's unique apart from the names of its states. Two states can be merged when no string, read from each of them, leads to different verdicts. The lab uses this to tell you how many states your machine could have had. The idea behind it, sorting strings into groups that no continuation can tell apart, is the Myhill-Nerode theorem, and it gives a test for regularity: a language is regular exactly when the number of such groups is finite.
+
+Machines that produce output as they go are called **transducers**. A Moore machine attaches an output to each state, and a Mealy machine attaches one to each move.
+</GoDeeper>
+
+<Quiz
+  id="limits-fa-1"
+  q="A finite automaton with 5 states has read an input one million symbols long. How much does it know about that input?"
+  options={["The whole input, since it read all of it", "Which of its 5 states it is in, and nothing else", "The last 5 symbols it read"]}
+  answer={1}
+  explain="The state is all it keeps. A million symbols have been boiled down to one of five possibilities, so a great many different inputs are now indistinguishable to it. Whether that loses anything important depends on the job: for 'an even number of 1s', two states lose nothing that matters."
+/>
+
+<Quiz
+  id="limits-fa-2"
+  q="A machine is in an accepting state after the third symbol of a five-symbol input, and in a non-accepting state after the fifth. What is its verdict?"
+  options={["Accepted, because it reached an accepting state", "Rejected, because only the state after the last symbol counts", "Neither: the machine stops as soon as it reaches an accepting state, so it never reads the fourth symbol"]}
+  answer={1}
+  explain="The machine reads the whole input and is judged on where it ends. Passing through an accepting state on the way means only that the input so far, had it stopped there, would have been accepted."
+/>
+
+<Quiz
+  id="limits-fa-3"
+  q="You build a machine for 'ends in 01' and try it on twenty strings. It gets all twenty right. What does the lab's Check add?"
+  options={["Nothing: twenty correct answers show the machine is right", "It compares the machine with a correct one through every pair of states the two can reach together, which settles every string of every length, where twenty tests settle twenty", "It tries a few thousand more random strings, which makes a mistake unlikely"]}
+  answer={1}
+  explain="Two small machines running side by side can only ever be in a limited number of pairs of states. Walking all of those pairs either finds a string they disagree on or shows there is none. A machine can pass 01, 001, 10 and 11 and still be wrong on 0101."
+/>
+
+<Quiz
+  id="limits-fa-4"
+  q="A guessing machine (an NFA) has 10 states. You convert it to an ordinary one by tracking the set of states it could be in. What can you say about the result?"
+  options={["It has exactly 10 states, since nothing was added", "It accepts more strings than the guessing machine did", "It accepts exactly the same strings, and has at most 1,024 states, one for each subset of the 10"]}
+  answer={2}
+  explain="Each state of the new machine is a set of the old machine's states, and a set of 10 things has 2 to the power 10, which is 1,024, subsets. Many of them may never arise. The language doesn't change: guessing makes machines smaller, not more powerful."
+/>
+
+## What to remember
+
+- A finite automaton is a set of states, a start state, some accepting states, and a table that gives one next state for each state and symbol. The state is all it remembers.
+- It reads the whole input, and only the state after the last symbol decides whether it accepts.
+- Two machines can be compared exactly by walking the pairs of states they can be in together. That settles every input, which testing can't.
+- A machine that guesses accepts the same kind of language as one that doesn't. Tracking its set of possible states turns it into an ordinary machine, sometimes with many more states.
+- Protocols and processors are state machines. A table of their moves shows which cases nobody has decided yet.
+- A fixed set of states can't count without bound. The next lesson shows what that rules out.

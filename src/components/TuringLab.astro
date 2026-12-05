@@ -1,0 +1,194 @@
+---
+// The lab for limits/turing-machines: a table of rules, a tape and a head. Step it or run it,
+// and the lab says which of four ways the run ended. The engine is
+// src/lib/limits/turing.ts. The rules are read as a table and looked up, never run as code.
+import '../styles/widgets.css';
+import { PRESETS } from '../lib/limits/turing.ts';
+---
+<div class="widget card tmlab" data-tmlab>
+  <div class="widget-head">
+    <strong>Turing Lab</strong>
+    <span class="pill info">one square at a time</span>
+  </div>
+  <div class="tm-grid">
+    <div class="tm-main">
+      <div class="controls">
+        <label>Machine
+          <select data-preset>
+            {PRESETS.map((p) => <option value={p.id}>{p.title}</option>)}
+          </select>
+        </label>
+      </div>
+      <div class="tm-inputs">
+        <label><span>Rules</span> <textarea data-rules rows="9" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off">{PRESETS[0].text}</textarea></label>
+        <label><span>Input on the tape</span> <input type="text" data-input value={PRESETS[0].input} autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+      </div>
+      <p class="tm-help">One rule per line: <code>state symbol -&gt; write move next</code>. The move is <code>L</code>, <code>R</code> or <code>S</code> for stay, and <code>_</code> is a blank square. The machine starts in the first rule's state with its head on the first symbol of the input. It halts in <code>accept</code> or <code>reject</code>, and it also stops and rejects when no rule fits. Lines starting with <code>#</code> are notes.</p>
+      <div class="controls">
+        <button class="btn small" type="button" data-step>Step</button>
+        <button class="btn small primary" type="button" data-run>Run</button>
+        <button class="btn small" type="button" data-reset>Back to the start</button>
+        <button class="btn small" type="button" data-check>Check my adding machine</button>
+      </div>
+      <p class="tm-error" data-error role="alert" hidden></p>
+      <div class="tm-tape" data-tape role="img" aria-label="The tape. Nothing has been run yet."></div>
+      <p class="tm-where" data-where>Not started.</p>
+      <p class="tm-status" data-status role="status">Press Step or Run.</p>
+      <p class="tm-status" data-verdict role="status" hidden></p>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { TURING_MISSION } from '../lib/limits/models-missions.ts';
+  import { begin, BLANK, BUDGET, halted, inputProblem, PRESETS, reading, readMachine, run, step, tapeText, type Config, type Machine, type Outcome } from '../lib/limits/turing.ts';
+  import { mountMission, el } from '../lib/ui.ts';
+
+  const SIDE = 14;
+  const moved = { L: 'moved one square left', R: 'moved one square right', S: 'stayed where it was' };
+  const sym = (c: string) => (c === BLANK ? 'a blank' : c);
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-tmlab]')) {
+    const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = TURING_MISSION.setup();
+    const lab = state.lab;
+    const refresh = mountMission(q('[data-mission-panel]'), TURING_MISSION, () => state);
+    const rules = q<HTMLTextAreaElement>('[data-rules]'), input = q<HTMLInputElement>('[data-input]');
+    const error = q('[data-error]'), status = q('[data-status]'), verdict = q('[data-verdict]'), where = q('[data-where]'), tape = q('[data-tape]');
+    let cur: { rules: string; input: string; machine: Machine; config: Config; told: boolean } | null = null;
+
+    const current = () => cur;
+
+    const draw = () => {
+      if (!cur) { tape.replaceChildren(); tape.setAttribute('aria-label', 'The tape. Nothing has been run yet.'); where.textContent = 'Not started.'; return; }
+      const c = cur.config;
+      const used = [...c.tape.keys()];
+      const lo = Math.max(Math.min(c.head, ...used) - 1, c.head - SIDE), hi = Math.min(Math.max(c.head, ...used) + 1, c.head + SIDE);
+      const cells: Node[] = [];
+      const leftOut = used.filter((i) => i < lo).length, rightOut = used.filter((i) => i > hi).length;
+      if (leftOut) cells.push(el('span', { class: 'tm-more' }, `${leftOut.toLocaleString('en-GB')} more to the left`));
+      for (let i = lo; i <= hi; i++) {
+        const s = c.tape.get(i) ?? BLANK;
+        cells.push(el('span', { class: `tm-cell${i === c.head ? ' head' : ''}${s === BLANK ? ' blank' : ''}` }, s === BLANK ? ' ' : s));
+      }
+      if (rightOut) cells.push(el('span', { class: 'tm-more' }, `${rightOut.toLocaleString('en-GB')} more to the right`));
+      tape.replaceChildren(...cells);
+      const text = tapeText(c);
+      tape.setAttribute('aria-label', `The tape holds ${text === '' ? 'nothing but blanks' : text.length > 60 ? `${text.length.toLocaleString('en-GB')} squares in use` : text}. The head is on a square holding ${sym(reading(c))}.`);
+      where.textContent = `State: ${c.state}. Head reading: ${sym(reading(c))}. Steps taken: ${c.steps.toLocaleString('en-GB')}.`;
+    };
+
+    /** Starts afresh if what is typed is not what is running. False when it cannot be read. */
+    const ensure = (): boolean => {
+      if (cur && cur.rules === rules.value && cur.input === input.value) return true;
+      verdict.hidden = true;
+      const r = readMachine(rules.value);
+      const bad = r.ok ? inputProblem(input.value) : r.error;
+      if (!r.ok || bad) {
+        // The old tape goes too: left up, it would read as the tape of what is now typed.
+        cur = null;
+        error.textContent = bad ?? '';
+        error.hidden = false;
+        status.textContent = 'Nothing run: the rules or the input could not be read.';
+        draw();
+        return false;
+      }
+      error.hidden = true;
+      cur = { rules: rules.value, input: input.value, machine: r.machine, config: begin(r.machine, input.value), told: false };
+      return true;
+    };
+
+    const finish = (o: Outcome) => {
+      const left = o.tape === '' ? 'The tape is blank.' : o.tape.length > 60 ? `The tape has ${o.tape.length.toLocaleString('en-GB')} squares in use.` : `The tape reads ${o.tape}.`;
+      const head = o.how === 'accept' ? `Halted and accepted after ${o.steps.toLocaleString('en-GB')} steps.` : o.how === 'reject' ? `Halted and rejected after ${o.steps.toLocaleString('en-GB')} steps.` : o.how === 'loop' ? 'This machine will never halt.' : 'Not finished.';
+      status.textContent = `${head} ${o.why} ${left}`;
+      if (cur && !cur.told) { cur.told = true; lab.finished(cur.rules, cur.input, o); refresh(); }
+    };
+    const ended = (): Outcome | null => {
+      if (!cur) return null;
+      const h = halted(cur.machine, cur.config);
+      return h ? { how: h.verdict, steps: cur.config.steps, tape: tapeText(cur.config), why: h.why, config: cur.config } : null;
+    };
+
+    q('[data-step]').addEventListener('click', () => {
+      const fresh = !cur || cur.rules !== rules.value || cur.input !== input.value;
+      if (!ensure() || !cur) return;
+      if (fresh) { draw(); status.textContent = ended() ? '' : `Ready. It starts in state ${cur.config.state} with the head on the first square.`; }
+      else if (cur.config.steps >= BUDGET) { q('[data-run]').click(); return; }
+      else {
+        const before = cur.config.state, was = reading(cur.config);
+        const r = step(cur.machine, cur.config);
+        draw();
+        if (r) status.textContent = `In state ${before}, reading ${sym(was)}: wrote ${sym(r.write)}, ${moved[r.move]}, and went to state ${r.next}.`;
+      }
+      const o = ended();
+      if (o) finish(o);
+    });
+    q('[data-run]').addEventListener('click', () => {
+      if (!ensure() || !cur) return;
+      const o = run(cur.machine, cur.input, BUDGET, cur.config);
+      draw();
+      finish(o);
+    });
+    q('[data-reset]').addEventListener('click', () => {
+      cur = null;
+      if (!ensure()) return;
+      draw();
+      // Read through a function: the compiler otherwise holds that `cur` is still the null set two lines up.
+      status.textContent = `Back at the start, in state ${current()?.config.state} with the head on the first square.`;
+    });
+    q('[data-check]').addEventListener('click', () => {
+      const c = lab.checkAdd(rules.value);
+      verdict.hidden = false;
+      if ('error' in c) { error.textContent = c.error; error.hidden = false; verdict.textContent = 'Nothing checked: the rules could not be read.'; return; }
+      error.hidden = true;
+      verdict.textContent = c.ok ? `Adding machine: correct. ${c.why} That is every number up to that length, not a proof for all of them.` : `Adding machine: not yet. ${c.why}`;
+      refresh();
+    });
+
+    const load = () => {
+      const p = PRESETS.find((x) => x.id === q<HTMLSelectElement>('[data-preset]').value) ?? PRESETS[0];
+      rules.value = p.text;
+      input.value = p.input;
+      cur = null;
+      error.hidden = true;
+      verdict.hidden = true;
+      // The tape is on show from the start, so the first Step is already a move.
+      ensure();
+      status.textContent = 'Press Step or Run.';
+      draw();
+    };
+    q<HTMLSelectElement>('[data-preset]').addEventListener('change', load);
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') q('[data-run]').click(); });
+    // A browser can restore an old choice into the select on reload; the boxes start from what it shows.
+    load();
+    refresh();
+  }
+</script>
+
+<style is:global>
+  .tmlab .tm-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  @media (min-width: 1000px) { .tmlab .tm-grid { grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr); } }
+  .tmlab .tm-main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
+  .tmlab .tm-inputs { display: grid; gap: 8px; }
+  .tmlab .tm-inputs label { display: grid; gap: 4px; font-size: 0.88rem; color: var(--ink-2); min-width: 0; }
+  .tmlab .tm-inputs input, .tmlab .tm-inputs textarea { width: 100%; min-width: 0; box-sizing: border-box; font: 0.92rem/1.4 var(--mono); padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel); color: var(--ink); }
+  /* Some coding fonts draw - and > as one arrow. The learner has to type two characters, so show two. */
+  .tmlab .tm-inputs textarea, .tmlab .tm-help code { font-variant-ligatures: none; }
+  .tmlab .tm-inputs textarea { resize: vertical; overflow-x: auto; }
+  .tmlab .controls label { min-width: 0; }
+  .tmlab input:focus-visible, .tmlab textarea:focus-visible, .tmlab button:focus-visible, .tmlab select:focus-visible { outline: 3px solid var(--sky); outline-offset: 2px; }
+  .tmlab .tm-help, .tmlab .tm-status, .tmlab .tm-error, .tmlab .tm-where { margin: 0; font-size: 0.88rem; overflow-wrap: anywhere; }
+  .tmlab .tm-status { font-weight: 600; }
+  .tmlab .tm-error { color: var(--berry); font-weight: 600; }
+  /* A display rule beats the hidden attribute. */
+  .tmlab [hidden] { display: none; }
+  .tmlab .tm-tape { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; min-height: 44px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+  .tmlab .tm-cell { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 32px; border: 1px solid var(--line-2); border-radius: 4px; background: var(--panel); color: var(--ink); font: 600 1rem var(--mono); }
+  .tmlab .tm-cell.blank { border-style: dashed; }
+  /* The head: a heavy border and a mark underneath, and the line below the tape says what it is reading. */
+  .tmlab .tm-cell.head { border: 3px solid var(--sun-text); background: var(--sun-soft); position: relative; margin-bottom: 8px; }
+  .tmlab .tm-cell.head::after { content: "▲"; position: absolute; top: 100%; left: 50%; transform: translateX(-50%); font-size: 0.6rem; line-height: 1.2; color: var(--sun-text); }
+  .tmlab .tm-more { font-size: 0.8rem; color: var(--muted); padding: 0 4px; }
+</style>
