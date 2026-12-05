@@ -1,0 +1,198 @@
+---
+import '../styles/widgets.css';
+---
+<div class="widget card matlab" data-matlab>
+  <div class="widget-head">
+    <strong>Matrix Lab</strong>
+    <span class="pill info">type a matrix, watch what it does to a shape</span>
+  </div>
+  <div class="ml-grid">
+    <div class="ml-main">
+      <div class="ml-top">
+        <svg class="ml-plot" viewBox="-5.5 -5.5 11 11" role="img" aria-labelledby="ml-desc">
+          <g data-gridlines></g>
+          <line class="ml-axis" x1="-5.5" y1="0" x2="5.5" y2="0" />
+          <line class="ml-axis" x1="0" y1="-5.5" x2="0" y2="5.5" />
+          <polygon class="ml-before" data-before points="" />
+          <polygon class="ml-after" data-after points="" />
+          <line class="ml-e1" data-e1 x1="0" y1="0" x2="0" y2="0" />
+          <line class="ml-e2" data-e2 x1="0" y1="0" x2="0" y2="0" />
+          <circle class="ml-e1-tip" data-e1-tip r="0.16" />
+          <rect class="ml-e2-tip" data-e2-tip width="0.3" height="0.3" />
+        </svg>
+        <div class="ml-inputs">
+          <fieldset><legend>Matrix A</legend>
+            <div class="ml-cells" role="group" aria-label="Matrix A, two rows of two numbers">
+              <input type="number" step="0.5" value="1" data-a="0:0" aria-label="A, top left: where (1, 0) lands, across" />
+              <input type="number" step="0.5" value="0" data-a="0:1" aria-label="A, top right: where (0, 1) lands, across" />
+              <input type="number" step="0.5" value="0" data-a="1:0" aria-label="A, bottom left: where (1, 0) lands, up" />
+              <input type="number" step="0.5" value="1" data-a="1:1" aria-label="A, bottom right: where (0, 1) lands, up" />
+            </div>
+            <label>Load <select data-preset="a">
+              <option value="">a ready-made A...</option>
+              <option value="identity">Do nothing</option>
+              <option value="turn">Quarter turn</option>
+              <option value="double">Double the size</option>
+              <option value="mirror">Mirror, top to bottom</option>
+            </select></label>
+          </fieldset>
+          <fieldset><legend>Matrix B</legend>
+            <div class="ml-cells" role="group" aria-label="Matrix B, two rows of two numbers">
+              <input type="number" step="0.5" value="1" data-b="0:0" aria-label="B, top left" />
+              <input type="number" step="0.5" value="0" data-b="0:1" aria-label="B, top right" />
+              <input type="number" step="0.5" value="0" data-b="1:0" aria-label="B, bottom left" />
+              <input type="number" step="0.5" value="-1" data-b="1:1" aria-label="B, bottom right" />
+            </div>
+          </fieldset>
+          <div class="controls">
+            <label>Draw <select data-show>
+              <option value="a">A alone</option>
+              <option value="both">both, one after the other</option>
+            </select></label>
+            <button class="btn small" type="button" data-swap>Swap the order</button>
+          </div>
+        </div>
+      </div>
+      <p class="ml-desc" id="ml-desc" data-desc></p>
+      <table class="ml-table">
+        <tbody>
+          <tr><th scope="row">A sends (1, 0) to</th><td data-out="c1"></td><td class="ml-how">its first column</td></tr>
+          <tr><th scope="row">A sends (0, 1) to</th><td data-out="c2"></td><td class="ml-how">its second column</td></tr>
+          <tr><th scope="row">Determinant of A</th><td data-out="det"></td><td class="ml-how" data-out="dethow"></td></tr>
+          <tr><th scope="row">Undo A</th><td data-out="inv"></td><td class="ml-how">the inverse, when there is one</td></tr>
+          <tr><th scope="row" data-out="bothlabel"></th><td data-out="both"></td><td class="ml-how" data-out="bothhow"></td></tr>
+        </tbody>
+      </table>
+      <p class="ml-note" data-note role="status"></p>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { MATRIX_MISSION } from '../lib/math/linalg-labs.ts';
+  import { det2, inverse2, matVec, show, showVec, type Mat } from '../lib/math/linalg.ts';
+  import { mountMission } from '../lib/ui.ts';
+
+  const NS = 'http://www.w3.org/2000/svg';
+  // A letter F in the unit square's corner of the grid: not symmetric in any way, so a turn,
+  // a mirror and a shear all look different.
+  const SHAPE = [[0, 0], [2, 0], [2, 0.6], [0.7, 0.6], [0.7, 1.4], [1.6, 1.4], [1.6, 2], [0.7, 2], [0.7, 3], [0, 3]];
+  const PRESETS: Record<string, Mat> = { identity: [[1, 0], [0, 1]], turn: [[0, -1], [1, 0]], double: [[2, 0], [0, 2]], mirror: [[1, 0], [0, -1]] };
+  const showMat = (m: Mat) => `[${show(m[0][0])}  ${show(m[0][1])}] [${show(m[1][0])}  ${show(m[1][1])}]`;
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-matlab]')) {
+    const q = <T extends Element = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const out = (k: string) => q(`[data-out="${k}"]`);
+    const state = MATRIX_MISSION.setup(), lab = state.lab;
+    const refresh = mountMission(q('[data-mission-panel]'), MATRIX_MISSION, () => state);
+    let showing: 'a' | 'both' = 'a';
+
+    const grid = q<SVGGElement>('[data-gridlines]');
+    for (let i = -5; i <= 5; i++) {
+      if (i === 0) continue;
+      for (const [x1, y1, x2, y2] of [[i, -5.5, i, 5.5], [-5.5, i, 5.5, i]]) {
+        const l = document.createElementNS(NS, 'line');
+        l.setAttribute('x1', String(x1)); l.setAttribute('y1', String(y1)); l.setAttribute('x2', String(x2)); l.setAttribute('y2', String(y2));
+        l.setAttribute('class', 'ml-gridline');
+        grid.append(l);
+      }
+    }
+    const pts = (p: number[][]) => p.map(([x, y]) => `${x},${-y}`).join(' ');
+    q('[data-before]').setAttribute('points', pts(SHAPE));
+
+    const paint = () => {
+      const a = lab.a, m = showing === 'a' ? a : lab.both;
+      const moved = SHAPE.map((p) => matVec(m, p));
+      q('[data-after]').setAttribute('points', pts(moved));
+      const e1 = matVec(m, [1, 0]), e2 = matVec(m, [0, 1]);
+      for (const [sel, v] of [['[data-e1]', e1], ['[data-e2]', e2]] as const) { q(sel).setAttribute('x2', String(v[0])); q(sel).setAttribute('y2', String(-v[1])); }
+      q('[data-e1-tip]').setAttribute('cx', String(e1[0])); q('[data-e1-tip]').setAttribute('cy', String(-e1[1]));
+      q('[data-e2-tip]').setAttribute('x', String(e2[0] - 0.15)); q('[data-e2-tip]').setAttribute('y', String(-e2[1] - 0.15));
+
+      const d = det2(a), inv = inverse2(a);
+      out('c1').textContent = showVec(matVec(a, [1, 0]));
+      out('c2').textContent = showVec(matVec(a, [0, 1]));
+      out('det').textContent = show(d, 3);
+      out('dethow').textContent = `${show(a[0][0])} × ${show(a[1][1])} - ${show(a[0][1])} × ${show(a[1][0])}. Areas are multiplied by ${show(Math.abs(d), 3)}${d < 0 ? ', and the shape is flipped over' : ''}`;
+      out('inv').textContent = inv ? showMat(inv) : 'no inverse';
+      const aFirst = lab.order === 'a-first';
+      out('bothlabel').textContent = aFirst ? 'A first, then B' : 'B first, then A';
+      out('both').textContent = showMat(lab.both);
+      out('bothhow').textContent = aFirst ? 'written B × A: the later one goes on the left' : 'written A × B: the later one goes on the left';
+      q<HTMLButtonElement>('[data-swap]').textContent = aFirst ? 'Swap the order: B first' : 'Swap the order: A first';
+
+      const note = q('[data-note]');
+      const zero = a.flat().every((x) => x === 0);
+      note.textContent = zero
+        ? 'Every point is sent to (0, 0). The whole shape has collapsed to a single point.'
+        : d === 0
+          ? 'The determinant is 0: the shape is flattened onto a line and has no area. Many different points now sit on the same spot, so nothing can tell them apart again. This matrix has no inverse.'
+          : showing === 'both'
+            ? `Drawing ${aFirst ? 'A first, then B' : 'B first, then A'}. ${lab.orderMatters ? 'The other order gives a different picture: press Swap the order.' : 'For this pair the other order gives the same picture. That is unusual.'}`
+            : `Areas are multiplied by ${show(Math.abs(d), 3)}.${d < 0 ? ' The determinant is negative, so the shape has been flipped over, like a page turned to its back.' : ''}`;
+      const off = moved.some((p) => Math.abs(p[0]) > 5.5 || Math.abs(p[1]) > 5.5);
+      q('[data-desc]').textContent = `Picture: a grid from -5 to 5 each way. A faint letter F stands on the origin, 2 wide and 3 tall: that is the shape before. The solid F is the shape after ${showing === 'a' ? 'A' : aFirst ? 'A then B' : 'B then A'}, with its corners at ${moved.slice(0, 3).map((p) => showVec(p)).join(', ')} and so on. An arrow with a round tip shows where (1, 0) went: ${showVec(e1)}. An arrow with a square tip shows where (0, 1) went: ${showVec(e2)}.${off ? ' Part of the shape is off the edge of the picture.' : ''}`;
+      refresh();
+    };
+
+    const wire = (attr: 'a' | 'b') => root.querySelectorAll<HTMLInputElement>(`[data-${attr}]`).forEach((box) => {
+      box.addEventListener('input', () => {
+        const v = box.valueAsNumber;
+        if (!Number.isFinite(v)) { box.setAttribute('aria-invalid', 'true'); return; }
+        box.removeAttribute('aria-invalid');
+        const [i, j] = box.dataset[attr]!.split(':').map(Number);
+        if (attr === 'a') lab.setA(i, j, v); else lab.setB(i, j, v);
+        paint();
+      });
+    });
+    wire('a'); wire('b');
+    q<HTMLSelectElement>('[data-preset="a"]').addEventListener('change', (e) => {
+      const sel = e.target as HTMLSelectElement, m = PRESETS[sel.value];
+      if (!m) return;
+      lab.load('a', m);
+      root.querySelectorAll<HTMLInputElement>('[data-a]').forEach((box) => { const [i, j] = box.dataset.a!.split(':').map(Number); box.value = String(m[i][j]); box.removeAttribute('aria-invalid'); });
+      sel.value = '';
+      paint();
+    });
+    q<HTMLSelectElement>('[data-show]').addEventListener('change', (e) => { showing = (e.target as HTMLSelectElement).value as 'a' | 'both'; paint(); });
+    q('[data-swap]').addEventListener('click', () => {
+      lab.swapOrder();
+      // Swapping is about the pair, so show the pair.
+      showing = 'both'; q<HTMLSelectElement>('[data-show]').value = 'both';
+      paint();
+    });
+    lab.observe();
+    paint();
+  }
+</script>
+
+<style is:global>
+  .matlab .ml-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  @media (min-width: 1000px) { .matlab .ml-grid { grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.65fr); } }
+  .matlab .ml-main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
+  .matlab .ml-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+  @media (min-width: 620px) { .matlab .ml-top { grid-template-columns: minmax(0, 300px) minmax(0, 1fr); } }
+  .matlab .ml-plot { width: 100%; max-width: 300px; aspect-ratio: 1; background: var(--bg-2); border: 1px solid var(--line); border-radius: 10px; }
+  .matlab .ml-gridline { stroke: var(--line-2); stroke-width: 0.025; }
+  .matlab .ml-axis { stroke: var(--muted); stroke-width: 0.05; }
+  .matlab .ml-before { fill: none; stroke: var(--muted); stroke-width: 0.06; stroke-dasharray: 0.15 0.12; }
+  .matlab .ml-after { fill: var(--bamboo-soft); stroke: var(--bamboo); stroke-width: 0.08; fill-opacity: 0.8; }
+  .matlab .ml-e1 { stroke: var(--berry); stroke-width: 0.1; }
+  .matlab .ml-e1-tip { fill: var(--berry); }
+  .matlab .ml-e2 { stroke: var(--sky); stroke-width: 0.1; }
+  .matlab .ml-e2-tip { fill: var(--sky); }
+  .matlab .ml-inputs { display: grid; gap: 8px; min-width: 0; }
+  .matlab fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px 8px; margin: 0; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; min-width: 0; }
+  .matlab legend { font-size: 0.85rem; font-weight: 600; padding: 0 4px; }
+  .matlab .ml-cells { display: grid; grid-template-columns: repeat(2, 4.6em); gap: 4px; padding: 2px 8px; border-left: 2px solid var(--ink-2); border-right: 2px solid var(--ink-2); border-radius: 4px; }
+  .matlab label { display: inline-flex; align-items: center; gap: 6px; font-size: 0.88rem; color: var(--ink-2); min-width: 0; }
+  .matlab input[type="number"] { width: 100%; font: inherit; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--panel); color: var(--ink); }
+  .matlab input[aria-invalid="true"] { border-color: var(--berry); border-style: dashed; }
+  .matlab .ml-desc { margin: 0; font-size: 0.8rem; color: var(--muted); overflow-wrap: anywhere; }
+  .matlab table.ml-table { display: table; width: 100%; border-collapse: collapse; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+  .matlab table.ml-table th, .matlab table.ml-table td { padding: 3px 6px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; overflow-wrap: anywhere; }
+  .matlab table.ml-table td:nth-child(2) { font-family: var(--mono); font-weight: 600; white-space: pre-wrap; }
+  .matlab .ml-how { color: var(--muted); font-size: 0.8rem; }
+  .matlab .ml-note { margin: 0; font-size: 0.9rem; overflow-wrap: anywhere; }
+</style>

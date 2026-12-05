@@ -4975,6 +4975,299 @@ for (const deck of Object.values(DECKS).filter((d) => d.id.startsWith('tool-')))
   });
 }
 
+// ---- math: linear algebra and calculus (writer math-c)
+// Each lab is driven as a learner would drive it: typed numbers, a slider moved by
+// its keys. Every number asserted here is computed again in tests/math-c-*.test.ts.
+{
+  const ticks = async (page, r, n) => {
+    const got = await page.locator(`${r} .m-steps li.done`).count();
+    if (got !== n) throw new Error(`${r}: ${got} mission steps ticked, expected ${n}`);
+  };
+  // fill() refuses a range input, and a learner moves one with the keyboard or a drag.
+  const slide = async (page, sel, to) => {
+    const s = page.locator(sel);
+    await s.scrollIntoViewIfNeeded();
+    await s.focus();
+    await s.press('Home');
+    for (let i = 0; i < to; i++) await s.press('ArrowRight');
+    const at = await s.inputValue();
+    if (at !== String(to)) throw new Error(`${sel} is at ${at} after ${to} presses of ArrowRight`);
+  };
+  const runCode = async (page, nth, re) => {
+    const lab = page.locator('[data-codelab]').nth(nth);
+    await lab.scrollIntoViewIfNeeded();
+    await lab.locator('[data-run]').click();
+    const deadline = Date.now() + 8000;
+    let out = '';
+    while (Date.now() < deadline) { out = await lab.locator('[data-out]').innerText(); if (re.test(out)) return; await page.waitForTimeout(150); }
+    throw new Error(`code lab ${nth} never printed ${re} (last: ${JSON.stringify(out.slice(-200))})`);
+  };
+  const drawn = async (page, sel) => {
+    const box = await page.locator(sel).boundingBox();
+    if (!box || box.width < 150 || box.height < 100) throw new Error(`${sel} is not drawn at a usable size: ${JSON.stringify(box)}`);
+  };
+
+  await scenario('math-c-vector-lab', '/learn/math/vectors/', async (page) => {
+    const r = '[data-veclab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    await drawn(page, `${r} svg`);
+    const set = (k, v) => page.fill(`${r} [data-in="${k}"]`, String(v));
+    const out = (k, re) => expectText(page, `${r} [data-out="${k}"]`, re);
+    await out('dot', /^5$/);
+    await out('cos', /^0\.707$/);
+    await out('angle', /^45°$/);
+    await out('sum', /^\(4, 3\)$/);
+    // Styles reach the script-drawn grid lines, and the arrow really moved.
+    if (await page.locator(`${r} .vl-gridline`).count() !== 28) throw new Error('the grid was not drawn');
+    await set('bx', -1); await set('by', 3);
+    await out('dot', /^0$/);
+    await out('angle', /^90°$/);
+    if (await page.locator(`${r} [data-b]`).getAttribute('x2') !== '-1') throw new Error('arrow b did not move in the picture');
+    await ticks(page, r, 1);
+    // A zero vector is refused as a right angle, and its cosine is not a number.
+    await set('bx', 0); await set('by', 0);
+    await out('cos', /^undefined$/);
+    await expectText(page, `${r} [data-note]`, /no length and no direction/);
+    // A half-typed box changes nothing and is marked.
+    await set('bx', '');
+    if (await page.locator(`${r} [data-in="bx"]`).getAttribute('aria-invalid') !== 'true') throw new Error('an empty box was not marked');
+    await set('bx', 6); await set('by', 2);
+    await out('cos', /^1$/);
+    await ticks(page, r, 2);
+    await set('bx', 1); await set('by', 2); await set('t', 2);
+    await out('combo', /^\(5, 5\)$/);
+    await expectText(page, `${r} [data-note]`, /lands on the target/);
+    await ticks(page, r, 3);
+    await set('bx', 6); await set('by', 2);
+    await ticks(page, r, 3);
+    await set('s', 3);
+    await expectText(page, `${r} [data-note]`, /No s and t can reach it/);
+    await debriefShows(page, r);
+    await ticks(page, r, 4);
+    await expectText(page, `${r} [data-desc]`, /Arrow b \(solid, square tip\) runs to \(6, 2\)/);
+    await runCode(page, 0, /king - man \+ woman = \[0\.9, 0\.0, 0\.9\]\nqueen 0\.995\napple 0\.5/);
+    await runCode(page, 1, /0\.5 \[2\.0, 2\.0\]/);
+  });
+
+  await scenario('math-c-matrix-lab', '/learn/math/matrices/', async (page) => {
+    const r = '[data-matlab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    await drawn(page, `${r} svg`);
+    const a = (cell, v) => page.fill(`${r} [data-a="${cell}"]`, String(v));
+    const out = (k, re) => expectText(page, `${r} [data-out="${k}"]`, re);
+    await out('det', /^1$/);
+    await out('inv', /\[1 {2}0\] \[0 {2}1\]/);
+    // The quarter turn, typed a cell at a time. On the way it passes through a flat matrix, which must not tick step 3.
+    await a('0:0', 0);
+    await out('inv', /^no inverse$/);
+    await a('0:1', -1); await a('1:0', 1); await a('1:1', 0);
+    await out('c1', /^\(0, 1\)$/);
+    await out('c2', /^\(-1, 0\)$/);
+    await ticks(page, r, 1);
+    // The picture moved: the F's corner at (2, 0) is now at (0, 2), which the page draws at y = -2.
+    const pts = await page.locator(`${r} [data-after]`).getAttribute('points');
+    if (!pts.startsWith('0,0 0,-2 ')) throw new Error(`the shape was not turned: ${pts.slice(0, 40)}`);
+    await a('0:0', 1); await a('0:1', 1); await a('1:0', 0); await a('1:1', 1);
+    await out('det', /^1$/);
+    await ticks(page, r, 2);
+    await a('0:1', 2); await a('1:0', 2); await a('1:1', 4);
+    await out('det', /^0$/);
+    await out('inv', /^no inverse$/);
+    await expectText(page, `${r} [data-note]`, /flattened onto a line/);
+    await ticks(page, r, 3);
+    await page.selectOption(`${r} [data-preset="a"]`, 'turn');
+    if (await page.locator(`${r} [data-a="0:1"]`).inputValue() !== '-1') throw new Error('loading a ready-made matrix did not fill the boxes');
+    await out('bothlabel', /^A first, then B$/);
+    await out('both', /\[0 {2}-1\] \[-1 {2}0\]/);
+    await page.click(`${r} [data-swap]`);
+    await out('bothlabel', /^B first, then A$/);
+    await out('both', /\[0 {2}1\] \[1 {2}0\]/);
+    await debriefShows(page, r);
+    await ticks(page, r, 4);
+    await runCode(page, 0, /turn, then mirror: \[\[0, -1\], \[-1, 0\]\]\nmirror, then turn: \[\[0, 1\], \[1, 0\]\]\n\[\[19, 22\], \[43, 50\]\]/);
+    await runCode(page, 1, /\[1\.0, 3\.0\]\n[\s\S]*None/);
+  });
+
+  await scenario('math-c-ratings-lab', '/learn/math/what-a-matrix-does-best/', async (page) => {
+    const r = '[data-ratlab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const stat = (k, re) => expectText(page, `${r} [data-${k}]`, re);
+    await stat('worst', /^0$/);
+    await stat('stored', /^60$/);
+    if (await page.locator(`${r} [data-rate]`).count() !== 30) throw new Error('the table does not have 30 ratings');
+    await slide(page, `${r} [data-k]`, 1);
+    await stat('worst', /^2\.17$/);
+    await expectText(page, `${r} [data-note]`, /more than 1 star out/);
+    if (!await page.locator(`${r} td.rl-far`).count()) throw new Error('no cell is marked as far out with one pattern');
+    await ticks(page, r, 1);
+    await slide(page, `${r} [data-k]`, 2);
+    await stat('worst', /^0\.72$/);
+    await stat('stored', /^24$/);
+    await stat('share', /^99%$/);
+    await expectText(page, `${r} [data-note]`, /every rebuilt rating is within 1 star/);
+    // Ana's Laser Fist, rebuilt from two patterns, and the pattern table's first strength.
+    await expectText(page, `${r} [data-cell="0:0"] [data-rebuilt]`, /^5\.1$/);
+    await expectText(page, `${r} [data-patterns] tr:nth-child(1)`, /16\.68/);
+    await expectText(page, `${r} [data-patterns] tr:nth-child(3)`, /3, dropped/);
+    await ticks(page, r, 2);
+    // Fay gives Tears in Rain five stars: two patterns are no longer enough.
+    await page.fill(`${r} [data-rate="5:2"]`, '5');
+    await expectText(page, `${r} [data-note]`, /more than 1 star out/);
+    await ticks(page, r, 2);
+    // Out of range is marked and ignored.
+    await page.fill(`${r} [data-rate="0:0"]`, '9');
+    if (await page.locator(`${r} [data-rate="0:0"]`).getAttribute('aria-invalid') !== 'true') throw new Error('a rating of 9 was not refused');
+    await page.fill(`${r} [data-rate="0:0"]`, '5');
+    await slide(page, `${r} [data-k]`, 3);
+    await expectText(page, `${r} [data-note]`, /every rebuilt rating is within 1 star/);
+    await debriefShows(page, r);
+    await ticks(page, r, 3);
+    await page.click(`${r} [data-reset]`);
+    if (await page.locator(`${r} [data-rate="5:2"]`).inputValue() !== '2') throw new Error('Reset table did not put the rating back');
+    await stat('worst', /^0$/);
+    await runCode(page, 0, /8 3\.0 \[0\.707, 0\.707\]/);
+    await runCode(page, 1, /home 0\.373\nnews 0\.196\nshop 0\.394\nblog 0\.038\ntotal 1\.0/);
+  });
+
+  await scenario('math-c-slope-lab', '/learn/math/rates-of-change/', async (page) => {
+    const r = '[data-slopelab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    await drawn(page, `${r} svg`);
+    const out = (k, re) => expectText(page, `${r} [data-out="${k}"]`, re);
+    await out('estimate', /^7$/);
+    await out('exact', /^2x = 6$/);
+    await out('error', /^1$/);
+    const curveDrawn = (await page.locator(`${r} [data-line]`).getAttribute('points')).split(' ').length;
+    if (curveDrawn < 100) throw new Error(`the curve has only ${curveDrawn} points`);
+    await slide(page, `${r} [data-h]`, 2);
+    await out('estimate', /^6\.01$/);
+    await ticks(page, r, 0);
+    await slide(page, `${r} [data-h]`, 3);
+    await out('estimate', /^6\.001$/);
+    await expectText(page, `${r} [data-hout]`, /^0\.001$/);
+    await ticks(page, r, 1);
+    await slide(page, `${r} [data-h]`, 13);
+    await out('estimate', /^6\.004086$/);
+    await expectText(page, `${r} [data-note]`, /computer's rounding/);
+    await ticks(page, r, 2);
+    await page.selectOption(`${r} [data-curve]`, 'cubic');
+    await page.fill(`${r} [data-x]`, '2');
+    await slide(page, `${r} [data-h]`, 2);
+    await out('exact', /^3x² - 3 = 9$/);
+    await out('error', /^0\.0601$/);
+    await ticks(page, r, 2);
+    await page.selectOption(`${r} [data-method]`, 'central');
+    await out('estimate', /^9\.0001$/);
+    await ticks(page, r, 3);
+    await page.fill(`${r} [data-x]`, '1');
+    await out('exact', /^3x² - 3 = 0$/);
+    await debriefShows(page, r);
+    await ticks(page, r, 4);
+    // Where the curve has no value the lab says so, in words, not as a number.
+    await page.selectOption(`${r} [data-curve]`, 'recip');
+    await page.fill(`${r} [data-x]`, '0');
+    await out('estimate', /^undefined$/);
+    await expectText(page, `${r} [data-note]`, /has no value/);
+    // The sweep table, opened, has a row for each gap, with the current one marked.
+    await page.fill(`${r} [data-x]`, '2');
+    await page.click(`${r} .sl-all summary`);
+    if (await page.locator(`${r} [data-sweep] tr`).count() !== 16) throw new Error('the sweep table does not have 16 rows');
+    if (await page.locator(`${r} [data-sweep] tr.sl-now`).count() !== 1) throw new Error('the current gap is not marked in the sweep table');
+    await runCode(page, 0, /-2 8\.994 9\n-1 -0\.003 0\n0 -3\.0 -3\n1 0\.003 0\n2 9\.006 9/);
+    await runCode(page, 1, /1e-15 5\.329/);
+  });
+
+  await scenario('math-c-slice-lab', '/learn/math/adding-up-slices/', async (page) => {
+    const r = '[data-slicelab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    await drawn(page, `${r} svg`);
+    const out = (k, re) => expectText(page, `${r} [data-out="${k}"]`, re);
+    // Counted by display, not by :visible: one left-edge slice under x² has height 0, a real bar with no area.
+    const bars = () => page.locator(`${r} .sc-slice`).evaluateAll((all) => all.filter((p) => p.style.display !== 'none').length);
+    await out('estimate', /^0$/);
+    await out('exact', /^9, from/);
+    if (await bars() !== 1) throw new Error('one slice should draw one bar');
+    await slide(page, `${r} [data-n]`, 2);
+    await out('estimate', /^5\.90625$/);
+    await expectText(page, `${r} [data-note]`, /Too small by 3\.09/);
+    if (await bars() !== 4) throw new Error('four slices should draw four bars');
+    await ticks(page, r, 1);
+    await slide(page, `${r} [data-n]`, 7);
+    await out('error', /^0\.105$/);
+    await ticks(page, r, 1);
+    await slide(page, `${r} [data-n]`, 8);
+    await out('error', /^0\.0527$/);
+    await expectText(page, `${r} [data-desc]`, /Only 64 bars are drawn/);
+    await ticks(page, r, 2);
+    await slide(page, `${r} [data-n]`, 3);
+    await page.selectOption(`${r} [data-rule]`, 'right');
+    await expectText(page, `${r} [data-note]`, /Too big/);
+    await ticks(page, r, 2);
+    await page.selectOption(`${r} [data-rule]`, 'midpoint');
+    await out('estimate', /^8\.964844$/);
+    await ticks(page, r, 3);
+    await page.selectOption(`${r} [data-curve]`, 'recip');
+    await slide(page, `${r} [data-n]`, 5);
+    await out('exact', /^1\.386294, from/);
+    await out('error', /^3\.4 × 10\^-4$/);
+    await debriefShows(page, r);
+    await ticks(page, r, 4);
+    // Area below the axis counts as negative, and the lab says why the answer is 0.
+    await page.selectOption(`${r} [data-curve]`, 'cubic');
+    await expectText(page, `${r} [data-note]`, /below the axis counts as negative/);
+    await runCode(page, 0, /total 780\.0/);
+    await runCode(page, 1, /area up to 3\.0 is 9\.0 and x cubed over 3 is 9\.0/);
+    await runCode(page, 2, /5 2\.5/);
+  });
+
+  await scenario('math-c-knob-lab', '/learn/math/many-knobs/', async (page) => {
+    const r = '[data-knoblab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const val = (k, re) => expectText(page, `${r} [data-val="${k}"]`, re);
+    const grad = (k, re) => expectText(page, `${r} [data-grad="${k}"]`, re);
+    await val('loss', /^not run yet$/);
+    if (!await page.locator(`${r} [data-back]`).isDisabled()) throw new Error('Back one link is offered before anything has run forward');
+    await page.click(`${r} [data-forward]`);
+    await val('u', /^2$/); await val('e', /^-5$/); await val('loss', /^25$/);
+    await ticks(page, r, 1);
+    await page.click(`${r} [data-nudge="w"]`);
+    await expectText(page, `${r} [data-nudges]`, /Nudging w: the loss is 24\.980004 with w raised by 0\.001, and 25\.020004 with it lowered by 0\.001\. The difference divided by 0\.002 is -20\./);
+    await ticks(page, r, 1);
+    await page.click(`${r} [data-nudge="b"]`);
+    await expectText(page, `${r} [data-nudges]`, /Nudging b:[^.]*\.[\s\S]*is -10\./);
+    await ticks(page, r, 2);
+    for (let i = 0; i < 5; i++) await page.click(`${r} [data-back]`);
+    await grad('b', /^-10, because/);
+    if ((await page.locator(`${r} [data-grad="w"]`).innerText()).trim() !== '') throw new Error('the slope for w is shown before the walk reached it');
+    await ticks(page, r, 2);
+    await page.click(`${r} [data-back]`);
+    await grad('w', /^-20, because u = w × x moves x for each one of w$/);
+    if (!await page.locator(`${r} [data-back]`).isDisabled()) throw new Error('Back one link is still offered after the last link');
+    await ticks(page, r, 3);
+    for (let i = 0; i < 5; i++) await page.click(`${r} [data-step]`);
+    await expectText(page, `${r} [data-history]`, /25 → 6\.25 → 1\.5625 → 0\.3906 → 0\.0977 → 0\.0244$/);
+    await ticks(page, r, 3);
+    await page.click(`${r} [data-step]`);
+    await expectText(page, `${r} [data-loss]`, /^0\.0061$/);
+    await expectText(page, `${r} [data-w]`, /^2\.9688$/);
+    await val('loss', /^not run yet$/);
+    await ticks(page, r, 4);
+    await page.click(`${r} [data-reset]`);
+    await page.fill(`${r} [data-rate]`, '0.25');
+    for (let i = 0; i < 3; i++) await page.click(`${r} [data-step]`);
+    await expectText(page, `${r} [data-history]`, /25 → 56\.25 → 126\.5625 → 284\.7656$/);
+    await expectText(page, `${r} [data-note]`, /it grew/);
+    await debriefShows(page, r);
+    await ticks(page, r, 5);
+    // A learning rate that is not a number is refused in words, and nothing moves.
+    await page.fill(`${r} [data-rate]`, '');
+    await page.click(`${r} [data-step]`);
+    await expectText(page, `${r} [data-note]`, /has to be a number above zero/);
+    await runCode(page, 0, /nudging: \[-20\.0, -10\.0\]\nchain rule: \[-20, -10\]\n1 2\.0 0\.5 6\.25/);
+    await runCode(page, 1, /from -2 to -1\.301 where f is -3\.51\nfrom 2 to 1\.131 where f is -1\.07/);
+  });
+}
+
 await browser.close();
 server?.kill();
 

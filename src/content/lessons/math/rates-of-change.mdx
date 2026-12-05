@@ -1,0 +1,188 @@
+---
+title: A derivative is a slope you can compute
+summary: Usain Bolt ran 100 metres in 9.58 seconds, which is 10.4 metres a second on average, and he never ran at that speed for more than an instant. Compute slopes between two points, shrink the gap, find the rule, and meet the point where a computer's answer gets worse.
+minutes: 22
+xp: 50
+tiers: [browser]
+builds_on: []
+sources:
+  - title: German Athletics Federation - Biomechanical analyses, 12th IAAF World Championships, Berlin 2009, Sprint Men (split times, page 5)
+    url: https://worldathletics.org/download/download?filename=76ade5f9-75a0-4fda-b9bf-1b30be6f60d2.pdf&urlslug=1%20-%20Biomechanics%20Report%20WC%20Berlin%202009%20Sprint%20Men
+  - title: OpenStax - Calculus Volume 1, 3.1 Defining the Derivative (free textbook)
+    url: https://openstax.org/books/calculus-volume-1/pages/3-1-defining-the-derivative
+  - title: OpenStax - Calculus Volume 1, 3.3 Differentiation Rules
+    url: https://openstax.org/books/calculus-volume-1/pages/3-3-differentiation-rules
+  - title: Baydin, Pearlmutter, Radul and Siskind - Automatic Differentiation in Machine Learning, a Survey (2018)
+    url: https://arxiv.org/abs/1502.05767
+---
+
+At the 2009 world championships in Berlin, Usain Bolt ran the 100 metres final in 9.58 seconds. How fast is that?
+
+Divide and you get 10.44 metres a second, about 37.6 km/h. But that number describes no moment of the race. The German Athletics Federation's biomechanics report on the championships gives each finalist's time at every 20 metre mark. From Bolt's row, with the speeds worked out:
+
+| Stretch | Time at the end of it | Time taken | Average speed over it |
+|---|---|---|---|
+| 0 to 20 m | 2.88 s | 2.88 s | 6.94 m/s |
+| 20 to 40 m | 4.64 s | 1.76 s | 11.36 m/s |
+| 40 to 60 m | 6.31 s | 1.67 s | 11.98 m/s |
+| 60 to 80 m | 7.92 s | 1.61 s | 12.42 m/s |
+| 80 to 100 m | 9.58 s | 1.66 s | 12.05 m/s |
+
+The first stretch includes 0.146 seconds in which he hadn't moved yet: his reaction time. He's well under the race average over the first 20 metres and well over it for the rest, averaging 12.42 metres a second, about 44.7 km/h, between 60 and 80 metres.
+
+Even that is an average, over 1.61 seconds. Time him over 10 metres and you'd get a finer answer. Over 1 metre, finer still. "How fast was he going at the 70 metre mark?" seems to ask about a stretch of no length at all, taking no time at all, which would be 0 divided by 0.
+
+The way out is the idea this lesson is about. You never do divide 0 by 0. You take shorter and shorter stretches and watch what the average **settles on**. That settled value is the speed at an instant, and the general name for it is the **derivative**.
+
+## Slope
+
+Plot distance against time, and average speed is something you can see: it's the **slope** of the straight line between two points on the curve. Slope means rise divided by run. Between the 60 and 80 metre marks the rise is 20 metres and the run is 1.61 seconds.
+
+So the question becomes one about curves in general. Take any curve, pick a point, and ask: how steep is it right there?
+
+Here's a curve with a formula, `f(x) = x²`. Take the point where `x = 3`, with height 9, and a second point a gap `h` further along. The slope between them is:
+
+```text
+(f(3 + h) - f(3)) / h
+```
+
+Work it out for smaller and smaller gaps:
+
+| Gap `h` | Second point | Slope between them |
+|---|---|---|
+| 1 | `x = 4`, height 16 | 7 |
+| 0.1 | `x = 3.1`, height 9.61 | 6.1 |
+| 0.01 | `x = 3.01`, height 9.0601 | 6.01 |
+| 0.001 | `x = 3.001`, height 9.006001 | 6.001 |
+
+The slopes are closing in on 6. With school algebra you can see why, and see that it isn't an accident:
+
+```text
+(3 + h)² - 9     9 + 6h + h² - 9     6h + h²
+------------  =  ---------------  =  -------  =  6 + h
+     h                  h               h
+```
+
+The slope between the two points is exactly `6 + h`. Shrink the gap and what's left is 6. The slope of `x²` at `x = 3` is 6.
+
+Do the same at any `x` and you get `2x + h`, which settles on `2x`. That's a rule: **the slope of `x²` at any point is `2x`**. At `x = 3` it's 6, at `x = 0` it's 0 (the bottom of the bowl, where the curve is flat), and at `x = -1` it's -2 (downhill).
+
+## Try it
+
+The lab draws the curve, two points on it and the line through them. Shrink the gap and compare the slope with the exact one from the rule. Results are rounded to six decimal places, and the "off by" figures to three significant digits.
+
+<SlopeLab />
+
+## The rules
+
+Nobody works through that algebra each time. A handful of rules covers every curve built from powers of `x`:
+
+| Curve | Its slope | In words |
+|---|---|---|
+| a constant, like `5` | `0` | a flat line has no slope |
+| `x` | `1` | |
+| `x²` | `2x` | |
+| `x³` | `3x²` | |
+| `xⁿ` | `n × xⁿ⁻¹` | the **power rule**: bring the power down in front, and lower it by one |
+| `5 × f` | `5 ×` the slope of `f` | constants carry through |
+| `f + g` | slope of `f` + slope of `g` | do each part, then add |
+
+So for `x³ - 3x`: the first part gives `3x²`, the second gives `-3`, and the slope is `3x² - 3`. The lab let you check that against two-point slopes. This program does the same check:
+
+<CodeLab code={`def f(x):
+    return x ** 3 - 3 * x
+
+def slope(f, x, h):
+    return (f(x + h) - f(x)) / h
+
+def rule(x):
+    return 3 * x ** 2 - 3
+
+for x in [-2, -1, 0, 1, 2]:
+    print(x, round(slope(f, x, 0.001), 3), rule(x))
+`} />
+
+The two columns agree to about two decimal places, with a gap of 0.001. That's the method's error, and you can shrink it by shrinking `h`. Up to a point.
+
+## Where smaller stops being better
+
+A computer can't make `h` zero. It picks a small `h` and accepts a small error. The natural thought is that smaller is always better. It isn't.
+
+<CodeLab code={`def f(x):
+    return x * x
+
+for h in [1, 0.001, 1e-6, 1e-9, 1e-12, 1e-15]:
+    print(h, (f(3 + h) - f(3)) / h)
+`} />
+
+The answers close in on 6 and then wander off. With `h` at `1e-15` the slope prints as about 5.33.
+
+<Callout kind="trap">
+The mathematics hasn't changed. The computer's arithmetic has run out. It keeps about 16 significant digits. When `h` is tiny, `f(3 + h)` and `f(3)` agree in nearly all of them, so subtracting leaves a result with only a few digits that mean anything. Dividing by a tiny `h` then blows those few digits, rounding error included, up to full size. A survey of the subject puts it in one line: the error from the gap "tends to zero" as `h` shrinks, but "as h is decreased, round-off error increases and becomes dominant". For `x²` at 3, the best gap in the lab's list is `1e-8`, off by less than a ten-millionth. At `1e-13` the answer is 6.004086, and at `1e-15` it's 5.329071. [Why 0.1 + 0.2 is not 0.3](/learn/computer/floating-point/) explains where the rounding comes from.
+</Callout>
+
+Step 3 of the mission showed a better move than shrinking `h`: put one point on each side. The slope between `x - h` and `x + h` has a much smaller error at the same gap, because the curve's bend pushes the two halves off in opposite directions and they cancel. For `x³ - 3x` at `x = 2` with `h = 0.01`, one side is off by about 0.06 and one each side by 0.0001.
+
+## What a slope tells you
+
+The sign of the slope says which way the curve is going. Positive is uphill as `x` increases, negative is downhill, and **zero means flat**.
+
+Flat spots are where the interesting things are. A smooth curve can only turn round, from rising to falling or the other way, by passing through a flat spot. So to find the highest or lowest point of a curve, find where its slope is 0. For `x³ - 3x` the rule gives `3x² - 3`, which is 0 when `x² = 1`: at `x = 1`, the bottom of a valley, and at `x = -1`, the top of a hill.
+
+That's the most used fact in this lesson. "Make this as small as possible" comes up constantly: the cheapest route, the least error, the best-fitting line. The method is nearly always the same. Find where the slope is 0, or follow the slope downhill until it is. Training a neural network is the second of those, and [Gradients and the chain rule behind backprop](/learn/math/many-knobs/) gets there.
+
+## Speed, and the speed of speed
+
+Back to motion. If a curve gives distance at each moment, its slope is **speed**, more exactly **velocity**, since it can be negative when you're going backwards. And velocity has a slope too: how quickly the speed itself is changing, which is **acceleration**.
+
+Take an invented car whose distance from the start line after `t` seconds is `2t²` metres. The rules give its velocity as `4t` metres a second: 0 at the start, 4 after one second, 8 after two. The slope of `4t` is 4, so its acceleration is a steady 4 metres a second, every second.
+
+Bolt's table is that idea with measurements in place of a formula. The speeds in the last column are slopes of his distance curve, and they climb, level off and dip slightly: he was accelerating hard at first, barely at all by 60 metres, and slowing a little at the end.
+
+<Callout kind="real">
+The lab knows the exact slope because it holds a rule for each of its four curves. For a curve that comes from measurements there is no rule, and two-point slopes are all there is. They then also magnify any noise in the measurements, for the same reason they magnify rounding. Bolt's five stretches are honest averages, and nothing in that table can tell you his top speed at an instant: that would take finer timing. In the other direction, programs that need slopes of a formula rarely use two-point slopes at all. Machine learning libraries apply rules like the ones above automatically, step by step through the program, which has no gap to choose and is far cheaper. Two-point slopes are kept for checking that work. The same survey explains the choice: numerical slopes are "simple to implement but can be highly inaccurate due to round-off and truncation errors".
+</Callout>
+
+<GoDeeper title="Limits, notation, more rules and Taylor series">
+"What the slope settles on as `h` shrinks" is a **limit**. The derivative of `f` at `x` is defined as `f'(x) = lim (h → 0) of (f(x + h) - f(x)) / h`, when that limit exists. Formally, a limit `L` means: for any tolerance, however small, there's a gap size below which every slope is within that tolerance of `L`. The other common notation is `dy/dx`, from Leibniz, which reads as "a small change in y over a small change in x".
+
+Not every curve has a slope everywhere. `|x|` has a corner at 0: slopes from the right settle on 1, from the left on -1, so there's no single answer. A function has to be continuous to have a derivative, and continuity alone isn't enough.
+
+Two more rules. The **product rule**: `(f g)' = f' g + f g'`. The **chain rule**, for a function of a function: `f(g(x))' = f'(g(x)) × g'(x)`. The chain rule gets a lesson of its own, because it's how neural networks are trained. Some slopes worth knowing beyond powers: `sin x` has slope `cos x`, `eˣ` is its own slope, and the natural logarithm `ln x` has slope `1/x`.
+
+The slope of the slope is the **second derivative**, `f''`. Where it's positive the curve bends upwards like a bowl, and a flat spot there is a minimum. Where it's negative, a flat spot is a maximum. A curve whose second derivative is never negative is **convex**: it has no separate valleys, so any flat spot is the lowest point of all.
+
+Why one point each side is better: near `x`, a smooth function is `f(x + h) = f(x) + h f'(x) + (h²/2) f''(x) + (h³/6) f'''(x) + ...`. This is its **Taylor series**, a sum that rebuilds the function near a point from its derivatives at that point. Put it into the one-sided slope and the error starts with `(h/2) f''(x)`: proportional to `h`. Put it into the two-sided slope and the `h²` terms cancel, leaving `(h²/6) f'''(x)`: proportional to `h²`. For `x³ - 3x` at 2 those are `6h + h²` and `h²`. Rounding error in either is roughly the computer's precision divided by `h`, which is why the best `h` is around `1e-8` for the one-sided slope: the square root of the precision.
+</GoDeeper>
+
+<Quiz
+  id="math-rates-1"
+  q="A car's trip computer shows an average of 60 km/h for a journey. What does that tell you about its speed halfway through?"
+  options={["It was doing 60 km/h", "Nothing definite. An average over the whole trip is the slope between its two ends, and the speed at one moment is the slope at that point", "It was doing less than 60 km/h"]}
+  answer={1}
+  explain="Bolt averaged 10.44 metres a second and was under 7 for the first stretch and over 12 for a later one. The average is the slope of the line joining start and finish. The speed at a moment is what the slope settles on as the stretch around that moment shrinks."
+/>
+
+<Quiz
+  id="math-rates-2"
+  q="What is the slope of x³ at x = 2?"
+  options={["8", "12", "6"]}
+  answer={1}
+  explain="The power rule turns x³ into 3x². At x = 2 that's 3 × 4 = 12. The value of the curve there is 8, which is a height and not a slope."
+/>
+
+<Quiz
+  id="math-rates-3"
+  q="Your program estimates a slope with a gap of 0.000000000000001 and gets a strange answer. A gap of 0.0001 gives a sensible one. What happened?"
+  options={["The smaller gap is more accurate, so the strange answer is the right one", "The two heights were so close that the computer's rounding swamped their difference. Past a point, a smaller gap makes the answer worse", "The curve has no slope there"]}
+  explain="A computer keeps about 16 significant digits. Subtracting two nearly equal numbers leaves few digits that mean anything, and dividing by a tiny gap magnifies the error. Use a moderate gap, and put a point each side."
+  answer={1}
+/>
+
+## What to remember
+
+- An average rate is the slope between two points. The rate at an instant is what that slope settles on as the two points close up. That's the derivative.
+- For powers, bring the power down and lower it by one: `x²` gives `2x`, `x³` gives `3x²`. Sums go part by part.
+- A program estimates a slope with a small gap. Too large, and the answer is rough. Too small, and rounding ruins it. One point each side is better than a smaller gap.
+- A slope of 0 means flat: the top of a hill or the bottom of a valley. Finding those is how "make this as small as possible" gets solved.
+- The slope of distance is velocity. The slope of velocity is acceleration.
