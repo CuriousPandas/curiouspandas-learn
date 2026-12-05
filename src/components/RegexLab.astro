@@ -1,0 +1,197 @@
+---
+// The lab for limits/regex-engine: a pattern becomes a machine, and the lab runs that
+// machine two ways and counts the work of each. Then it takes any pattern and finds a
+// string of a's and b's it misjudges. The engine is src/lib/limits/regex.ts, written for
+// this site: nothing typed here is given to the browser's own RegExp or run as code.
+import '../styles/widgets.css';
+---
+<div class="widget card rxlab" data-rxlab>
+  <div class="widget-head">
+    <strong>Regex Lab</strong>
+    <span class="pill info">this page's own engine: the whole text must match the whole pattern</span>
+  </div>
+  <div class="rx-grid">
+    <div class="rx-main">
+      <section>
+        <h4>Match a text</h4>
+        <div class="rx-inputs">
+          <label><span>Pattern</span> <input type="text" data-pattern value="(a|b)*c" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+          <label><span>Text</span> <input type="text" data-text value="abbac" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+        </div>
+        <p class="rx-help">It has letters and digits, <code>.</code> for any one character, <code>[abc]</code> and <code>[a-z]</code> for one of a set, <code>|</code> for or, <code>*</code> <code>+</code> <code>?</code> for repeats, brackets to group, and <code>\d</code> <code>\w</code> <code>\s</code>.</p>
+        <div class="controls">
+          <button class="btn small" type="button" data-step>Step</button>
+          <button class="btn small primary" type="button" data-run>Run</button>
+          <button class="btn small" type="button" data-rewind>Rewind</button>
+        </div>
+        <p class="rx-error" data-error role="alert" hidden></p>
+        <div class="rx-show" data-show hidden>
+          <p class="rx-line"><span class="rx-tag">Pattern</span> <span class="rx-mono" data-pview aria-hidden="true"></span></p>
+          <p class="rx-line"><span class="rx-tag">Text</span> <span class="rx-mono" data-tview aria-hidden="true"></span></p>
+        </div>
+        <p class="rx-status" data-status role="status">Press Step or Run.</p>
+        <p class="rx-work" data-work role="status">No work counted yet.</p>
+        <div class="controls">
+          <label>n <input type="number" data-n min="1" max="24" value="10" /></label>
+          <button class="btn small" type="button" data-slow>Load the slow example</button>
+        </div>
+        <p class="rx-help">The slow example is the pattern <code>a?</code> written n times and then <code>a</code> written n times, against a text of n a's.</p>
+      </section>
+      <section>
+        <h4>The impossible job</h4>
+        <p class="rx-help">Wanted: a pattern that accepts <code>ab</code>, <code>aabb</code>, <code>aaabbb</code> and so on, some a's and then exactly as many b's, and rejects everything else.</p>
+        <div class="rx-inputs">
+          <label><span>Your pattern</span> <input type="text" data-attempt value="a*b*" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+        </div>
+        <div class="controls">
+          <button class="btn small primary" type="button" data-fool>Find the string it gets wrong</button>
+        </div>
+        <p class="rx-error" data-ferror role="alert" hidden></p>
+        <p class="rx-status" data-fshort role="status">Not tried yet.</p>
+        <p class="rx-work" data-fwhy role="status" hidden></p>
+      </section>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { REGEX_MISSION } from '../lib/limits/models-missions.ts';
+  import { build, explainFooled, optionalAs, SHORT, abStrings, type Machine, type Shown } from '../lib/limits/regex.ts';
+  import { mountMission, el } from '../lib/ui.ts';
+
+  const num = (n: number) => n.toLocaleString('en-GB');
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-rxlab]')) {
+    const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = REGEX_MISSION.setup();
+    const lab = state.lab;
+    const refresh = mountMission(q('[data-mission-panel]'), REGEX_MISSION, () => state);
+    const pattern = q<HTMLInputElement>('[data-pattern]'), text = q<HTMLInputElement>('[data-text]');
+    let cur: { shown: Shown; machine: Machine; told: boolean } | null = null;
+    let pos = 0;
+
+    const fail = (box: HTMLElement, typed: string, error: string, at: number) => {
+      box.textContent = at >= 0 && at < [...typed].length ? `${error} (Character ${at + 1} of the pattern.)` : error;
+      box.hidden = false;
+    };
+
+    /** Runs both engines if what is typed is not what is on show. False when the pattern cannot be read. */
+    const ensure = (): boolean => {
+      if (cur && cur.shown.pattern === pattern.value && cur.shown.text === text.value) return true;
+      const r = lab.run(pattern.value, text.value);
+      if ('error' in r) {
+        cur = null;
+        // The last run goes too: left up, it would read as the run of what is now typed.
+        fail(q('[data-error]'), pattern.value, r.error, r.at);
+        q('[data-show]').hidden = true;
+        q('[data-status]').textContent = 'Nothing run: the pattern or the text was refused.';
+        q('[data-work]').textContent = 'No work counted.';
+        return false;
+      }
+      q('[data-error]').hidden = true;
+      const c = build(pattern.value);
+      if (!c.ok) return false;
+      cur = { shown: r, machine: c.machine, told: false };
+      pos = 0;
+      const b = r.back, f = r.follow;
+      q('[data-work]').textContent = `Work to decide this one. Following every path at once: ${num(f.steps)} steps. Backtracking: ${b.gaveUp ? `gave up after ${num(b.steps)} steps without an answer` : `${num(b.steps)} steps`}. The machine has ${c.machine.states.length} states.`;
+      refresh();
+      return true;
+    };
+
+    const paint = () => {
+      if (!cur) return;
+      const { shown, machine } = cur;
+      const chars = [...shown.text];
+      pos = Math.max(0, Math.min(pos, chars.length));
+      const moment = shown.follow.moments[pos];
+      const on = new Set<number>();
+      for (const s of moment.waiting) { const st = machine.states[s]; if (st.t === 'char') for (let k = 0; k < st.len; k++) on.add(st.at + k); }
+      q('[data-pview]').replaceChildren(...[...shown.pattern].map((c, i) => el('span', { class: on.has(i) ? 'on' : '' }, c)), ...(shown.pattern ? [] : [el('span', { class: 'rx-none' }, '(empty)')]));
+      q('[data-tview]').replaceChildren(...chars.map((c, i) => el('span', { class: i < pos ? 'read' : i === pos ? 'next' : '' }, c)), ...(chars.length ? [] : [el('span', { class: 'rx-none' }, '(empty)')]));
+      q('[data-show]').hidden = false;
+      // Left to right through the pattern, the way it is read. slice is by character, as `at` is.
+      const typed = [...shown.pattern];
+      const places = moment.waiting.map((s) => machine.states[s]).flatMap((st) => (st.t === 'char' ? [st] : [])).sort((a, b) => a.at - b.at)
+        .map((st) => `${typed.slice(st.at, st.at + st.len).join('')} at ${st.at + 1}`);
+      const where = places.length ? `It has a finger on ${places.length} ${places.length === 1 ? 'place' : 'places'} in the pattern, each a character it could read next: ${places.length > 6 ? `${places.slice(0, 6).join(', ')} and ${places.length - 6} more` : places.join(', ')}.` : 'It has no finger left on the pattern: nothing it could read next.';
+      const status = q('[data-status]');
+      if (pos < chars.length) status.textContent = `Read ${pos} of ${chars.length} characters. ${where}${moment.accepting ? ' It could also stop here, if the text ended.' : ''}`;
+      else {
+        status.textContent = `Read all ${chars.length} characters. ${where} ${shown.follow.matched ? 'The end of the pattern has been reached as well, so the whole text matches.' : 'The end of the pattern has not been reached, so the text does not match.'}`;
+        if (!cur.told) { cur.told = true; lab.sawEnd(shown); refresh(); }
+      }
+    };
+
+    q('[data-step]').addEventListener('click', () => { const fresh = !cur || cur.shown.pattern !== pattern.value || cur.shown.text !== text.value; if (!ensure()) return; if (!fresh) pos += 1; paint(); });
+    q('[data-run]').addEventListener('click', () => { if (!ensure()) return; pos = [...cur!.shown.text].length; paint(); });
+    q('[data-rewind]').addEventListener('click', () => { if (!ensure()) return; pos = 0; paint(); });
+    for (const box of [pattern, text]) box.addEventListener('keydown', (e) => { if (e.key === 'Enter' && ensure()) { pos = [...cur!.shown.text].length; paint(); } });
+    q('[data-slow]').addEventListener('click', () => {
+      const box = q<HTMLInputElement>('[data-n]');
+      const n = Math.round(Number(box.value));
+      if (!Number.isFinite(n) || n < 1 || n > 24) {
+        q('[data-error]').textContent = 'n has to be a whole number from 1 to 24.';
+        q('[data-error]').hidden = false;
+        return;
+      }
+      box.value = String(n);
+      const ex = optionalAs(n);
+      pattern.value = ex.pattern;
+      text.value = ex.text;
+      if (!ensure()) return;
+      pos = n;
+      paint();
+    });
+
+    q('[data-fool]').addEventListener('click', () => {
+      const typed = q<HTMLInputElement>('[data-attempt]').value;
+      const a = lab.attempt(typed);
+      const short = q('[data-fshort]'), why = q('[data-fwhy]');
+      if ('error' in a) {
+        fail(q('[data-ferror]'), typed, a.error, a.at);
+        short.textContent = 'Nothing tried: the pattern was refused.';
+        why.hidden = true;
+        return;
+      }
+      q('[data-ferror]').hidden = true;
+      const total = abStrings(SHORT).length;
+      short.textContent = a.rightOnShort ? `Right about all ${total} strings of a's and b's up to ${SHORT} characters. It is still wrong somewhere:`
+        : a.acceptsFirstThree ? `Accepts ab, aabb and aaabbb, and is already wrong about some string of up to ${SHORT} characters. Here is one it gets wrong:`
+        : 'This one does not accept all of ab, aabb and aaabbb, so it is not yet an attempt at the job. Here is a string it gets wrong all the same:';
+      why.textContent = explainFooled(a);
+      why.hidden = false;
+      refresh();
+    });
+    q<HTMLInputElement>('[data-attempt]').addEventListener('keydown', (e) => { if (e.key === 'Enter') q('[data-fool]').click(); });
+    refresh();
+  }
+</script>
+
+<style is:global>
+  .rxlab .rx-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  @media (min-width: 1000px) { .rxlab .rx-grid { grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr); } }
+  .rxlab .rx-main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; align-content: start; }
+  .rxlab section { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .rxlab h4 { margin: 0; font-size: 0.95rem; }
+  .rxlab .rx-inputs { display: grid; gap: 8px; }
+  .rxlab .rx-inputs label { display: grid; gap: 4px; font-size: 0.88rem; color: var(--ink-2); min-width: 0; }
+  .rxlab .rx-inputs input { width: 100%; min-width: 0; box-sizing: border-box; font: 0.95rem var(--mono); padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel); color: var(--ink); }
+  .rxlab .controls input[type="number"] { width: 5em; }
+  .rxlab input:focus-visible, .rxlab button:focus-visible { outline: 3px solid var(--sky); outline-offset: 2px; }
+  .rxlab .rx-help, .rxlab .rx-status, .rxlab .rx-work, .rxlab .rx-error, .rxlab .rx-line { margin: 0; font-size: 0.88rem; overflow-wrap: anywhere; }
+  .rxlab .rx-status { font-weight: 600; }
+  .rxlab .rx-error { color: var(--berry); font-weight: 600; }
+  /* A display rule beats the hidden attribute. */
+  .rxlab [hidden] { display: none; }
+  .rxlab .rx-show { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+  .rxlab .rx-tag { display: inline-block; min-width: 4.2em; color: var(--muted); }
+  .rxlab .rx-mono { font: 1.05rem var(--mono); letter-spacing: 0.12em; }
+  .rxlab .rx-mono span { border-bottom: 3px solid transparent; padding: 1px 0; }
+  /* A finger: a heavy underline and a tinted box, and the status line below names each place in words. */
+  .rxlab .rx-mono .on { border-bottom-color: var(--sun-text); background: var(--sun-soft); font-weight: 700; }
+  .rxlab .rx-mono .read { color: var(--muted); text-decoration: line-through; }
+  .rxlab .rx-mono .next { border-bottom-color: var(--sky); font-weight: 700; }
+  .rxlab .rx-mono .rx-none { font: 0.85rem var(--sans); letter-spacing: 0; color: var(--muted); }
+</style>

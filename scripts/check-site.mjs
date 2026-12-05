@@ -5887,6 +5887,94 @@ for (const deck of Object.values(DECKS).filter((d) => d.id.startsWith('tool-')))
     await runCode(page, 1, /0 \['q0'\]\n1 \['q0', 'q1'\]\n1 \['q0', 'q1', 'q2'\]\n0 \['q0', 'q2', 'q3'\]\naccepted/);
     await runCode(page, 2, /timeout -> CLOSED\n\nactive OPEN -> SYN-SENT\nthis table has no move for rcv FIN in SYN-SENT/);
   });
+
+  await scenario('limits-a-regex-engine', '/learn/limits/regex-engine/', async (page) => {
+    // The code mission: write the star. The greedy answer prints True True and must not pass.
+    const c = '[data-codelab][data-mission="limits-regex-star"]';
+    await page.locator(c).scrollIntoViewIfNeeded();
+    const starter = await page.locator(`${c} [data-src]`).inputValue();
+    const stub = /    # The pattern is c\* followed by rest\.\n    # This version only ever tries zero copies of c\. Finish it\.\n    return match\(rest, text\)\n/;
+    if (!stub.test(starter)) throw new Error('the starter is not the one this scenario edits');
+    await page.click(`${c} [data-run]`);
+    await expectText(page, `${c} [data-out]`, /True True False\nTrue False/);
+    await ticked(page, c, 1);
+    await page.fill(`${c} [data-src]`, starter.replace(stub, '    while text != "" and (c == "." or c == text[0]):\n        text = text[1:]\n    return match(rest, text)\n'));
+    await page.click(`${c} [data-run]`);
+    await expectText(page, `${c} [data-out]`, /True True False\nTrue True/);
+    await expectText(page, `${c} .m-steps li.current .m-why`, /match\('a\*a', 'aaa'\) returned False; expected True/);
+    await ticked(page, c, 1);
+    await page.fill(`${c} [data-src]`, starter.replace(stub, '    if match(rest, text):\n        return True\n    if text != "" and (c == "." or c == text[0]):\n        return match_star(c, rest, text[1:])\n    return False\n'));
+    await page.click(`${c} [data-run]`);
+    await expectText(page, `${c} [data-out]`, /True True False\nTrue True/);
+    await page.locator(`${c} .m-steps li.done >> nth=1`).waitFor({ state: 'attached', timeout: 15000 });
+    await ticked(page, c, 2);
+    await debriefHidden(page, c);
+    await page.click(`${c} [data-measure]`);
+    await expectText(page, `${c} [data-growth-rows]`, /2x the input, [345]\.\dx the work/);
+    await debriefShows(page, c);
+
+    const r = '[data-rxlab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    // An unreadable pattern is refused by name and nothing is shown as a run.
+    await page.fill(`${r} [data-pattern]`, '(a|b)\\1');
+    await page.click(`${r} [data-run]`);
+    await expectText(page, `${r} [data-error]`, /\\1 is a backreference[\s\S]*\(Character 6 of the pattern\.\)/);
+    await expectText(page, `${r} [data-status]`, /Nothing run/);
+    if (await page.locator(`${r} [data-show]`).isVisible()) throw new Error('a run stayed on show after an unreadable pattern');
+    await page.fill(`${r} [data-pattern]`, '(a|b)*c');
+    await page.fill(`${r} [data-text]`, 'abbac');
+    await page.click(`${r} [data-step]`);
+    await expectText(page, `${r} [data-status]`, /Read 0 of 5 characters\. It has a finger on 3 places in the pattern, each a character it could read next: a at 2, b at 4, c at 7\./);
+    if (await page.locator(`${r} [data-error]`).isVisible()) throw new Error('the error stayed up after a good pattern');
+    if (await page.locator(`${r} [data-pview] .on`).count() !== 3) throw new Error('three places in the pattern should be marked');
+    const marked = await page.locator(`${r} [data-pview] .on`).first().evaluate((e) => getComputedStyle(e).borderBottomColor);
+    const plain = await page.locator(`${r} [data-pview] span:not(.on)`).first().evaluate((e) => getComputedStyle(e).borderBottomColor);
+    if (marked === plain) throw new Error('a finger looks the same as no finger: widget styles are not applying');
+    await ticked(page, r, 0);
+    for (let i = 0; i < 4; i++) await page.click(`${r} [data-step]`);
+    await ticked(page, r, 0);
+    await page.click(`${r} [data-step]`);
+    await expectText(page, `${r} [data-status]`, /Read all 5 characters\. It has no finger left on the pattern[\s\S]*so the whole text matches\./);
+    await expectText(page, `${r} [data-work]`, /Following every path at once: \d+ steps\. Backtracking: \d+ steps\. The machine has 6 states\./);
+    await ticked(page, r, 1);
+    // A text it rejects, shown as a rejection.
+    await page.fill(`${r} [data-text]`, 'abca');
+    await page.click(`${r} [data-run]`);
+    await expectText(page, `${r} [data-status]`, /so the text does not match\./);
+    // The slow example: under a million at 16, over at 17, and given up on at 20.
+    await page.fill(`${r} [data-n]`, '16');
+    await page.click(`${r} [data-slow]`);
+    await expectText(page, `${r} [data-work]`, /Following every path at once: 817 steps\. Backtracking: 720,894 steps\./);
+    await ticked(page, r, 1);
+    await page.fill(`${r} [data-n]`, '17');
+    await page.click(`${r} [data-slow]`);
+    await expectText(page, `${r} [data-work]`, /Following every path at once: 919 steps\. Backtracking: 1,507,326 steps\. The machine has 52 states\./);
+    await ticked(page, r, 2);
+    await page.fill(`${r} [data-n]`, '20');
+    await page.click(`${r} [data-slow]`);
+    await expectText(page, `${r} [data-work]`, /Following every path at once: 1,261 steps\. Backtracking: gave up after 5,000,000 steps without an answer\./, 20000);
+    await expectText(page, `${r} [data-status]`, /so the whole text matches\./);
+    await page.fill(`${r} [data-n]`, '99');
+    await page.click(`${r} [data-slow]`);
+    await expectText(page, `${r} [data-error]`, /n has to be a whole number from 1 to 24/);
+
+    // The impossible job. A pattern that is not an attempt is told so; the two attempts are each shown their failure.
+    await page.fill(`${r} [data-attempt]`, '(ab)*');
+    await page.click(`${r} [data-fool]`);
+    await expectText(page, `${r} [data-fshort]`, /does not accept all of ab, aabb and aaabbb/);
+    await ticked(page, r, 2);
+    await page.fill(`${r} [data-attempt]`, 'a*b*');
+    await page.click(`${r} [data-fool]`);
+    await expectText(page, `${r} [data-fwhy]`, /After 1 a and after 2 a's[\s\S]*it accepts both\. So it is wrong about "aab", which it accepts and should reject\./);
+    await ticked(page, r, 3);
+    await debriefHidden(page, r);
+    await page.fill(`${r} [data-attempt]`, 'ab|aabb|aaabbb');
+    await page.press(`${r} [data-attempt]`, 'Enter');
+    await expectText(page, `${r} [data-fshort]`, /Right about all 127 strings of a's and b's up to 6 characters\. It is still wrong somewhere/);
+    await expectText(page, `${r} [data-fwhy]`, /So it is wrong about "aaaabbbb", which it rejects and should accept\./);
+    await debriefShows(page, r);
+    await ticked(page, r, 4);
+  });
 }
 
 await browser.close();
