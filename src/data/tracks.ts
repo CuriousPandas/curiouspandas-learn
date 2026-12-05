@@ -337,11 +337,11 @@ export const TRACKS: Track[] = [
   {
     id: 'math', group: 'foundations', title: 'Maths for Computing', tagline: 'Logic, proof, chance, statistics, vectors and rates of change, starting from school algebra and always in code.', icon: 'compass', hue: 195,
     lessons: [
-      { slug: 'logic', title: 'And, or, not, and the trap in implies', status: 'soon' },
-      { slug: 'sets-and-functions', title: 'Sets, relations and functions', status: 'soon' },
-      { slug: 'proof', title: 'How you know it is true for every number', status: 'soon' },
-      { slug: 'counting', title: 'Counting without counting', status: 'soon' },
-      { slug: 'modular-arithmetic', title: 'Clock arithmetic', status: 'soon' },
+      { slug: 'logic', title: 'And, or, not, and the trap in implies', status: 'ready' },
+      { slug: 'sets-and-functions', title: 'Sets, relations and functions', status: 'ready' },
+      { slug: 'proof', title: 'How you know it is true for every number', status: 'ready' },
+      { slug: 'counting', title: 'Counting without counting', status: 'ready' },
+      { slug: 'modular-arithmetic', title: 'Clock arithmetic', status: 'ready' },
       { slug: 'chance', title: 'Sample spaces, events and independence', status: 'soon' },
       { slug: 'bayes', title: 'Bayes, and the test that is 99% accurate', status: 'soon' },
       { slug: 'random-variables', title: 'Expected value and the shape of chance', status: 'soon' },

@@ -1,0 +1,259 @@
+---
+title: And, or, not, and the trap in implies
+summary: Four cards, one rule, and a puzzle most people get wrong. Learn the three connectives every program uses, the fourth one almost everybody misreads, how a truth table settles an argument, and what "for every" and "there is" really claim.
+minutes: 22
+xp: 55
+tiers: [browser]
+builds_on: []
+sources:
+  - title: Wikipedia - Wason selection task (the puzzle, its answer, and the results it cites from Wason 1977 and Cosmides and Tooby 1992)
+    url: https://en.wikipedia.org/wiki/Wason_selection_task
+  - title: Oscar Levin - Discrete Mathematics, An Open Introduction, 4th edition, section 1.1 Mathematical Statements (free)
+    url: https://discrete.openmathbooks.org/dmoi4/sec_logic-statements.html
+  - title: Oscar Levin - Discrete Mathematics, An Open Introduction, section 1.2 Implications (free)
+    url: https://discrete.openmathbooks.org/dmoi4/sec_logic-implications.html
+  - title: Oscar Levin - Discrete Mathematics, An Open Introduction, section 1.3 Rules of Logic (free)
+    url: https://discrete.openmathbooks.org/dmoi4/sec_logic-rules.html
+  - title: Python documentation - Expressions, Boolean operations
+    url: https://docs.python.org/3/reference/expressions.html
+  - title: Python documentation - Built-in functions, all() and any()
+    url: https://docs.python.org/3/library/functions.html
+---
+
+Four cards lie on a table. Every card has a number on one side and a colour on the other. The faces you can see show **3**, **8**, **blue** and **red**.
+
+Someone makes a claim about these four cards: *if a card shows an even number on one face, then its opposite face is blue.*
+
+Which cards do you have to turn over to find out whether the claim is true? Turn over as few as you can. Decide before you read on.
+
+This is the Wason selection task, devised by Peter Wason in 1966. The tempting choice is the 8 and the blue card. Wikipedia's article on the task gives the answer as "The correct response is to turn over the 8 card and the red card", and, citing a 1977 chapter by Wason, says of the result: "In Wason's study, not even 10% of subjects found the correct solution."
+
+So if you picked the blue card, you're in very large company. The claim says something about even numbers. It says nothing at all about what is behind a blue card, and seeing why is this lesson. It starts with three small words.
+
+## Statements, and three ways to join them
+
+A **statement** is a sentence that is either true or false. "8 is even" is a statement, and it's true. "3 is even" is a statement, and it's false. "Turn over the card" isn't one.
+
+Logic doesn't care what a statement is about, only whether it's true. So statements get short names, usually `p` and `q`, and there are three basic ways to build bigger ones:
+
+- `p and q` is true when both are true.
+- `p or q` is true when at least one is true. That includes both. Everyday "or" often means one but not both ("tea or coffee?"), and logic has a separate word for that: `xor`, short for "exclusive or".
+- `not p` is true when `p` is false.
+
+With two statements there are only four combinations of true and false, so you can list them all. That list is a **truth table**. Here T is true and F is false:
+
+| p | q | p and q | p or q | p xor q | not p |
+|---|---|---|---|---|---|
+| F | F | F | F | F | T |
+| F | T | F | T | T | T |
+| T | F | F | T | T | F |
+| T | T | T | T | F | F |
+
+Python uses the same three words. This is Python, run by a small interpreter built into this page. Press **Run** and compare its output with the table:
+
+<CodeLab code={`for p in [False, True]:
+    for q in [False, True]:
+        print(p, q, p and q, p or q, not p)
+`} />
+
+If you've met [logic gates](/learn/computer/gates/), these are the same tables with T and F in place of 1 and 0. And if you've written an `if` with a condition in it, [as in the programming trail](/learn/programming/decisions/), you've used them already.
+
+## The fourth one: implies
+
+"If p then q" is written `p implies q`. It's the shape of the card claim, of most rules, and of most theorems. Its table has one surprise in it:
+
+| p | q | p implies q |
+|---|---|---|
+| F | F | T |
+| F | T | T |
+| T | F | F |
+| T | T | T |
+
+It's false in exactly one row: `p` true and `q` false. In the other three it's true, **including both rows where `p` is false**.
+
+Think of it as a promise. "If it rains, I'll bring an umbrella." There's only one way to break that promise: it rains, and no umbrella. If it doesn't rain, you can bring one or not, and either way you haven't broken your word. Logic counts a promise that was never put to the test as kept.
+
+That's the trap. `p implies q` says nothing about what happens when `p` is false, and it doesn't say that `q` can only happen because of `p`. It makes one promise, in one direction.
+
+Python has no `implies`. But the table above is false only when `p` is true and `q` is false, and so is `(not p) or q`. Run it:
+
+<CodeLab code={`def implies(p, q):
+    return (not p) or q
+
+for p in [False, True]:
+    for q in [False, True]:
+        print(p, q, implies(p, q))
+`} />
+
+## Try it
+
+The lab below builds the truth table for any formula you type, and compares two formulas row by row. Two formulas that agree on every row are **logically equivalent**: they say the same thing in different words. Checking every row is a complete check, because there are no other cases.
+
+<TruthTableLab />
+
+## Back to the cards
+
+Write `e` for "the number is even" and `b` for "the other side is blue". The claim is `e implies b`. One thing breaks it: a card that's even on one side and not blue on the other.
+
+- **The 8** is even. If its back isn't blue, the claim is false. Turn it over.
+- **The 3** is odd. The claim made no promise about odd cards. Leave it.
+- **The red card** isn't blue. If its back is even, the claim is false. Turn it over.
+- **The blue card** can have anything behind it. Even is fine, and odd is fine, because the claim never said only even cards are blue. Leave it.
+
+Choosing the blue card means reading the claim backwards, as "if it's blue then it's even". The mission had you test exactly that. Each rearrangement of an implication has a name:
+
+| Name | Formula | Same as the original? |
+|---|---|---|
+| The original | `p implies q` | |
+| **Converse** | `q implies p` | No |
+| **Inverse** | `not p implies not q` | No |
+| **Contrapositive** | `not q implies not p` | Yes, on every row |
+
+The contrapositive of "even implies blue" is "not blue implies not even". That's the red card. Levin's free textbook puts the two facts side by side: "the contrapositive of an implication always has the same truth value as its original implication", and "an implication is not logically equivalent to its converse".
+
+The same puzzle gets easy when it's about a rule people already know. Wikipedia's article describes a version with the rule "If you are drinking alcohol, then you must be over 18", where the four cards show 16, drinking beer, 25 and drinking soda, and reports, citing Cosmides and Tooby, that "most people have no difficulty in selecting the correct cards". Nobody checks what the 25-year-old is drinking. The logic is the same in both versions. Only the familiarity changed.
+
+<Callout kind="trap">
+"If" in everyday speech often means more than it says. "If you finish your homework, you can go out" is usually heard as a promise in both directions: finish and you can go, don't and you can't. Logic keeps those apart. When both directions are meant, the phrase is **if and only if**, written `p iff q`, and it's true when `p` and `q` are both true or both false. A specification that says "if" when it means "if and only if" has left half its cases undecided, and the person writing the code will decide them without telling anyone.
+</Callout>
+
+Two more phrases turn up constantly, and both are an implication in disguise. "`p` is **sufficient** for `q`" means `p implies q`: `p` is enough. "`p` is **necessary** for `q`" means `q implies p`: you can't have `q` without it. Being even is necessary for being divisible by 4, and it isn't sufficient, as 6 shows.
+
+## Negating without getting lost
+
+Conditions in programs get negated all the time, and it's a common place to slip. Two rules, called **De Morgan's laws**, do the work:
+
+- `not (p and q)` is the same as `(not p) or (not q)`
+- `not (p or q)` is the same as `(not p) and (not q)`
+
+The `not` goes onto each part, and `and` swaps with `or`. "Not both" means at least one is missing. "Neither" means both are missing. Type each pair into the lab and the tables match.
+
+The mission's last step was one more of these: `not (p implies q)` is `p and not q`. To show a rule is broken, you need a case where the "if" part holds and the "then" part fails. One such case is called a **counterexample**, and one is enough.
+
+## Arguments you can check
+
+A formula that's true on every row is a **tautology**. `p or not p` is one. They sound useless, and they're how you check reasoning, because an argument is **valid** when its conclusion is true in every case where all its starting points, the **premises**, are true.
+
+Take the oldest pattern there is: *if p then q; p; therefore q.* Join the premises with `and`, put `implies` before the conclusion, and type it into the lab:
+
+```text
+((p implies q) and p) implies q
+```
+
+True on every row, so the pattern can never lead from true premises to a false conclusion. It's called **modus ponens**. Now the pattern behind the blue card: *if p then q; q; therefore p.*
+
+```text
+((p implies q) and q) implies p
+```
+
+False on one row: `p` false, `q` true. That row is a case where both premises hold and the conclusion doesn't, so the pattern isn't valid. It has a name too, **affirming the consequent**, because people use it so often. "If the server is down, the page won't load. The page won't load. So the server is down." Maybe. Or your Wi-Fi is off.
+
+## Any table can be written with three words
+
+Under its table, the lab prints the formula again, rebuilt from only `and`, `or` and `not`. The recipe is mechanical: for each row where the formula is true, write an `and` that describes that row exactly, then join those with `or`. For `p xor q` the true rows are "p false, q true" and "p true, q false", which gives:
+
+```text
+(not p and q) or (p and not q)
+```
+
+A formula in this shape, an `or` of `and`s, is in **disjunctive normal form**. The mirror image, an `and` of `or`s, is **conjunctive normal form**: for `p implies q` it's the single clause `not p or q`. Since every table has such a formula, `and`, `or` and `not` are enough to say anything a truth table can. The [gates lesson](/learn/computer/gates/) builds real circuits with the same recipe.
+
+## For every, and there is
+
+"n is even" isn't a statement until you say which `n`. It's a **predicate**: a statement with a blank in it. There are two ways to fill the blank for a whole collection at once:
+
+- **For every** `n` in the collection, `n` is even. (Written ∀, and called the universal quantifier.)
+- **There is** an `n` in the collection that is even. (Written ∃, the existential quantifier.)
+
+Over a finite collection, "for every" is a long `and`, and "there is" is a long `or`. Python has both built in: `all` and `any`. In the code below, `n % 2` is the remainder when `n` is divided by 2, so `n % 2 == 0` says "n is even":
+
+<CodeLab code={`numbers = [2, 4, 6, 7, 8]
+
+print(all([n % 2 == 0 for n in numbers]))
+print(any([n % 2 == 1 for n in numbers]))
+print(not all([n % 2 == 0 for n in numbers]))
+print(all([n > 100 for n in []]))
+`} />
+
+The first three lines of output show how to negate a quantifier. "Not every number is even" is the same claim as "there is a number that is odd". In general:
+
+- not (for every n, P) is the same as: there is an n with not P
+- not (there is an n with P) is the same as: for every n, not P
+
+That's De Morgan's laws again, stretched over a whole collection. It's also why one counterexample defeats a "for every" claim.
+
+The fourth line is the implies trap in a new form. `all` of an empty list is `True`. "Every number in this empty list is over 100" is true, because there's no number in it to break the claim. Python's documentation says so directly: `all` returns `True` "if all elements of the iterable are true (or if the iterable is empty)". A check that passes because it had nothing to check looks exactly like a check that passed. When you write `all(...)` over data that might be empty, decide what you want to happen then.
+
+When a sentence has both quantifiers, their order matters. "Everyone has a drink they like" and "there's one drink that everyone likes" use the same words and make different claims:
+
+<CodeLab code={`people = ["Ana", "Ben", "Cy"]
+drinks = ["tea", "milk"]
+likes = {("Ana", "tea"), ("Ben", "milk"), ("Cy", "tea")}
+
+# For every person, there is a drink they like.
+print(all([any([(p, d) in likes for d in drinks]) for p in people]))
+
+# There is a drink that every person likes.
+print(any([all([(p, d) in likes for p in people]) for d in drinks]))
+`} />
+
+<Callout kind="real">
+The lab here does less than a programming language does, and a programming language does things the lab doesn't. Python's `and` and `or` stop as soon as the answer is settled, and they hand back one of the values they were given, not always `True` or `False`: the documentation says they "return the last evaluated argument". That matters when the values aren't plain true and false, and when the second part has side effects or would fail. The lab also stops at five variables, which is 32 rows. Each extra variable doubles the table, so twenty variables would be 1,048,576 rows. Trying every row is a complete check, and it stops being practical quickly.
+</Callout>
+
+<GoDeeper title="Symbols, inference rules and satisfiability">
+The standard symbols are ∧ for and, ∨ for or, ¬ for not, → for implies and ↔ for if and only if. The lab accepts those too. Its order of operations is the usual one: ¬ binds tightest, then ∧, then ∨, then →, then ↔, and a chain of → groups to the right, so `p → q → r` means `p → (q → r)`.
+
+An **inference rule** is an argument pattern that is always valid. Each of these can be checked in the lab by the method above:
+
+- Modus ponens: from `p → q` and `p`, conclude `q`.
+- Modus tollens: from `p → q` and `¬q`, conclude `¬p`. This is the contrapositive at work.
+- Chaining (hypothetical syllogism): from `p → q` and `q → r`, conclude `p → r`.
+- Elimination (disjunctive syllogism): from `p ∨ q` and `¬p`, conclude `q`.
+
+A formal **proof** is a list of statements in which each one is a premise or follows from earlier ones by an inference rule. For this kind of logic, truth tables and proofs answer the same question: with a full enough set of rules, a formula is a tautology exactly when it can be proved. The two halves of that fact have their own names, soundness and completeness.
+
+A formula is **satisfiable** if at least one row makes it true. A tautology is a formula whose negation is not satisfiable. Deciding whether a formula with many variables is satisfiable is the problem known as SAT. Trying every row always answers it, at the cost of a table that doubles with each variable.
+
+Logic with predicates and quantifiers is called **predicate logic** or first-order logic. Over an infinite collection, such as all whole numbers, a "for every" can't be checked by trying each case, which is why [the proof lesson](/learn/math/proof/) exists.
+</GoDeeper>
+
+<Quiz
+  id="math-logic-1"
+  q="A door policy says: 'If someone is in the server room, then they have a badge.' You can check four people: Ana, who is in the server room; Ben, who is in the kitchen; Cy, who has a badge; and Di, who has no badge. Whose other detail do you need to check?"
+  options={["Ana and Cy", "Ana and Di", "All four"]}
+  answer={1}
+  explain="The policy is broken only by someone in the server room with no badge. Ana is in the room, so check her badge. Di has no badge, so check where she is. Ben isn't in the room and Cy has a badge, so neither can break the rule whatever their other detail is. It's the four cards again: the 8 and the red card."
+/>
+
+<Quiz
+  id="math-logic-2"
+  q="Which of these says the same thing as 'if the tests pass, then the build is green'?"
+  options={["If the build is green, then the tests pass", "If the tests fail, then the build is not green", "If the build is not green, then the tests did not pass"]}
+  answer={2}
+  explain="The third is the contrapositive: swap the two parts and negate both. The first is the converse and the second is the inverse, and neither follows. The build could be green for some other reason, such as tests that never ran."
+/>
+
+<Quiz
+  id="math-logic-3"
+  q="In Python, what does all([x > 0 for x in []]) give, and why does it matter?"
+  options={["False, because there is nothing in the list to be greater than 0", "True, because nothing in the list breaks the claim, so a check over empty data passes without having checked anything", "An error, because the list is empty"]}
+  answer={1}
+  explain="'Every item is positive' is only broken by an item that isn't, and an empty list has none. It's the same reason an implication with a false 'if' part counts as true. In real code this is how a validation step passes on a file that turned out to be empty."
+/>
+
+<Quiz
+  id="math-logic-4"
+  q="A condition reads: not (logged_in and is_admin). Which is the same condition?"
+  options={["(not logged_in) and (not is_admin)", "(not logged_in) or (not is_admin)", "logged_in or is_admin"]}
+  answer={1}
+  explain="De Morgan's law: the not goes onto each part and the and becomes an or. 'Not both' is true as soon as either one is missing. The first option says both are missing, which is a stronger claim: a logged-in user who isn't an admin satisfies the original and not that one."
+/>
+
+## What to remember
+
+- `and`, `or` and `not` each have a small truth table, and a truth table tries every case, so it settles the question.
+- `p implies q` is false in one case only: `p` true, `q` false. When `p` is false it's true, and it says nothing more.
+- The contrapositive, `not q implies not p`, is the same claim. The converse, `q implies p`, is a different one.
+- To negate: De Morgan's laws swap `and` with `or`, and `not (p implies q)` is `p and not q`. One counterexample breaks a rule.
+- "For every" is a long `and`, "there is" is a long `or`, and a "for every" over nothing is true.

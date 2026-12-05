@@ -1,0 +1,219 @@
+---
+title: How you know it is true for every number
+summary: A formula that gives a prime 40 times in a row and then stops. A pattern that holds for the first 906 million numbers and then fails. Learn why testing can never finish the job, the four ways a proof does, and how induction covers every number with two steps.
+minutes: 24
+xp: 60
+tiers: [browser]
+builds_on: [math/logic]
+sources:
+  - title: Wolfram MathWorld - Prime-Generating Polynomial (Euler's n² + n + 41, 1772)
+    url: https://mathworld.wolfram.com/Prime-GeneratingPolynomial.html
+  - title: Wolfram MathWorld - Fermat Number (Fermat's 1650 conjecture, and the factorisation credited to Euler, 1732)
+    url: https://mathworld.wolfram.com/FermatNumber.html
+  - title: Wikipedia - Pólya conjecture (posed 1919, disproved 1958, smallest counterexample found 1980)
+    url: https://en.wikipedia.org/wiki/P%C3%B3lya_conjecture
+  - title: Oscar Levin - Discrete Mathematics, An Open Introduction, 4th edition, section 4.5 Proof by Induction (free)
+    url: https://discrete.openmathbooks.org/dmoi4/sec_seq-induction.html
+  - title: Oscar Levin - Discrete Mathematics, An Open Introduction, section 1.4 Proofs (free)
+    url: https://discrete.openmathbooks.org/dmoi4/sec_logic-proofs.html
+---
+
+Take a whole number `n`, and work out `n² + n + 41`. With `n = 0` you get 41. With 1 you get 43. With 2, 47. Then 53, 61, 71, 83, 97. Every one of those is a **prime**: a whole number above 1 that only 1 and itself divide exactly.
+
+It keeps going. MathWorld, which credits the formula to Euler in 1772, says it "gives distinct primes for the 40 consecutive integers n=0 to 39". Forty tests, forty passes. If a program passed forty tests in a row, most of us would ship it.
+
+At `n = 40` it gives 1,681, which is 41 × 41.
+
+Looking back, 40 was always going to fail: `40² + 40 + 41` is `40 × 41 + 41`, which is `41 × 41`. But nothing in the first forty answers warns you. Here's that search as a program. `n % d` is the remainder when `n` is divided by `d`, so `n % d == 0` means `d` divides `n` exactly:
+
+<CodeLab code={`def is_prime(n):
+    if n < 2:
+        return False
+    d = 2
+    while d * d <= n:
+        if n % d == 0:
+            return False
+        d += 1
+    return True
+
+n = 0
+while is_prime(n * n + n + 41):
+    n += 1
+
+print("first failure at n =", n)
+print(n * n + n + 41, "is 41 x", (n * n + n + 41) // 41)
+`} />
+
+Two more, each further out:
+
+- **Fermat numbers.** `2^(2ⁿ) + 1` gives 3, 5, 17, 257 and 65,537 for `n` from 0 to 4, all prime. MathWorld: "Fermat conjectured in 1650 that every Fermat number is prime". The next one is 4,294,967,297, and MathWorld credits its factorisation, 641 × 6,700,417, to Euler in 1732. That's 82 years with nobody knowing. MathWorld adds that "only composite Fermat numbers" are known from there on, and composite means not prime.
+- **Pólya's conjecture.** In 1919 George Pólya set out a pattern in how many prime factors numbers have. It's true for every number up to 906 million. Wikipedia's article records that it was "disproven by C. Brian Haselgrove in 1958", and that "the smallest counterexample is n = 906,150,257, found by Minoru Tanaka in 1980."
+
+A claim about every number is a claim about infinitely many cases. Testing covers finitely many. However many passes you collect, the next number is untested, and these three claims failed at their 41st case, their 6th, and somewhere past their 906 millionth.
+
+## What testing can and can't do
+
+From [the logic lesson](/learn/math/logic/): the negation of "for every n, P is true" is "there is an n where P is false". So:
+
+- **One counterexample settles a "for every" claim as false.** Nothing more is needed. `n = 40` ends the matter for Euler's formula.
+- **No number of examples settles it as true.** For that you need an argument that covers every case at once. That argument is a **proof**.
+
+A proof is a chain of statements where each one follows from the ones before it, starting from things already known and ending at the claim. There are a few standard shapes.
+
+### Direct proof
+
+Start from what you're given and work forward.
+
+*Claim: the sum of two odd numbers is even.* An odd number is one more than an even number, so it can be written `2a + 1` for some whole number `a`. Take two odd numbers, `2a + 1` and `2b + 1`. Their sum is `2a + 2b + 2`, which is `2(a + b + 1)`. That's 2 times a whole number, so it's even.
+
+No particular numbers appeared. `a` and `b` stand for any whole numbers at all, so the argument has covered every pair of odd numbers there is. The letters are what do it.
+
+### Proof by contrapositive
+
+`p implies q` says the same as `not q implies not p`. Sometimes the second is much easier to prove.
+
+*Claim: if n² is even, then n is even.* Starting from "n² is even" gives you little to work with. So prove the contrapositive: *if n is odd, then n² is odd.* Write `n = 2a + 1`. Then `n² = 4a² + 4a + 1`, which is `2(2a² + 2a) + 1`: one more than an even number, so odd. Done, and the original claim comes with it.
+
+### Proof by contradiction
+
+Assume the claim is false, and follow that honestly until it runs into something impossible. Then the assumption was wrong, so the claim is true.
+
+*Claim: √2 can't be written as a fraction.* Suppose it could: `√2 = a/b`, with the fraction cancelled down as far as it goes, so `a` and `b` share no factor. Square both sides and rearrange: `a² = 2b²`. So `a²` is even, and by the claim proved a moment ago, `a` is even. Write `a = 2c`. Then `4c² = 2b²`, so `b² = 2c²`, so `b²` is even, so `b` is even. Now `a` and `b` are both even, and we said they shared no factor. That's impossible. So no such fraction exists.
+
+### Counterexample
+
+This is how you prove a "for every" claim **false**: produce one case that breaks it. It's the only one of the four where a single example is a complete proof.
+
+## Induction: every number, in two steps
+
+None of those shapes obviously handles a claim like this one:
+
+```text
+1 + 2 + 3 + ... + n = n(n + 1) / 2     for every n from 1 up
+```
+
+You can check it: `1 + 2 + 3 + 4 = 10`, and `4 × 5 / 2 = 10`. But checking is what failed above.
+
+**Induction** proves it with two steps:
+
+1. **Base case.** Show the claim is true for the first number.
+2. **Step.** Show that *if* it's true for some number `k`, *then* it's true for `k + 1`.
+
+Then it's true for 1 by the base case. So it's true for 2, by the step. So it's true for 3, by the step again. No number is ever left out, because every number is reached by starting at 1 and adding 1 enough times. Levin's textbook uses the usual picture: "Think of a row of dominoes set up standing on their edges." The step says each domino knocks over the next. And to make them fall, "you will need to push the first domino. That is the base case."
+
+Here it is for the sum.
+
+**Base case, n = 1.** The left side is 1. The right side is `1 × 2 / 2 = 1`. Equal.
+
+**Step.** Suppose the formula is right for `k`: `1 + 2 + ... + k = k(k + 1)/2`. Add the next number, `k + 1`, to both sides:
+
+```text
+1 + 2 + ... + k + (k + 1) = k(k + 1)/2 + (k + 1)
+                          = (k + 1)(k/2 + 1)
+                          = (k + 1)(k + 2)/2
+```
+
+The last line is the formula with `k + 1` in place of `n`. So if it's right for `k`, it's right for `k + 1`.
+
+Both steps hold, so the formula is right for every `n` from 1 up. No testing was involved, and no case is left to test.
+
+In the step you *assume* the claim for `k`. That can look like assuming what you're trying to prove. It isn't. The step proves an implication, "true for k implies true for k + 1", and from the logic lesson an implication on its own promises nothing about whether its first part is true. Levin: "We assume P(k) is true only for the sake of proving that P(k+1) is true." The base case is what makes the first part true, once.
+
+## Try it
+
+The top half of this lab tests claims. The bottom half is an induction bench with three formulas that all claim to equal `1 + 2 + ... + n`. For each one the bench works out the base case and, with exact algebra, how the formula changes from `k` to `k + 1`. What those two facts add up to is for you to say.
+
+<ProofLab />
+
+The claim "2ⁿ is at least n²" is worth a look in the lab as well. It fails at exactly one number, 3, and holds from 4 on. An induction proof doesn't have to start at 1. With a base case at `n = 4`, it proves the claim for every `n` from 4 up, and says nothing about smaller numbers.
+
+<Callout kind="trap">
+A step that works proves nothing by itself. The formula `n(n + 1)/2 + 1` passes the step for every `k`, and it's wrong for every `n`, because nothing ever started it off. The opposite mistake is as easy: `n² − n + 1` is right at `n = 1` and at `n = 2`, and wrong from 3 on. And a subtler one: a step whose argument quietly needs `k` to be at least 2 can't carry you from 1 to 2, so the chain breaks at its first link even with a correct base case. Levin's textbook works through a false "proof" of exactly that kind and puts the error where it is: "the proof that P(k) implies P(k+1) assumes that k ≥ 2".
+</Callout>
+
+## Recursion is induction, run backwards
+
+A **recursive definition** defines something in terms of smaller cases of itself, with a starting case that needs no further work. It has the same two parts as an induction proof:
+
+```text
+total(1) = 1                         the base case
+total(n) = total(n − 1) + n          each case from the one before
+```
+
+That's a complete definition of `1 + 2 + ... + n`. The Fibonacci numbers are defined the same way, from the two cases before: each is the sum of the previous two, starting from 0 and 1.
+
+A recursive function in code is this definition, run. And the way to be sure it's correct for every input is an induction proof: the base case of the code returns the right answer, and if the smaller call returns the right answer, so does this one.
+
+<CodeLab code={`def total(n):
+    if n == 1:
+        return 1
+    return total(n - 1) + n
+
+def fib(n):
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+
+print(total(100), 100 * 101 // 2)
+print([fib(n) for n in range(12)])
+print(all([total(n) == n * (n + 1) // 2 for n in range(1, 150)]))
+`} />
+
+The last line tests the formula against the recursive definition for 149 values and prints `True`. That's a test. The induction proof above is why it would print `True` for any range you had the patience to run.
+
+A recursive function with no base case never stops, for the same reason a row of dominoes with no first push never falls. [The recursion lesson](/learn/programming/recursion/) in the programming trail covers what that looks like when it happens.
+
+<Callout kind="real">
+The lab's searches stop at a few thousand at most, so that a slow phone answers at once. Real searches for counterexamples run on far larger ranges. They're worth doing: a counterexample ends the question, and a long run of passes is honest evidence that helps decide where to spend effort. It still isn't proof. The bench's step check is different in kind: it compares two formulas as algebra, with exact fractions, so "the step holds" there is true for every `k`. It can only do that for formulas of this simple sort. It doesn't write or check proofs in general.
+</Callout>
+
+<GoDeeper title="Strong induction, well-ordering, and induction on structures">
+**Strong induction** lets the step assume the claim for *every* number up to `k`, not only for `k` itself. It proves the same kind of result and is often more convenient. Example: every whole number from 2 up is a product of primes. Take a number `n`. If it's prime, it's a product of one prime. If not, it's `a × b` with both smaller than `n`, and by the assumption both are products of primes, so `n` is too. The step needed the claim for `a` and `b`, which could be anywhere below `n`. Fibonacci numbers need it as well, since each depends on the two before.
+
+The **well-ordering principle** says every non-empty set of positive whole numbers has a smallest element. It's equivalent to induction. A proof using it reads: suppose the claim fails somewhere; take the smallest number where it fails; show that it fails at something smaller still; contradiction.
+
+**Euclid's proof that there are infinitely many primes** is a proof by contradiction. Suppose there were only finitely many. Multiply them all together and add 1. The result leaves remainder 1 when divided by any prime on the list, so none of them divides it. But it's a whole number above 1, so some prime divides it. That prime isn't on the list, which was supposed to have all of them.
+
+**Structural induction** is induction on things that are built up recursively instead of on numbers. A list is either empty, or one item followed by a list. To prove something about every list: prove it for the empty list, then prove that if it holds for a list, it holds for that list with one more item in front. The same works for trees, and for the formulas of the logic lesson, which are built from smaller formulas.
+
+For "2ⁿ is at least n² from 4 on": the base case is 16 ≥ 16. For the step, suppose `2ᵏ ≥ k²` with `k` at least 4. Then `2ᵏ⁺¹ = 2 × 2ᵏ ≥ 2k²`, and `2k² ≥ (k + 1)²` is the same as `k² − 2k − 1 ≥ 0`, which is `(k − 1)² ≥ 2`, true once `k` is at least 3.
+</GoDeeper>
+
+<Quiz
+  id="math-proof-1"
+  q="A program checks a claim about whole numbers for every n from 1 to 10,000,000 and finds no failure. What has been established?"
+  options={["The claim is true for every whole number", "The claim is true for those ten million numbers, and nothing is known about the rest", "The claim is very probably true, which in mathematics counts as proved"]}
+  answer={1}
+  explain="Testing covers the cases tested. Pólya's conjecture is true for the first 906 million numbers and false at 906,150,257. A long run of passes is evidence, and it can make a claim worth trying to prove. It isn't a proof."
+/>
+
+<Quiz
+  id="math-proof-2"
+  q="Someone proves the induction step for a formula: if it is right for k, it is right for k + 1. They skip the base case. What do they have?"
+  options={["A proof for every n, since the step covers them all", "Nothing yet: the formula could be wrong for every n, as n(n + 1)/2 + 1 is", "A proof for every n except the first"]}
+  answer={1}
+  explain="The step is an implication, and an implication promises nothing until its first part is true somewhere. The bench's first formula passes the step for every k and gives a wrong value every time. The base case is one check, and without it none of the dominoes falls."
+/>
+
+<Quiz
+  id="math-proof-3"
+  q="You want to prove: 'if n² is odd, then n is odd.' Which statement could you prove instead, and get the original for free?"
+  options={["If n is odd, then n² is odd", "If n is even, then n² is even", "If n² is even, then n is even"]}
+  answer={1}
+  explain="That's the contrapositive: swap the two parts and negate both. It says the same thing, and it's easy: if n = 2a, then n² = 4a², which is even. The first option is the converse, which is true here but is a different claim and doesn't give you the original."
+/>
+
+<Quiz
+  id="math-proof-4"
+  q="How do you show that 'n² + n + 41 is prime for every whole number n' is false?"
+  options={["Show that it fails for most values of n", "Give one n where it is not prime, such as n = 40, where it is 41 × 41", "You can't: a claim about infinitely many numbers can't be settled"]}
+  answer={1}
+  explain="A 'for every' claim is broken by a single counterexample, and one is a complete proof that it's false. It doesn't matter that the formula worked forty times first. Proving such a claim true is the hard direction, and that's what the other proof methods are for."
+/>
+
+## What to remember
+
+- Passing tests show a claim holds for the cases tested. One counterexample shows it's false. Only a proof shows it's true for every case.
+- Direct proof works forward with letters standing for any number. The contrapositive proves the same claim from the other end. Contradiction assumes the opposite and finds something impossible.
+- Induction needs both parts: a base case, and a step from `k` to `k + 1`. A working step with no base proves nothing.
+- A recursive definition has the same two parts, and induction is how you know a recursive function is right for every input.
