@@ -6042,6 +6042,75 @@ for (const deck of Object.values(DECKS).filter((d) => d.id.startsWith('tool-')))
     await ticked(page, r, 5);
     await runCode(page, 1, /\{ \{\n\[ \{\[\n\( \{\[\(\n\) \{\[\n\] \{\n\} \nTrue\n\( \(\n\[ \(\[\nFalse/);
   });
+
+  await scenario('limits-a-turing-machines', '/learn/limits/turing-machines/', async (page) => {
+    const r = '[data-tmlab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const press = (what) => page.click(`${r} [data-${what}]`);
+    const tape = async () => (await page.locator(`${r} [data-tape] .tm-cell`).allInnerTexts()).map((t) => t.trim() || '_').join('');
+    // The tape is on show before anything is pressed, and each Step is one move.
+    await expectText(page, `${r} [data-where]`, /State: right\. Head reading: 1\. Steps taken: 0\./);
+    if (await tape() !== '_1011_') throw new Error(`the tape at the start reads ${await tape()}`);
+    if (await page.locator(`${r} [data-tape] .tm-cell.head`).count() !== 1) throw new Error('exactly one square should be marked as under the head');
+    const head = await page.locator(`${r} [data-tape] .tm-cell.head`).evaluate((e) => getComputedStyle(e).borderTopWidth);
+    if (head !== '3px') throw new Error(`the head square is not drawn heavier (border ${head}): widget styles are not applying`);
+    await press('step');
+    await expectText(page, `${r} [data-status]`, /In state right, reading 1: wrote 1, moved one square right, and went to state right\./);
+    await expectText(page, `${r} [data-where]`, /State: right\. Head reading: 0\. Steps taken: 1\./);
+    await ticked(page, r, 0);
+    await press('run');
+    await expectText(page, `${r} [data-status]`, /Halted and accepted after 8 steps\. It is in the state accept\. The tape reads 1100\./);
+    await ticked(page, r, 1);
+    // All 1s: the missing rule, reported as what it is.
+    await page.fill(`${r} [data-input]`, '111');
+    await press('run');
+    await expectText(page, `${r} [data-status]`, /Halted and rejected after 7 steps\. There is no rule for state carry reading a blank, so it stops and rejects\. The tape reads 000\./);
+    await ticked(page, r, 2);
+    // Unchanged, the machine fails its check. So does the fix that writes the wrong symbol.
+    await press('check');
+    await expectText(page, `${r} [data-verdict]`, /Adding machine: not yet\. On 1 it stops without accepting, leaving 0\./);
+    const broken = await page.locator(`${r} [data-rules]`).inputValue();
+    await page.fill(`${r} [data-rules]`, `${broken}\ncarry _ -> 0 S accept`);
+    await press('check');
+    await expectText(page, `${r} [data-verdict]`, /Adding machine: not yet\. On 1 it accepts and leaves 00 on the tape\. 1 plus one is 10\./);
+    await expectText(page, `${r} .m-steps li.current .m-why`, /1 plus one is 10/);
+    await ticked(page, r, 2);
+    // A malformed rule is refused by line, and the old tape does not stay up as if it were this machine's.
+    await page.fill(`${r} [data-rules]`, `${broken}\ncarry _ -> 1 accept`);
+    await press('run');
+    await expectText(page, `${r} [data-error]`, /Line 8: "carry _ -> 1 accept" is not a rule\. A rule has five parts/);
+    await expectText(page, `${r} [data-status]`, /Nothing run/);
+    if (await page.locator(`${r} [data-tape] .tm-cell`).count() !== 0) throw new Error('a tape stayed on show after unreadable rules');
+    await page.fill(`${r} [data-rules]`, `${broken}\ncarry _ -> 1 S accept`);
+    await press('check');
+    await expectText(page, `${r} [data-verdict]`, /Adding machine: correct\. On all 510 binary numbers of up to 8 digits[\s\S]*not a proof for all of them\./);
+    if (await page.locator(`${r} [data-error]`).isVisible()) throw new Error('the error stayed up after good rules');
+    await ticked(page, r, 3);
+    await press('run');
+    await expectText(page, `${r} [data-status]`, /Halted and accepted after 8 steps\.[\s\S]*The tape reads 1000\./);
+    // Two machines that never stop, told apart.
+    await page.selectOption(`${r} [data-preset]`, 'for-ever');
+    await press('run');
+    await expectText(page, `${r} [data-status]`, /Not finished\. The lab stopped it after 10,000 steps\. That is the lab's limit, not an answer: it says nothing about whether the machine would ever halt\. The tape has 10,000 squares in use\./, 20000);
+    await expectText(page, `${r} [data-tape]`, /more to the left/);
+    await ticked(page, r, 4);
+    await page.selectOption(`${r} [data-preset]`, 'back-and-forth');
+    await press('run');
+    await expectText(page, `${r} [data-status]`, /This machine will never halt\. After 2 steps it is in exactly the configuration it was in after 0/);
+    await ticked(page, r, 5);
+    await debriefHidden(page, r);
+    // The job one stack could not do.
+    await page.selectOption(`${r} [data-preset]`, 'anbncn');
+    await press('run');
+    await expectText(page, `${r} [data-status]`, /Halted and accepted after \d+ steps\.[\s\S]*The tape reads XXYYZZ\./);
+    await debriefHidden(page, r);
+    await page.fill(`${r} [data-input]`, 'aabbc');
+    await page.press(`${r} [data-input]`, 'Enter');
+    await expectText(page, `${r} [data-status]`, /Halted and rejected after \d+ steps\. There is no rule for state findc reading a blank/);
+    await debriefShows(page, r);
+    await ticked(page, r, 6);
+    await runCode(page, 0, /\('accept', 8, '1100'\)\n\('accept', 8, '1000'\)/);
+  });
 }
 
 await browser.close();

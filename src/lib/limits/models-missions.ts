@@ -6,6 +6,7 @@
 import type { Mission } from '../missions.ts';
 import { AutomatonLab, explainCheck, lastCheck } from './automata.ts';
 import { GrammarLab } from './grammar.ts';
+import { TuringLab } from './turing.ts';
 import { RegexLab, sawBlowUp, sawFooled, sawFooledExact, sawMatch } from './regex.ts';
 
 export type AutomatonState = { lab: AutomatonLab };
@@ -55,4 +56,20 @@ export const GRAMMAR_MISSION: Mission<GrammarState> = {
     { text: 'Now give the stack machine your repaired subtraction grammar, and read why it cannot start', hint: 'Put E -> E - digit | digit in the grammar box, 8-3-2 in the text box, and press Run the stack machine', done: (s) => s.lab.seen.has('conflict') },
   ],
   debrief: 'A grammar builds a tree, and the tree is the meaning. The first subtraction grammar gave 8-3-2 two trees, one worth 3 and one worth 7, so a program reading with it would have had to pick. You repaired it by letting only one side repeat, which is how real language definitions settle the question. The stack machine then did what no finite automaton could: each a it read left a b waiting on the stack, so the stack was the count. And your repaired grammar, correct as it is, stopped that machine before it began, because a rule that starts with its own name gives a machine that looks one symbol ahead nothing to choose by. That is why the parser in the tiny compiler lesson used a loop for its minus signs.',
+};
+
+export type TuringState = { lab: TuringLab };
+
+export const TURING_MISSION: Mission<TuringState> = {
+  id: 'limits-turing-lab', title: 'A tape, a head and a table', xp: 80,
+  setup: () => ({ lab: new TuringLab() }),
+  steps: [
+    { text: 'The lab opens on a machine that adds one to a binary number. Run it on 1011 and read the tape when it halts', hint: 'Press Run, or press Step to watch the head walk right and then carry back', done: (s) => s.lab.seen.has('added') },
+    { text: 'Now run it on a number made only of 1s, and read why it stops', hint: 'Input 111, then Run', done: (s) => s.lab.seen.has('missing-rule') },
+    { text: 'Add the one rule it lacks, then press Check my adding machine: it has to be right on every number of up to 8 digits', hint: 'The carry has run off the left end onto a blank square. Write a 1 there and accept: carry _ -> 1 S accept', done: (s) => s.lab.seen.has('add-fixed'), why: (s) => (s.lab.check && !s.lab.check.ok ? s.lab.check.why : '') },
+    { text: 'Load "Writes 1s for ever" and run it. Read exactly what the lab claims about it, and what it does not claim', hint: 'Choose it from the list and press Run', done: (s) => s.lab.seen.has('budget') },
+    { text: 'Load "Back and forth for ever" and run it. This time the lab can say more. Read why', hint: 'Choose it from the list and press Run', done: (s) => s.lab.seen.has('loop') },
+    { text: 'Load the machine for equal numbers of a\'s, b\'s and c\'s, the job one stack could not do. Run it on a string of five or more symbols that it accepts, and on one with a c that it rejects', hint: 'aabbcc is accepted. aabbc is rejected', done: (s) => s.lab.seen.has('three-yes') && s.lab.seen.has('three-no') },
+  ],
+  debrief: 'Everything this machine did was one kind of step: look at one square, and from that and the state, write a symbol, move one square and change state. Adding, comparing three counts and running for ever all came out of tables of such steps. Two of your runs did not end by themselves, and the lab treated them differently for a reason. The machine that went back and forth returned to a configuration it had already been in, so its future was settled: it can only repeat. The machine that kept writing never repeated, so all the lab could honestly report was that it had stopped watching. Telling those two cases apart for every machine is the subject of a later lesson, and the answer there is that no program can.',
 };
