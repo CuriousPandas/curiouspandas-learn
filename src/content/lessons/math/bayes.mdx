@@ -1,0 +1,184 @@
+---
+title: Bayes, and the test that is 99% accurate
+summary: In 2007, 160 gynaecologists were asked what a positive mammogram means, and 21% chose the right answer. Work out why a positive from a 99% accurate test can be wrong nine times in ten, by counting people, and learn the rule that turns "how likely is this evidence" into "how likely is this cause".
+minutes: 22
+xp: 55
+tiers: [browser]
+builds_on: [math/chance]
+sources:
+  - title: Gigerenzer, Gaissmaier, Kurz-Milcke, Schwartz and Woloshin - Helping Doctors and Patients Make Sense of Health Statistics (Psychological Science in the Public Interest, volume 8 number 2)
+    url: https://library.mpib-berlin.mpg.de/ft/gg/GG_Helping_2008.pdf
+  - title: MIT OpenCourseWare 18.05 - Conditional Probability, Independence and Bayes' Theorem (class 3 reading)
+    url: https://ocw.mit.edu/courses/18-05-introduction-to-probability-and-statistics-spring-2022/mit18_05_s22_class03-prep.pdf
+  - title: MIT OpenCourseWare 18.05 - Comparison of frequentist and Bayesian inference (class 20 reading)
+    url: https://ocw.mit.edu/courses/18-05-introduction-to-probability-and-statistics-spring-2022/mit18_05_s22_class20-prep.pdf
+  - title: Paul Graham - A Plan for Spam (August 2002)
+    url: https://www.paulgraham.com/spam.html
+  - title: scikit-learn user guide - Naive Bayes
+    url: https://scikit-learn.org/stable/modules/naive_bayes.html
+---
+
+At the start of a training session in 2007, 160 gynaecologists were given this problem. It comes from a paper by Gerd Gigerenzer and colleagues, and the wording is theirs:
+
+> Assume you conduct breast cancer screening using mammography in a certain region. You know the following information about the women in this region:
+>
+> - The probability that a woman has breast cancer is 1% (prevalence)
+> - If a woman has breast cancer, the probability that she tests positive is 90% (sensitivity)
+> - If a woman does not have breast cancer, the probability that she nevertheless tests positive is 9% (false-positive rate)
+>
+> A woman tests positive. She wants to know from you whether that means that she has breast cancer for sure, or what the chances are. What is the best answer?
+
+There were four choices: about 81%, about 9 in 10, about 1 in 10, and about 1%. The paper reports that the majority of them "grossly overestimated the probability of cancer", answering 90% or 81%, and that the number who found the best answer "was slightly less than chance (21%)". Four choices and 21% correct: guessing would have scored 25%.
+
+The best answer is about 1 in 10. These were not careless people. The question is hard in the form it was asked, and it becomes easy in another form, which is where this lesson is going.
+
+## Count people, not percentages
+
+Take a test with numbers that sound even better. A condition affects 1 person in 1,000. A test for it is "99% accurate" in both directions:
+
+- **Sensitivity 99%**: of the people who have the condition, 99% test positive.
+- **Specificity 99%**: of the people who don't, 99% test negative. So 1% of them test positive anyway: a false positive.
+
+You test positive. Before reading on, guess the chance that you have it.
+
+Now imagine 100,000 people taking the test.
+
+- 100 of them have the condition. 99 test positive. 1 is missed.
+- 99,900 don't have it. 1% of those, 999 people, test positive anyway.
+
+So 99 + 999 = 1,098 people are holding a positive result, and 99 of them have the condition. That's 99 in 1,098, about **9%**. Nine positives in ten are false alarms, from a test that is right 99% of the time.
+
+Nothing went wrong with the test. The people who don't have the condition outnumber those who do by 999 to 1, so even a small share of them is a big crowd. The paper calls this way of writing a problem **natural frequencies**: its own version of the three facts reads "Ten out of every 1,000 women have breast cancer", "Of these 10 women with breast cancer, 9 test positive", and "Of the 990 women without cancer, about 89 nevertheless test positive". After being taught to translate into that form, "87% of them now understood that 1 in 10 is the best answer".
+
+## The rule
+
+What you were told is P(positive given condition): 99%. What you want is P(condition given positive): 9%. [The last lesson](/learn/math/chance/) warned that "given" only runs one way. **Bayes' rule** is how you turn it round:
+
+```text
+                             P(positive given condition) × P(condition)
+P(condition given positive) = ------------------------------------------
+                                           P(positive)
+```
+
+The bottom line counts everyone who tests positive, from both groups:
+
+```text
+P(positive) = P(positive given condition) × P(condition)
+            + P(positive given no condition) × P(no condition)
+```
+
+It's the people-count again with every number divided by 100,000: 0.99 × 0.001 on top, and 0.99 × 0.001 + 0.01 × 0.999 underneath. The three ingredients have names you will see everywhere:
+
+- The **prior**, P(condition): what you believed before the evidence. Here it's the **base rate**, 1 in 1,000.
+- The **likelihood**, P(positive given condition) and its partner for the other case: how well each possibility explains the evidence.
+- The **posterior**, P(condition given positive): what you should believe after it.
+
+<CodeLab code={`def posterior(prior, sensitivity, specificity):
+    true_positives = prior * sensitivity
+    false_positives = (1 - prior) * (1 - specificity)
+    return true_positives / (true_positives + false_positives)
+
+print(round(posterior(0.001, 0.99, 0.99), 4))
+
+# The gynaecologists' question: 1%, 90%, and 9% false positives.
+print(round(posterior(0.01, 0.90, 0.91), 4))
+
+# The same test, used on groups where the condition is rarer or commoner.
+for prior in [0.0001, 0.001, 0.01, 0.1, 0.5]:
+    print(prior, round(posterior(prior, 0.99, 0.99), 4))
+`} />
+
+Read the last five lines of output as one story. The test never changes. Used on people with a 1 in 10,000 chance, a positive means under 1%. Used on people with a 1 in 10 chance, perhaps because they have symptoms, the same positive means 92%. What a result is worth depends on who was tested.
+
+<Callout kind="trap" title="'99% accurate' hides three different numbers">
+Sensitivity, specificity and "share of all results that are correct" are different things. On this condition, a test that says "negative" to everyone, without looking, is correct for 999 people in 1,000: 99.9% accurate, with a sensitivity of 0. Whenever you're shown one accuracy figure for something rare (a disease, fraud, spam, a failing disk), ask for the false positive rate and the base rate. Those two decide what a positive means.
+</Callout>
+
+## Try it
+
+The lab opens on the gynaecologists' numbers. The table shows what the test does to 100,000 people on average, and it is exact. **Draw a town** is different: it picks 100,000 random people from a seed and tests each one, so its counts wobble around the table's.
+
+<BayesLab />
+
+The table in the lab is worth a second look, because it holds three kinds of probability at once. Divide any of the four inner cells by 100,000 and you have a **joint** probability: has it *and* tests positive. The totals in the margins are **marginal** probabilities: tests positive, whatever the truth. And a single cell divided by its row or column total is a **conditional** probability. Sensitivity reads along a row: positives among those who have it. The answer a patient wants reads down a column: those who have it among the positives. Same cell on top, different total underneath.
+
+## A second test, and what "independent" means now
+
+Press **Test the positives again** in the lab and the 9% becomes about 91%. The first positive did its work: those people are no longer 1 in 1,000 but about 1 in 11, and that becomes the prior for the second test. Yesterday's posterior is today's prior.
+
+There's an assumption in that step. The two results are certainly not independent: across the whole town a positive turns up 1.1% of the time, but among people whose first test was positive, the second is positive 9.8% of the time. What the sum assumes is that they are **conditionally independent**: once you know whether the person has the condition, the first result tells you nothing more about the second. In symbols, P(both positive given condition) = P(positive given condition) × P(positive given condition), and the same for no condition.
+
+Whether a real test behaves like that is a fact about the test. If something about a person fools it every time, a second positive adds almost nothing, however confident the arithmetic looks.
+
+## The same rule filters spam
+
+In August 2002 Paul Graham published "A Plan for Spam", describing a filter with nothing in it but counting and this rule: "you can filter present-day spam acceptably well using nothing more than a Bayesian combination of the spam probabilities of individual words." He counted how often each word appeared in his spam and in his real mail, and for a new message combined "the most interesting fifteen tokens". He reported that "we now miss less than 5 per 1000 spams, with 0 false positives". That's one person's mail in 2002, measured by him.
+
+Here is the idea with three words and invented counts. Each word is a test result. The filter treats the words as conditionally independent given spam or not spam, which is the assumption you met a moment ago, and multiplies.
+
+<CodeLab code={`# Invented counts: of 1,000 spam emails and 1,000 real ones, how many contain each word.
+in_spam = {"free": 300, "meeting": 20, "winner": 150}
+in_real = {"free": 40, "meeting": 250, "winner": 5}
+
+def spam_chance(words, prior):
+    spam = prior
+    real = 1 - prior
+    for w in words:
+        spam = spam * in_spam[w] / 1000
+        real = real * in_real[w] / 1000
+    return spam / (spam + real)
+
+print(round(spam_chance(["free"], 0.5), 4))
+print(round(spam_chance(["free", "winner"], 0.5), 4))
+print(round(spam_chance(["free", "meeting"], 0.5), 4))
+
+# The same words, for someone whose mail is only 10% spam.
+print(round(spam_chance(["free", "winner"], 0.1), 4))
+`} />
+
+"free" alone makes spam likely. "free" and "winner" together make it nearly certain. "free" and "meeting" swing it back to probably real: evidence can point either way, and the rule weighs it. The last line is the base rate again. A classifier built like this is called **naive Bayes**: the scikit-learn guide defines the family as "applying Bayes' theorem with the 'naive' assumption of conditional independence between every pair of features given the value of the class variable". Words in real mail are not independent like that ("meeting" and "agenda" travel together), so each one gets counted as fresh evidence when it isn't. The same guide's warning follows from it: "although naive Bayes is known as a decent classifier, it is known to be a bad estimator", so its probabilities "are not to be taken too seriously". Trust its ranking of messages more than the number it prints.
+
+<Callout kind="real" title="What this lab is not">
+The condition and the test in the lab are invented. Real sensitivities and specificities are themselves estimates, measured on a sample of people, and they can differ between groups. The base rate that matters is the rate among people like the one being tested, which is rarely a number anyone knows exactly. None of this is medical advice. If the lesson leaves you with a question to ask about a real result, it's this one: out of people like me who test positive, how many have it?
+</Callout>
+
+<GoDeeper title="Odds, Bayesian networks, and estimating by sampling">
+**Odds make it one multiplication.** Write the prior as odds: 1 to 999. A positive result is 99 times more likely from someone with the condition (99%) than from someone without (1%); that ratio, 99, is the **likelihood ratio**. Posterior odds are prior odds times the likelihood ratio: 99 to 999, which is 11 to 111, or 11 in 122: the same 9.02%. A second positive multiplies by 99 again. This form shows at a glance why a rare condition needs strong evidence: you start a long way behind.
+
+**Why conditional independence matters to a machine.** Take one condition and two test results, each yes or no. A full table of every combination has 8 cells, so 7 numbers to find (the eighth is fixed because they add up to 1). If the results are conditionally independent given the condition, 5 numbers are enough: the prior, and a hit rate and false alarm rate for each test. With 20 tests it's 2,097,151 numbers against 41. A **Bayesian network** is a diagram of which variables depend directly on which, drawn so that savings like this can be read off it. The lab's model is about the smallest one there is: the condition points at each test result.
+
+**Monte Carlo.** The lab's "Draw a town" estimates the answer by simulating people instead of calculating. For this problem the exact answer is easy, so the simulation is only a check. For a network with many connected variables, exact calculation can be out of reach, and sampling is how answers are estimated in practice. A sampled answer comes with noise, and the noise shrinks as the sample grows: the [next lesson](/learn/math/random-variables/) says how fast.
+
+**Two schools.** Everyone agrees on Bayes' rule as arithmetic. The argument is about using it when the prior isn't a known base rate. The MIT notes in the sources put the choice plainly: "we either make up a prior (Bayesian) or do our best using only the likelihood (frequentist)". The lesson on [samples and tests](/learn/math/samples-and-tests/) is about the second approach.
+</GoDeeper>
+
+<Quiz
+  id="math-bayes-1"
+  q="A fraud detector flags 95% of fraudulent payments and wrongly flags 1% of honest ones. One payment in 10,000 is fraud. A payment is flagged. Roughly how likely is it to be fraud?"
+  options={["About 95%", "About 1%: in a million payments, 95 of the 100 frauds are flagged, and so are about 10,000 honest ones", "About 50%"]}
+  answer={1}
+  explain="Count a million payments. 100 are fraud and 95 of those are flagged. 999,900 are honest and 1% of those, 9,999, are flagged too. So 95 of 10,094 flags are fraud: 0.94%. The detector can still be useful, as a first filter before a closer look, but a flag alone is very weak evidence."
+/>
+
+<Quiz
+  id="math-bayes-2"
+  q="For the 1-in-1,000 condition with a 99% and 99% test, which change makes a positive result much more trustworthy?"
+  options={["Raising sensitivity from 99% to 100%", "Raising specificity from 99% to 99.99%, or testing only people who already have a reason to be tested", "Testing more people"]}
+  answer={1}
+  explain="False alarms come from the huge group without the condition, and specificity is the number that acts on that group: at 99.99% a positive is right 91% of the time. A higher base rate among those tested does the same job. Perfect sensitivity only finds the one case in 100 that was being missed, and moves the answer from 9.0% to 9.1%."
+/>
+
+<Quiz
+  id="math-bayes-3"
+  q="After one positive the chance is 9%. A second positive from the same kind of test raises it to 91%. What does that second step assume?"
+  options={["That the two results are independent of each other", "That, once you know whether the person has the condition, the first result says nothing more about the second", "That the second test is more accurate than the first"]}
+  answer={1}
+  explain="That's conditional independence. The results are not independent overall: a first positive makes a second far more likely. The assumption fails if the same thing about the person fools the test both times, and then the second positive is worth much less."
+/>
+
+## What to remember
+
+- P(evidence given cause) and P(cause given evidence) are different numbers. Bayes' rule converts one to the other, and it needs the base rate to do it.
+- To get it right without the formula, count people: how many positives come from each group?
+- For a rare condition, most positives are false, even from a good test. Specificity and who you test matter far more than sensitivity.
+- Each piece of evidence updates the last answer. Combining evidence by multiplying assumes conditional independence.

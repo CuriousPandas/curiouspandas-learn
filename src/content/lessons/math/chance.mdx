@@ -1,0 +1,188 @@
+---
+title: Sample spaces, events and independence
+summary: Two dice bets look equally good by a tempting argument, and one of them loses. List every outcome, count the ones you care about, and learn what "given" and "independent" mean by counting, with a lab that shows all 36 results of two dice.
+minutes: 20
+xp: 50
+tiers: [browser]
+builds_on: [math/counting]
+sources:
+  - title: Grinstead and Snell - Introduction to Probability (free book, GNU FDL), chapter 1
+    url: https://math.dartmouth.edu/~prob/prob/prob.pdf
+  - title: Wolfram MathWorld - de Méré's Problem
+    url: https://mathworld.wolfram.com/deMeresProblem.html
+  - title: MacTutor - Blaise Pascal (the 1654 letters with Fermat)
+    url: https://mathshistory.st-andrews.ac.uk/Biographies/Pascal/
+  - title: MIT OpenCourseWare 18.05 - Conditional Probability, Independence and Bayes' Theorem (class 3 reading)
+    url: https://ocw.mit.edu/courses/18-05-introduction-to-probability-and-statistics-spring-2022/mit18_05_s22_class03-prep.pdf
+  - title: RFC 9562 - Universally Unique IDentifiers (UUIDs), section 5.4
+    url: https://www.rfc-editor.org/rfc/rfc9562.html
+---
+
+Here are two bets. In the first, you roll one die four times and win if a six turns up at least once. In the second, you roll two dice 24 times and win if a double six turns up at least once.
+
+A tempting argument says they are the same bet. A six has 1 chance in 6, and four tries make 4/6. A double six has 1 chance in 36, and 24 tries make 24/36. Both are two thirds.
+
+They aren't the same, and neither is two thirds. The first bet wins a little more than half the time and the second a little less. The story attached to them is about a French gambler, the Chevalier de Méré. Grinstead and Snell's textbook tells it with care about what is known: "It is said that de Méré had been betting that, in four rolls of a die, at least one six would turn up", and that he then switched to the second bet, where "It is claimed that de Méré lost with 24". He put the question to Blaise Pascal. Pascal exchanged five letters with Pierre de Fermat in the summer of 1654, and in them, as the MacTutor biography puts it, "he laid the foundation for the theory of probability".
+
+You can settle both bets yourself, and you need no formula to begin: you need a list.
+
+## List everything that can happen
+
+The **sample space** of an experiment is the set of all its possible outcomes. Roll one die and it's the six faces. Roll a die four times and it's every sequence of four faces: six choices for each roll, so 6 × 6 × 6 × 6 = 1,296 of them. Counting like this is the subject of [the counting lesson](/learn/math/counting/).
+
+An **event** is any set of outcomes: "at least one six" is the set of sequences that contain a six. An event **happens** when the outcome that comes up is in it.
+
+If every outcome is equally likely, which is what "a fair die" means, then
+
+```text
+P(event) = outcomes in the event / outcomes in the sample space
+```
+
+So a probability is a number from 0 (no outcome is in the event) to 1 (every outcome is). The program below does exactly this for the first bet: it goes through all 1,296 sequences and counts.
+
+<CodeLab code={`total = 0
+with_six = 0
+for a in range(1, 7):
+    for b in range(1, 7):
+        for c in range(1, 7):
+            for d in range(1, 7):
+                total += 1
+                if 6 in (a, b, c, d):
+                    with_six += 1
+
+print(with_six, "of", total)
+print(with_six / total)
+
+# The short way: work out the chance of no six at all, and take it from 1.
+print(1 - (5 / 6) ** 4)
+print(1 - (35 / 36) ** 24)
+print(1 - (35 / 36) ** 25)
+`} />
+
+671 of the 1,296 sequences contain a six, so the first bet wins with probability 671/1296, about 0.518. The second bet's sample space has 36 to the power 24 sequences, far too many to loop over, and that's where the short way earns its place. "At least one double six" is awkward to count, but its opposite, "no double six on any roll", is easy: each roll avoids it 35 times in 36, so all 24 avoid it with probability (35/36) to the power 24. Take that from 1 and you have 0.491. With 25 rolls it would be 0.506, and the bet turns in your favour.
+
+Two rules did the work there:
+
+- **The complement rule.** An event and its opposite share out the whole sample space, so P(not A) = 1 - P(A).
+- **Multiplying across rolls.** Multiplying 35/36 by itself assumed that what one roll does tells you nothing about the next. That assumption has a name, and the rest of this lesson is about it.
+
+<Callout kind="trap" title="Why adding went wrong">
+You can add probabilities only for events that can't happen together. "A six on roll 1" and "a six on roll 2" can both happen, and adding 1/6 + 1/6 counts those sequences twice. For two events the fix is P(A or B) = P(A) + P(B) - P(A and B), which is inclusion-exclusion from the counting lesson with every count divided by the size of the sample space. Push the adding argument further and it breaks in plain sight: seven rolls would give a chance of 7/6.
+</Callout>
+
+## Given
+
+Roll two dice. There are 36 outcomes: a first die and a second die, in order. Let A be "the sum is 8". Five outcomes give 8, so P(A) = 5/36.
+
+Now someone who saw the roll tells you one thing: the first die is a 6. Call that B. Six outcomes have a first die of 6, and you now know the real one is among them. Of those six, exactly one, (6, 2), sums to 8. So the probability of A **given** B is 1/6.
+
+That is all conditional probability is. You throw away every outcome that B rules out and count again inside what is left:
+
+```text
+P(A given B) = outcomes in both A and B / outcomes in B = P(A and B) / P(B)
+```
+
+It only makes sense when B can happen, so P(B) must not be 0. Mathematicians write it P(A | B).
+
+## Independent
+
+Sometimes knowing B changes nothing. Let A be "the sum is 7" instead. Six outcomes sum to 7, so P(A) = 1/6. Among the six outcomes with a first die of 6, exactly one sums to 7. So P(A given B) is also 1/6: hearing about the first die told you nothing about whether the sum is 7.
+
+Two events are **independent** when P(A given B) = P(A). Multiply both sides by P(B) and you get the form used as the definition, which also covers events of probability 0:
+
+```text
+A and B are independent   when   P(A and B) = P(A) × P(B)
+```
+
+Notice how fragile it is. "Sum is 7" is independent of the first die. "Sum is 8" is not. You find out by counting, not by having a feeling about it.
+
+## Try it
+
+The lab shows all 36 outcomes and counts for you. Every fraction in its table is exact. The **Roll** button is different: it rolls two simulated dice from a seed and reports what one random run gave.
+
+<SampleSpaceLab />
+
+<Callout kind="trap" title="Three confusions the lab is built to break">
+**Given runs one way.** Set A to "At least one 6" and B to "Sum is 10 or more". P(A given B) is 5/6. Swap them and P(B given A) is 5/11. Mixing those two up is the mistake behind the [next lesson](/learn/math/bayes/).
+
+**Can't-both-happen is not independent.** "Sum is 7" and "A double" have no outcome in common. That makes them as dependent as two events can be: if one happened, the other certainly didn't.
+
+**Independent in pairs is not independent all together.** "First die is even", "Second die is even" and "Sum is even" are independent two at a time. But any two of them settle the third, so all three together are not: the chance that all three happen is 9/36, where three truly independent events of probability 1/2 would give 1/8.
+</Callout>
+
+## Where a programmer meets this
+
+**Hash tables.** A [hash table](/learn/algorithms/hash-tables/) drops each key into one of a fixed number of buckets, and two keys in one bucket is a collision. Model the buckets as equally likely and the keys as independent, and "no collision among k keys" is a product like the dice one: the second key must miss 1 bucket, the third must miss 2, and so on. The famous version has 365 buckets and calls them birthdays.
+
+<CodeLab code={`def shared(people, days):
+    all_different = 1.0
+    for i in range(people):
+        all_different = all_different * (days - i) / days
+    return 1 - all_different
+
+for people in [10, 22, 23, 40, 70]:
+    print(people, round(shared(people, 365), 4))
+
+def first_over_half(slots):
+    k = 1
+    while shared(k, slots) <= 0.5:
+        k += 1
+    return k
+
+print(first_over_half(365))
+print(first_over_half(1000))
+`} />
+
+With 23 people, a shared birthday is more likely than not: 0.5073. With 1,000 buckets it takes 38 keys, and with a million buckets, 1,178. The threshold grows like the square root of the number of buckets (about 1.18 times it), which is far sooner than intuition expects, because what matters is the number of *pairs* of keys, and 23 people make 253 pairs.
+
+**Random identifiers.** A version 4 UUID is a 128-bit identifier in which, in RFC 9562's words, an implementation may generate "the exact required number of bits for random_a, random_b, and random_c (122 bits total)". The same square-root rule says you would need about 2.7 billion billion of them before a repeat somewhere becomes more likely than not. That figure assumes the bits really are random and independent. A generator that isn't breaks it, which is the pattern of this whole subject: the arithmetic is exact, and the answer is only as good as the assumptions about equal chances and independence that went in.
+
+**Other places on this site.** A language model's [next-token step](/learn/llm/next-token/) is a probability distribution over a sample space of tokens, given the text so far. A [qubit](/learn/computer/qubits/) measurement is a random outcome whose probabilities come from amplitudes.
+
+<Callout kind="real" title="What the lab does and doesn't show">
+The table of fractions is a count over 36 outcomes assumed equally likely. That's a model of a fair die, and no physical die is perfectly fair. The rolls come from a small pseudo-random generator in this page: a formula that turns a seed into a long, fixed sequence of numbers that behave like dice for this purpose. The same seed always gives the same rolls, which is why a result can be checked. It is not suitable for anything where someone gains by predicting the next number.
+
+Independence between real events is a claim about the world and has to be checked. The MIT notes in the sources give the plain example: "If my coin lands in honey and I don't bother to clean it, then the second toss might be affected by the outcome of the first toss."
+</Callout>
+
+<GoDeeper title="The rules underneath, and sample spaces where outcomes aren't equally likely">
+Counting outcomes works when they are equally likely. The general setup, as Grinstead and Snell give it for a finite sample space, needs only this: give every outcome a number that is at least 0, make the numbers add up to 1, and define the probability of an event as the sum over the outcomes in it. Equally likely outcomes are the special case where every number is 1 divided by the size of the space.
+
+Everything in this lesson follows from that. The complement rule holds because an event and its opposite split the total of 1. The addition rule holds because outcomes in both events would otherwise be summed twice. Conditional probability is still P(A and B) / P(B): keep only the outcomes in B and rescale them so they add up to 1 again.
+
+A sample space can also be infinite. "Roll until the first six" has outcomes of every length, and the [random variables lesson](/learn/math/random-variables/) handles that case, along with outcomes that are measurements on a continuous scale.
+
+For three or more events, **mutual independence** means the product rule holds for every subset of them, not only for pairs. The three parity events in the lab are the standard example of pairs passing and the triple failing.
+</GoDeeper>
+
+<Quiz
+  id="math-chance-1"
+  q="You roll two dice. Someone tells you the sum is 10 or more. What is the probability that the first die is a 6?"
+  options={["1/6, because the dice don't affect each other", "1/2: six outcomes sum to 10 or more, and three of them have a first die of 6", "1/12, because both things have to happen"]}
+  answer={1}
+  explain="Keep only the outcomes that sum to 10 or more: (4,6), (5,5), (5,6), (6,4), (6,5), (6,6). Three of those six start with a 6. The two dice are independent of each other, but the sum is not independent of the first die. 1/12 is the chance of both together, before you were told anything."
+/>
+
+<Quiz
+  id="math-chance-2"
+  q="A service has three replicas. Each is down 1% of the time. Someone says all three are down together 0.01 × 0.01 × 0.01 of the time, one millionth. What did that sum assume?"
+  options={["Nothing: multiplying probabilities is always valid", "That the failures are independent. If one cause, such as a bad deploy or a shared power supply, takes replicas down together, the real figure can be far higher", "That the three failures can't happen at the same time"]}
+  answer={1}
+  explain="P(A and B) = P(A) × P(B) is the definition of independence, not a general rule. The general rule is P(A and B) = P(A given B) × P(B). If a shared cause means a second replica is very likely down given that the first one is, the product of the plain 1% figures badly understates the risk."
+/>
+
+<Quiz
+  id="math-chance-3"
+  q="A hash function spreads keys evenly over 1,000,000 buckets. Roughly how many keys can you add before a collision somewhere is more likely than not?"
+  options={["About 500,000: half the buckets", "About 1,200: it grows like the square root of the number of buckets", "About 1,000,000: a collision needs a full table"]}
+  answer={1}
+  explain="It's the birthday problem with a million days. The exact threshold is 1,178 keys. Each new key has to miss every key already there, so what counts is the number of pairs, and that grows with the square of the number of keys."
+/>
+
+## What to remember
+
+- A probability is a count: outcomes in the event over outcomes in the sample space, when the outcomes are equally likely.
+- "At least one" is usually easiest as 1 minus "none".
+- P(A given B) means: keep only the outcomes in B and count again. It is not P(B given A).
+- Independent means P(A and B) = P(A) × P(B). Check it by counting. Events that exclude each other are not independent.
+- Multiplying probabilities assumes independence. Say so when you do it.
