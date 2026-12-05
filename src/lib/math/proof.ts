@@ -65,6 +65,16 @@ export const CLAIMS: Claim[] = [
     },
   },
   {
+    // The same claim with its one failure, n = 3, left out of what is claimed. A search
+    // stops at the first failure, so without this the lab could never show that the
+    // claim above holds from 4 on, which is what the lesson says about it.
+    id: 'power-from-4', text: '2^n is at least n², for every n from 4 up', from: 4, max: 2000,
+    checker: () => (n) => {
+      const a = 2n ** BigInt(n), b = BigInt(n) * BigInt(n);
+      return a >= b ? { ok: true, detail: `${n}: fine` } : { ok: false, detail: `2^${n} = ${fmt(a)}, which is less than ${n}² = ${fmt(b)}` };
+    },
+  },
+  {
     id: 'cube', text: 'n³ − n divides exactly by 6, for every whole number n from 0 up', from: 0, max: 5000,
     checker: () => (n) => {
       const v = BigInt(n) ** 3n - BigInt(n);

@@ -1,6 +1,6 @@
 ---
 title: Counting without counting
-summary: In 2011 the internet's central pool of addresses ran out, and the size of that pool had been fixed by one line written in 1981. Learn to count choices by multiplying, tell arrangements from selections, subtract what you counted twice, and use the pigeonhole principle to prove a clash must exist.
+summary: In 2011 the internet's central pool of addresses ran out, and the size of that pool had been fixed by one line in the protocol's specification about thirty years before. Learn to count choices by multiplying, tell arrangements from selections, subtract what you counted twice, and use the pigeonhole principle to prove a clash must exist.
 minutes: 22
 xp: 55
 tiers: [browser]
@@ -8,6 +8,8 @@ builds_on: [math/sets-and-functions]
 sources:
   - title: RFC 791 - Internet Protocol (September 1981), section 2.3 on addresses
     url: https://www.rfc-editor.org/rfc/rfc791.txt
+  - title: RFC 760 - DoD Standard Internet Protocol (January 1980), the earlier version with the same sentence on addresses
+    url: https://www.rfc-editor.org/rfc/rfc760.txt
   - title: Number Resource Organization - Free Pool of IPv4 Address Space Depleted (3 February 2011)
     url: https://www.nro.net/ipv4-free-pool-depleted/
   - title: RFC 4291 - IP Version 6 Addressing Architecture (February 2006)
@@ -16,11 +18,11 @@ sources:
     url: https://discrete.openmathbooks.org/dmoi4/sec_counting-combperm.html
   - title: Oscar Levin - Discrete Mathematics, An Open Introduction, section 3.3 Non-Disjoint Outcomes (free)
     url: https://discrete.openmathbooks.org/dmoi4/sec_counting-non-disjoint.html
-  - title: Wikipedia - Pigeonhole principle (the statement, Dirichlet's 1834 treatment, and the London example)
+  - title: Wikipedia - Pigeonhole principle (the statement, its appearance in 1622, the name from Dirichlet's 1834 treatment, and the London example)
     url: https://en.wikipedia.org/wiki/Pigeonhole_principle
 ---
 
-The document that defined the internet's addresses, RFC 791, was published in September 1981. One sentence in it set a limit that would take nearly thirty years to reach: "Addresses are fixed length of four octets (32 bits)."
+The specification of the Internet Protocol that defined the internet's addresses, RFC 791, was published in September 1981. One sentence in it, carried over word for word from the January 1980 version, RFC 760, set a limit that would take about thirty years to reach: "Addresses are fixed length of four octets (32 bits)."
 
 An octet is eight bits, and a bit is one of two values. Nobody has to list the addresses to know how many there are. Each of the 32 bits is a separate two-way choice, so the count is 2 multiplied by itself 32 times: **4,294,967,296**.
 
@@ -42,7 +44,7 @@ An address is 32 stages of 2 options each. A 4-digit PIN is 4 stages of 10: 10 �
 
 **The sum rule.** If the options fall into separate groups with nothing in common, add the groups. A menu with 3 soups and 4 salads has 7 ways to pick one dish. In set terms: the size of a union of two sets that don't overlap is the sum of their sizes. When they do overlap, it isn't, which a later section sorts out.
 
-Most counting mistakes are one of two kinds: multiplying when the stages aren't independent, or adding when the groups overlap.
+Most counting mistakes are one of two kinds: multiplying when the number of options at a stage depends on what was picked earlier, or adding when the groups overlap.
 
 ## Two questions
 
@@ -133,13 +135,13 @@ print(50 + 33 + 20 - 16 - 10 - 6 + 3)
 
 ## The pigeonhole principle
 
-The last tool counts nothing precisely, and proves a great deal. Wikipedia's article states it this way: "if n items are put into m containers, with n > m, then at least one container must contain more than one item." The article traces it to "an 1834 treatment of the principle by Peter Gustav Lejeune Dirichlet".
+The last tool counts nothing precisely, and proves a great deal. Wikipedia's article states it this way: "if n items are put into m containers, with n > m, then at least one container must contain more than one item." The article finds it in print "as early as 1622", and says its other name, Dirichlet's box principle, comes from "an 1834 treatment of the principle by Peter Gustav Lejeune Dirichlet".
 
 It sounds too obvious to be useful. Its use is that it proves something exists without finding it:
 
 - Among 367 people, two share a birthday. There are only 366 possible birthdays, counting 29 February.
 - Among any 13 people, two were born in the same month.
-- The article's own example: assume nobody has more than a million hairs on their head. London has more than a million people. So two Londoners have exactly the same number of hairs. Nobody has to find them.
+- The article's own example: assume nobody has more than a million hairs on their head. London has far more than a million people. So two Londoners have exactly the same number of hairs. Nobody has to find them.
 
 The stronger form says how crowded the fullest container must be: with `n` items in `m` containers, some container holds at least `n ÷ m`, rounded up. The article uses a London population of 9.002 million and concludes that "at least ten Londoners have the same number of hairs".
 
@@ -150,7 +152,7 @@ In computing this is the reason some things are impossible, however clever the c
 - No program can make *every* file shorter and still be able to restore each one. There are fewer short files than long ones, so two long files would have to shrink to the same short one.
 
 <Callout kind="real">
-The lab counts picks where every option is available at every stage, or is used up. Real problems add conditions: a password needs a digit, two guests won't sit together, a plate can't start with a zero. Those are handled by splitting into cases, subtracting the forbidden ones, or changing the size of a stage, and they're where the mistakes are made. The lab also only lists up to 120 picks. That limit is the lesson: past the smallest sizes nothing can be listed, and the formulas are the only way to know. The count says how many possibilities there are. It doesn't say they're equally likely, which is the subject of the lessons on chance that follow in this trail.
+The lab counts picks where every option is available at every stage, or is used up. Real problems add conditions: a password needs a digit, two guests won't sit together, a plate can't start with a zero. Those are handled by splitting into cases, subtracting the forbidden ones, or changing the size of a stage, and they're where the mistakes are made. The lab also only lists up to 120 picks, and only when there are at most 26 things to pick from, because it names them with digits or letters. That limit is the lesson: past the smallest sizes nothing can be listed, and the formulas are the only way to know. The count says how many possibilities there are. It doesn't say they're equally likely, which is the subject of [the lessons on chance](/learn/math/chance/) that follow in this trail.
 </Callout>
 
 <GoDeeper title="Binomial coefficients, Pascal's triangle and picking with repeats">
@@ -199,7 +201,7 @@ The **binomial theorem** is where the name comes from: `(x + y)ⁿ` expands to t
 
 ## What to remember
 
-- Stages that don't affect each other multiply. Separate groups add. Overlapping groups add and then subtract the overlap.
+- Stages multiply when each has the same number of options whatever was picked before. Separate groups add. Overlapping groups add and then subtract the overlap.
 - For "pick k from n", ask whether order matters and whether a thing may repeat. With order and repeats it's `nᵏ`. With order and no repeats it's a falling product.
 - Combinations are the ordered count divided by `k!`, because each selection was counted once per order.
 - Pigeonhole: more items than containers means some container has at least two. It proves a clash exists without finding it.

@@ -1,6 +1,6 @@
 ---
 title: Clock arithmetic
-summary: GPS counts weeks in ten bits, so every 1,024 weeks the count goes back to zero, and in 2019 some receivers got the date wrong. Learn arithmetic where only the remainder matters, why it can add and multiply freely but not always divide, and how a huge power is worked out in a handful of steps.
+summary: GPS counts weeks in ten bits, so every 1,024 weeks the count goes back to zero, and before the 2019 reset the US government warned that some receivers could get the date wrong. Learn arithmetic where only the remainder matters, why it can add and multiply freely but not always divide, and how a huge power is worked out in a handful of steps.
 minutes: 22
 xp: 55
 tiers: [browser]
@@ -76,7 +76,7 @@ Languages disagree about the remainder of a negative number. Python's documentat
 
 ## Where it turns up
 
-- **Fixed-width numbers.** A number stored in 8 bits is arithmetic mod 256, whether anyone meant it or not: 255 + 1 is 0. That's the wrap of [the negative numbers lesson](/learn/computer/negative-numbers/), and the GPS week counter is the same thing with 10 bits.
+- **Fixed-width numbers.** An unsigned number stored in 8 bits that wraps is doing arithmetic mod 256, whether anyone meant it or not: 255 + 1 is 0. The GPS week counter is the same thing with 10 bits. Not every language wraps, and signed numbers behave differently: [the negative numbers lesson](/learn/computer/negative-numbers/) covers the ones that stop with an error or do worse.
 - **Wrapping round.** The next position after the last one in a circular buffer is `(i + 1) % size`. The day of the week 100 days from now is `(today + 100) % 7`.
 - **Spreading things into slots.** A [hash table](/learn/algorithms/hash-tables/) with 16 slots puts an item in slot `hash % 16`.
 - **Even and odd.** `n % 2` is the smallest case there is.
@@ -131,7 +131,7 @@ Encryption leans on the two things this lesson ends with: powers that are cheap 
 
 The standard that specifies the RSA cryptosystem, RFC 8017, defines encryption in one line: "Let c = m^e mod n." The message `m` is raised to a power `e` on a clock of size `n`. Decryption is another power, `d`, and the same document says `d` must satisfy a congruence that makes it an inverse of `e`, for a modulus worked out from the secret factors of `n`. So an RSA key is, at its core, a pair of exponents that undo each other, and the operation is the `power_mod` above with far bigger numbers.
 
-That's as far as this lesson goes. Why it's hard for an outsider to find `d`, and how such a system is used safely, belongs to the Security Foundations trail.
+That's as far as this lesson goes. Why it's hard for an outsider to find `d`, and how such a system is used safely, belongs to the Security Foundations trail, whose lessons on ciphers and key exchange are planned and not yet written.
 
 <Callout kind="real">
 The lab's clocks stop at 60 so the face can be drawn and every product listed. The moduli of real cryptography are far larger: a 2,048-bit modulus, the RSA size [the qubits lesson](/learn/computer/qubits/) discusses, is a number with 617 digits. At that size nothing in this lab's method changes except that nobody can list anything. Euclid's algorithm and repeated squaring still finish quickly, which is the reason they're the tools used. And nothing here is secure. Toy sizes like 26 or 23 can be broken by trying every value, and real cryptography needs carefully chosen numbers, padding and much else that this lesson doesn't cover. Use a maintained library, never your own arithmetic.
@@ -142,7 +142,7 @@ The lab's clocks stop at 60 so the face can be drawn and every product listed. T
 
 When the modulus is a **prime** p, nothing from 1 to p − 1 shares a factor with it, so every one of them has an inverse. That's why so much of cryptography works modulo a prime.
 
-**Fermat's little theorem:** if p is prime and a isn't a multiple of p, then `a^(p − 1) ≡ 1 (mod p)`. So the powers of a mod p cycle with a period that divides p − 1, and `a^(p − 2)` is the inverse of a. It fails for moduli that aren't prime: `2¹⁴ mod 15` is 4, not 1. This lesson's tests check all of that for several primes.
+**Fermat's little theorem:** if p is prime and a isn't a multiple of p, then `a^(p − 1) ≡ 1 (mod p)`. So the powers of a mod p cycle with a period that divides p − 1, and `a^(p − 2)` is the inverse of a. It isn't guaranteed for moduli that aren't prime: `2¹⁴ mod 15` is 4, not 1, though `4¹⁴ mod 15` does come out as 1. This lesson's tests check all of that for several primes.
 
 **A toy key exchange.** Two people agree in public on a prime, 23, and a base, 5. One picks a secret number 6 and sends `5⁶ mod 23 = 8`. The other picks 15 and sends `5¹⁵ mod 23 = 19`. The first computes `19⁶ mod 23 = 2`. The second computes `8¹⁵ mod 23 = 2`. They now share the number 2, because both worked out `5^(6 × 15)`, and it was never sent. This is the shape of the Diffie-Hellman exchange. With numbers this small anyone can find the secrets by trying every exponent, so it shows the arithmetic and nothing about security.
 
@@ -183,7 +183,7 @@ Python can find an inverse directly: `pow(7, -1, 26)` gives 15. The documentatio
 
 ## What to remember
 
-- Arithmetic mod `m` keeps only the remainder, from 0 to `m − 1`. A counter with a fixed number of bits does it whether you want it to or not.
+- Arithmetic mod `m` keeps only the remainder, from 0 to `m − 1`. A counter with a fixed number of bits that wraps is doing it whether you want it to or not.
 - You can reduce before or after adding and multiplying. That keeps the numbers small.
 - Check what your language's `%` does with negative numbers before using it to pick a slot.
 - `a` can be undone mod `m` exactly when `gcd(a, m)` is 1, and Euclid's algorithm finds the gcd without factoring.

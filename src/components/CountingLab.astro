@@ -29,10 +29,9 @@ import '../styles/widgets.css';
 
 <script>
   import { COUNTING_MISSION } from '../lib/math/discrete-missions.ts';
-  import { arrangements, count, formula, group, sawPick, type Pick } from '../lib/math/counting.ts';
+  import { arrangements, count, formula, group, listing, LIST_LIMIT, NAMEABLE, sawPick, type Pick } from '../lib/math/counting.ts';
   import { mountMission } from '../lib/ui.ts';
 
-  const LIST_LIMIT = 120;
   const NAMES = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
   for (const root of document.querySelectorAll<HTMLElement>('[data-clab]')) {
@@ -58,8 +57,10 @@ import '../styles/widgets.css';
       const total = count(pick);
       countOut.textContent = `${group(total)} ${total === 1n ? 'way' : 'ways'}`;
       formulaOut.textContent = `Formula: ${formula(pick)}`;
-      if (total === 0n) listOut.textContent = 'Nothing to list.';
-      else if (total > BigInt(LIST_LIMIT) || n > NAMES.length) listOut.textContent = `Too many to list here. That is the point: the formula counted ${group(total)} without listing one.`;
+      const plan = listing(pick);
+      if (plan === 'nothing') listOut.textContent = 'Nothing to list.';
+      else if (plan === 'too-many') listOut.textContent = `Too many to list here. That is the point: the formula counted ${group(total)} without listing one.`;
+      else if (plan === 'no-names') listOut.textContent = `Not listed: this lab only has names for ${NAMEABLE} things to pick from. The count is still right.`;
       else {
         const all = arrangements(pick, LIST_LIMIT);
         const name = (i: number) => (n <= 10 ? String(i) : NAMES[i]);

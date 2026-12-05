@@ -186,6 +186,21 @@ export function show(e: Expr): string {
   }
 }
 
+/**
+ * A formula that is an `or` of several terms, written with a bracket round each term that
+ * is itself built with an operator: (not p and q) or (p and not q). show() leaves those
+ * brackets out because precedence does not need them, and a learner who has not been told
+ * that `and` is done before `or` then cannot read the lab's rebuilt formula. Anything
+ * that is not an `or` at the top is written as show() writes it.
+ */
+export function showTerms(e: Expr): string {
+  if (e.k !== 'or') return show(e);
+  const terms: Expr[] = [];
+  const flatten = (x: Expr) => { if (x.k === 'or') { flatten(x.a); flatten(x.b); } else terms.push(x); };
+  flatten(e);
+  return terms.map((t) => (t.k === 'var' || t.k === 'const' || t.k === 'not' ? show(t) : `(${show(t)})`)).join(' or ');
+}
+
 const join = (op: 'and' | 'or', parts: Expr[]): Expr => parts.reduce((a, b) => ({ k: op, a, b }));
 const literal = (name: string, positive: boolean): Expr => (positive ? { k: 'var', name } : { k: 'not', a: { k: 'var', name } });
 
@@ -276,9 +291,12 @@ export const sawConverseDiffers = (s: TruthState) => s.shown.some((x) => !!x.res
 /** An equivalent of p implies q written with nothing but not and or. */
 export const sawAsNotOr = (s: TruthState) => s.shown.some((x) => !!x.result?.equivalent
   && pairs(x).some(([imp, other]) => isPQ(imp) && onlyUses(other, ['not', 'or']) && operators(other).has('or')));
-/** The contrapositive, as an implication between two negations, shown equivalent. */
+// Exactly `not <name>`. "Starts with not" is not enough: `not not p implies not not q`
+// starts with not on both sides, is equivalent to p implies q, and swaps nothing.
+const isNot = (e: Expr, name: string) => e.k === 'not' && e.a.k === 'var' && e.a.name === name;
+/** The contrapositive itself, not q implies not p in any spelling, shown equivalent. */
 export const sawContrapositive = (s: TruthState) => s.shown.some((x) => !!x.result?.equivalent
-  && pairs(x).some(([imp, other]) => isPQ(imp) && other.k === 'implies' && other.a.k === 'not' && other.b.k === 'not'));
+  && pairs(x).some(([imp, other]) => isPQ(imp) && other.k === 'implies' && isNot(other.a, 'q') && isNot(other.b, 'p')));
 /** The negation of p implies q, written with only and and not. */
 export const sawNegation = (s: TruthState) => s.shown.some((x) => !!x.result?.equivalent
   && pairs(x).some(([imp, other]) => same(imp, 'not (p implies q)') && operators(imp).has('implies')

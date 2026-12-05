@@ -46,7 +46,7 @@ print(n * n + n + 41, "is 41 x", (n * n + n + 41) // 41)
 
 Two more, each further out:
 
-- **Fermat numbers.** `2^(2ⁿ) + 1` gives 3, 5, 17, 257 and 65,537 for `n` from 0 to 4, all prime. MathWorld: "Fermat conjectured in 1650 that every Fermat number is prime". The next one is 4,294,967,297, and MathWorld credits its factorisation, 641 × 6,700,417, to Euler in 1732. That's 82 years with nobody knowing. MathWorld adds that "only composite Fermat numbers" are known from there on, and composite means not prime.
+- **Fermat numbers.** `2^(2ⁿ) + 1` gives 3, 5, 17, 257 and 65,537 for `n` from 0 to 4, all prime. MathWorld: "Fermat conjectured in 1650 that every Fermat number is prime". The next one is 4,294,967,297, and MathWorld credits its factorisation, 641 × 6,700,417, to Euler in 1732. That's the best part of a century with nobody knowing. MathWorld adds that "only composite Fermat numbers" are known from there on, and composite means not prime.
 - **Pólya's conjecture.** In 1919 George Pólya set out a pattern in how many prime factors numbers have. It's true for every number up to 906 million. Wikipedia's article records that it was "disproven by C. Brian Haselgrove in 1958", and that "the smallest counterexample is n = 906,150,257, found by Minoru Tanaka in 1980."
 
 A claim about every number is a claim about infinitely many cases. Testing covers finitely many. However many passes you collect, the next number is untested, and these three claims failed at their 41st case, their 6th, and somewhere past their 906 millionth.
@@ -125,7 +125,7 @@ The top half of this lab tests claims. The bottom half is an induction bench wit
 
 <ProofLab />
 
-The claim "2ⁿ is at least n²" is worth a look in the lab as well. It fails at exactly one number, 3, and holds from 4 on. An induction proof doesn't have to start at 1. With a base case at `n = 4`, it proves the claim for every `n` from 4 up, and says nothing about smaller numbers.
+The claim "2ⁿ is at least n²" is worth a look in the lab as well. Tested from 1 up, it breaks at 3, and the lab stops there, as it does at any first failure. The lab has the same claim again starting from 4, and that one passes every test up to 2,000. An induction proof doesn't have to start at 1. With a base case at `n = 4`, it proves the claim for every `n` from 4 up, and says nothing about smaller numbers.
 
 <Callout kind="trap">
 A step that works proves nothing by itself. The formula `n(n + 1)/2 + 1` passes the step for every `k`, and it's wrong for every `n`, because nothing ever started it off. The opposite mistake is as easy: `n² − n + 1` is right at `n = 1` and at `n = 2`, and wrong from 3 on. And a subtler one: a step whose argument quietly needs `k` to be at least 2 can't carry you from 1 to 2, so the chain breaks at its first link even with a correct base case. Levin's textbook works through a false "proof" of exactly that kind and puts the error where it is: "the proof that P(k) implies P(k+1) assumes that k ≥ 2".

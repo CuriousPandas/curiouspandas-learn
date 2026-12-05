@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  arrangements, combinations, count, factorial, formula, group, permutations, pigeonhole, sawPick, TARGETS, unionOfThree, type CountingState, type Pick,
+  arrangements, combinations, count, factorial, formula, group, LIST_LIMIT, listing, NAMEABLE, permutations, pigeonhole, sawPick, TARGETS, unionOfThree, type CountingState, type Pick,
 } from '../src/lib/math/counting.ts';
 import { COUNTING_MISSION } from '../src/lib/math/discrete-missions.ts';
 
@@ -152,4 +152,47 @@ test('mission: the tempting wrong settings do not pass, and each gives a differe
     assert.equal(sawPick({ seen: [pick] }, TARGETS[target]), false, why);
     assert.notEqual(count(pick), count(TARGETS[target]), `${why}: and the count differs too`);
   }
+});
+
+// ---- Fixes from the accuracy review -----------------------------------------------------------
+
+// Review M1-15. The original failure: with n from 27 to 60 the lab never listed, and said
+// "Too many to list here. That is the point: the formula counted 30 without listing one"
+// about 30 picks, and about 1. The real reason is that it has only 26 names.
+test('a short list the lab cannot name is not called too many', () => {
+  assert.equal(listing({ n: 30, k: 1, ordered: true, repeats: false }), 'no-names');
+  assert.equal(listing({ n: 30, k: 0, ordered: false, repeats: true }), 'no-names');
+  assert.equal(listing({ n: 60, k: 1, ordered: false, repeats: false }), 'no-names');
+  assert.equal(listing({ n: 30, k: 2, ordered: true, repeats: false }), 'too-many');
+  assert.equal(listing({ n: 26, k: 1, ordered: true, repeats: false }), 'list');
+  assert.equal(listing({ n: 5, k: 2, ordered: true, repeats: false }), 'list');
+  assert.equal(listing({ n: 5, k: 5, ordered: true, repeats: false }), 'list'); // exactly 120
+  assert.equal(listing({ n: 6, k: 3, ordered: true, repeats: true }), 'too-many'); // 216
+  assert.equal(listing({ n: 3, k: 5, ordered: true, repeats: false }), 'nothing');
+  assert.equal(listing(TARGETS.team), 'list');
+  assert.equal(listing(TARGETS.hand), 'too-many');
+  // Whatever is called a list really can be listed and named.
+  for (let n = 0; n <= 60; n++) for (let k = 0; k <= 4; k++) for (const ordered of [true, false]) for (const repeats of [true, false]) {
+    const p = { n, k, ordered, repeats };
+    if (listing(p) === 'list') {
+      assert.ok(n <= NAMEABLE && count(p) <= BigInt(LIST_LIMIT));
+      assert.equal(BigInt(arrangements(p, LIST_LIMIT).length), count(p));
+    }
+  }
+});
+
+// Review M1-15. The original failure: n = 0, k = 0, order off, repeats on printed the
+// formula "choose k from n + k − 1 = choose 0 from -1".
+test('picking from nothing with repeats never prints a negative number', () => {
+  const empty = formula({ n: 0, k: 0, ordered: false, repeats: true });
+  assert.doesNotMatch(empty, /-1|−1/);
+  assert.match(empty, /nothing to pick from/);
+  assert.equal(count({ n: 0, k: 0, ordered: false, repeats: true }), 1n);
+  assert.match(formula({ n: 0, k: 3, ordered: false, repeats: true }), /nothing to pick from/);
+  assert.equal(count({ n: 0, k: 3, ordered: false, repeats: true }), 0n);
+  for (let n = 0; n <= 60; n++) for (let k = 0; k <= 60; k++) for (const ordered of [true, false]) for (const repeats of [true, false]) {
+    assert.doesNotMatch(formula({ n, k, ordered, repeats }), /-\d/, `n = ${n}, k = ${k}`);
+  }
+  // The ordinary case is unchanged.
+  assert.equal(formula({ n: 5, k: 3, ordered: false, repeats: true }), 'choose k from n + k − 1 = choose 3 from 7');
 });

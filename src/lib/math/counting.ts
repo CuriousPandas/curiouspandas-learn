@@ -48,6 +48,8 @@ export function formula({ n, k, ordered, repeats }: Pick): string {
   if (ordered && repeats) return `n^k = ${n}^${k}`;
   if (ordered) return k === 0 ? 'an empty product = 1' : k > n ? `no way to pick ${k} different things from ${n}` : `n × (n − 1) × ... for k factors = ${Array.from({ length: k }, (_, i) => n - i).join(' × ')}`;
   if (!repeats) return k > n ? `no way to pick ${k} different things from ${n}` : `(ordered count) ÷ k! = ${permutations(n, k).toLocaleString('en-GB')} ÷ ${factorial(k).toLocaleString('en-GB')}`;
+  // With n = 0 the general formula reads "choose 0 from -1". count() treats this case apart, and so must the words.
+  if (n === 0) return k === 0 ? 'nothing to pick from, and picking nothing is the one way to do that' : 'nothing to pick from';
   return `choose k from n + k − 1 = choose ${k} from ${n + k - 1}`;
 }
 
@@ -68,6 +70,23 @@ export function arrangements(p: Pick, limit = 5000): number[][] {
   };
   grow([]);
   return out;
+}
+
+/** The lab lists every pick when there are at most this many. */
+export const LIST_LIMIT = 120;
+/** The lab names things 0 to 9 or A to Z, so it can only write out picks from this many. */
+export const NAMEABLE = 26;
+/**
+ * What the lab does about listing. 'no-names' is kept apart from 'too-many' because the
+ * reasons differ: 30 picks of one thing from 30 are few enough to list, and telling the
+ * learner they are too many would be false.
+ */
+export type Listing = 'nothing' | 'list' | 'too-many' | 'no-names';
+export function listing(p: Pick): Listing {
+  const total = count(p);
+  if (total === 0n) return 'nothing';
+  if (total > BigInt(LIST_LIMIT)) return 'too-many';
+  return p.n > NAMEABLE ? 'no-names' : 'list';
 }
 
 /** With `items` things in `boxes` boxes, some box holds at least this many. */

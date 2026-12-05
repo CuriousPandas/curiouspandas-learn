@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  assignments, classify, cnf, compare, contrapositive, converse, counterexamples, dnf, evaluate, inverse, MAX_VARS, operators, parse, press, show, truthTable, variables,
+  assignments, classify, cnf, compare, contrapositive, converse, counterexamples, dnf, evaluate, inverse, MAX_VARS, operators, parse, press, show, showTerms, truthTable, variables,
   sawAsNotOr, sawContrapositive, sawConverseDiffers, sawImpliesTable, sawNegation, type Expr, type TruthState,
 } from '../src/lib/math/logic.ts';
 import { TRUTH_MISSION } from '../src/lib/math/discrete-missions.ts';
@@ -354,4 +354,41 @@ test('mission: every hint names something the lab can read', () => {
   for (const text of ['p implies q', 'q implies p', 'not p or q', 'not q implies not p', 'not (p implies q)', 'p and not q']) assert.equal(parse(text).ok, true, text);
   const hints = TRUTH_MISSION.steps.map((s) => s.hint).join(' ');
   for (const text of ['p implies q', 'q implies p', 'not p or q', 'not q implies not p', 'p and not q']) assert.ok(hints.includes(text), text);
+});
+
+// ---- Fixes from the accuracy review -----------------------------------------------------------
+
+// Review M1-14. The original failure: the mission accepted `not not p implies not not q` as
+// the contrapositive. It is equivalent to p implies q, an implication, and both sides start
+// with not, which was all the check asked. Nothing in it is swapped.
+test('mission: a double negation of both sides is not the contrapositive', () => {
+  for (const wrong of ['not not p implies not not q', 'not false implies not (p and not q)']) {
+    const s = fresh();
+    const r = press(s, 'p implies q', wrong);
+    assert.ok(r.ok, wrong);
+    assert.equal(sawContrapositive(s), false, wrong);
+  }
+  for (const right of ['not q implies not p', '(not q) -> (not p)', '¬q → ¬p', '!q => !p']) {
+    const s = fresh();
+    press(s, right, 'p implies q');
+    assert.ok(sawContrapositive(s), right);
+  }
+});
+
+// Review M1-13. The original failure: the lab printed the rebuilt formula as
+// `not p and q or p and not q`, which can only be read by someone who already knows that
+// and is done before or. The lesson shows it with a bracket round each row.
+test('the rebuilt formula is shown with a bracket round each row', () => {
+  assert.equal(showTerms(dnf(P('p xor q'))!), '(not p and q) or (p and not q)');
+  assert.equal(showTerms(dnf(P('p implies q'))!), '(not p and not q) or (not p and q) or (p and q)');
+  // One row, or rows of a single letter, need no brackets.
+  assert.equal(showTerms(dnf(P('p and q'))!), 'p and q');
+  assert.equal(showTerms(dnf(P('not p'))!), 'not p');
+  assert.equal(showTerms(dnf(P('p or not p'))!), 'not p or p');
+  assert.equal(showTerms(dnf(P('p and not p'))!), 'p and not p');
+  // The brackets change how it looks and never what it says.
+  for (const text of ['p xor q', 'p implies q', 'p iff (q or r)', '(a or b) and not c', 'p', 'a xor b xor c xor d']) {
+    const d = dnf(P(text))!, back = parse(showTerms(d));
+    assert.ok(back.ok && compare(back.expr, d).equivalent, text);
+  }
 });

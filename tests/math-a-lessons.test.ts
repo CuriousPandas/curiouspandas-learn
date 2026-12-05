@@ -195,8 +195,12 @@ test('proof: the numbers in the prose', () => {
   assert.equal(40 * 40 + 40 + 41, 1681);
   assert.equal(41 * 41, 1681);
   assert.match(src, /At `n = 40` it gives 1,681, which is 41 × 41/);
-  assert.match(src, /That's 82 years/);
-  assert.equal(1732 - 1650, 82);
+  // Review M1-05: MathWorld dates the conjecture to 1650, which is 82 years before 1732;
+  // Sandifer's MAA column puts it in the 1630s and 1640s, "close to a hundred years". The
+  // prose now says only what both support, so no exact count of years may come back.
+  assert.match(src, /That's the best part of a century/);
+  assert.doesNotMatch(src, /82 years/);
+  assert.ok(1732 - 1650 > 75 && 1732 - 1630 <= 102);
   assert.match(src, /gives 3, 5, 17, 257 and 65,537 for `n` from 0 to 4/);
   assert.match(src, /4,294,967,297[\s\S]*641 × 6,700,417/);
   assert.equal(641n * 6700417n, 2n ** 32n + 1n);
@@ -256,9 +260,14 @@ test('counting: the numbers in the prose', () => {
   assert.equal(pigeonhole(13, 12), 2);
   assert.equal(pigeonhole(70_000, 65_536), 2);
   assert.equal(18 + 15 - 30, 3);
-  // September 1981 to February 2011.
-  assert.equal(((2011 - 1981) * 12 + (2 - 9)) / 12 < 30, true);
+  // Review M1-03: the sentence is in RFC 760 (January 1980) as well as RFC 791 (September
+  // 1981), so "written in 1981" was wrong. February 2011 is 31 years from the first and
+  // 29 from the second, and the prose says "about thirty" for both.
   assert.equal(Math.round(((2011 - 1981) * 12 + (2 - 9)) / 12), 29);
+  assert.equal(Math.round(((2011 - 1980) * 12 + (2 - 1)) / 12), 31);
+  const counting = read('counting');
+  assert.doesNotMatch(counting, /written in 1981|nearly thirty years/);
+  assert.match(counting, /January 1980 version, RFC 760/);
 });
 
 test('counting: the samples print what the prose says', () => {

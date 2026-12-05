@@ -16,7 +16,7 @@ const { a = 'p implies q', b = '' } = Astro.props;
         <label><span>Formula A</span> <input type="text" data-a value={a} autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
         <label><span>Formula B <span class="muted">(optional)</span></span> <input type="text" data-b value={b} autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
       </div>
-      <p class="tt-help">Variables are single letters. Operators: <code>not</code>, <code>and</code>, <code>or</code>, <code>xor</code>, <code>implies</code>, <code>iff</code>, and brackets. <code>-&gt;</code> works for implies.</p>
+      <p class="tt-help">Variables are single letters. Operators: <code>not</code>, <code>and</code>, <code>or</code>, <code>xor</code>, <code>implies</code>, <code>iff</code>, and brackets. <code>-&gt;</code> works for implies. Without brackets, <code>and</code> is done before <code>or</code>, as in Python.</p>
       <div class="controls">
         <button class="btn small primary" type="button" data-compare>Compare</button>
       </div>
@@ -36,7 +36,7 @@ const { a = 'p implies q', b = '' } = Astro.props;
 
 <script>
   import { TRUTH_MISSION } from '../lib/math/discrete-missions.ts';
-  import { classify, dnf, evaluate, press, show, truthTable, variables, type Expr } from '../lib/math/logic.ts';
+  import { classify, dnf, evaluate, press, show, showTerms, truthTable, variables, type Expr } from '../lib/math/logic.ts';
   import { mountMission, el } from '../lib/ui.ts';
 
   const tf = (v: boolean) => (v ? 'T' : 'F');
@@ -92,7 +92,7 @@ const { a = 'p implies q', b = '' } = Astro.props;
       }
       const normal = dnf(a);
       forms.hidden = !normal;
-      if (normal) forms.replaceChildren('A rebuilt from its true rows, with only and, or and not: ', el('code', {}, show(normal)));
+      if (normal) forms.replaceChildren('A rebuilt from its true rows, with only and, or and not: ', el('code', {}, showTerms(normal)));
       refresh();
     };
 

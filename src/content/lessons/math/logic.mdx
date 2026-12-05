@@ -8,6 +8,8 @@ builds_on: []
 sources:
   - title: Wikipedia - Wason selection task (the puzzle, its answer, and the results it cites from Wason 1977 and Cosmides and Tooby 1992)
     url: https://en.wikipedia.org/wiki/Wason_selection_task
+  - title: Leda Cosmides and John Tooby - Evolutionary Psychology, A Primer (archived copy), on how many people solve the task and when it gets easy
+    url: https://web.archive.org/web/2019/https://www.cep.ucsb.edu/primer.html
   - title: Oscar Levin - Discrete Mathematics, An Open Introduction, 4th edition, section 1.1 Mathematical Statements (free)
     url: https://discrete.openmathbooks.org/dmoi4/sec_logic-statements.html
   - title: Oscar Levin - Discrete Mathematics, An Open Introduction, section 1.2 Implications (free)
@@ -26,7 +28,7 @@ Someone makes a claim about these four cards: *if a card shows an even number on
 
 Which cards do you have to turn over to find out whether the claim is true? Turn over as few as you can. Decide before you read on.
 
-This is the Wason selection task, devised by Peter Wason in 1966. The tempting choice is the 8 and the blue card. Wikipedia's article on the task gives the answer as "The correct response is to turn over the 8 card and the red card", and, citing a 1977 chapter by Wason, says of the result: "In Wason's study, not even 10% of subjects found the correct solution."
+This is a version of the Wason selection task, which Peter Wason devised in 1966. A tempting choice is the 8 and the blue card. Wikipedia's article on the task gives the answer as "The correct response is to turn over the 8 card and the red card", and, citing a 1977 chapter by Wason, says: "In Wason's study, not even 10% of subjects found the correct solution." A later summary of the research, by the psychologists Leda Cosmides and John Tooby, says of rules of this kind that "fewer than 25% of subjects" pick the right cards.
 
 So if you picked the blue card, you're in very large company. The claim says something about even numbers. It says nothing at all about what is behind a blue card, and seeing why is this lesson. It starts with three small words.
 
@@ -111,7 +113,7 @@ Choosing the blue card means reading the claim backwards, as "if it's blue then 
 
 The contrapositive of "even implies blue" is "not blue implies not even". That's the red card. Levin's free textbook puts the two facts side by side: "the contrapositive of an implication always has the same truth value as its original implication", and "an implication is not logically equivalent to its converse".
 
-The same puzzle gets easy when it's about a rule people already know. Wikipedia's article describes a version with the rule "If you are drinking alcohol, then you must be over 18", where the four cards show 16, drinking beer, 25 and drinking soda, and reports, citing Cosmides and Tooby, that "most people have no difficulty in selecting the correct cards". Nobody checks what the 25-year-old is drinking. The logic is the same in both versions. Only the familiarity changed.
+The puzzle gets easy when it's about people breaking a rule. Wikipedia's article describes a version with the rule "If you are drinking alcohol, then you must be over 18", where the four cards show 16, drinking beer, 25 and drinking soda, and reports, citing Cosmides and Tooby, that "most people have no difficulty in selecting the correct cards". Nobody checks what the 25-year-old is drinking. Why this version is so much easier is still argued over. Cosmides and Tooby's explanation is that people are good at spotting someone who breaks a social rule, and they report the effect "even when the situation described is culturally unfamiliar and even bizarre", so on their account it isn't a matter of knowing the rule already. What isn't in dispute is that the same four-way check, done with numbers and colours, defeats most people.
 
 <Callout kind="trap">
 "If" in everyday speech often means more than it says. "If you finish your homework, you can go out" is usually heard as a promise in both directions: finish and you can go, don't and you can't. Logic keeps those apart. When both directions are meant, the phrase is **if and only if**, written `p iff q`, and it's true when `p` and `q` are both true or both false. A specification that says "if" when it means "if and only if" has left half its cases undecided, and the person writing the code will decide them without telling anyone.
@@ -155,6 +157,8 @@ Under its table, the lab prints the formula again, rebuilt from only `and`, `or`
 ```text
 (not p and q) or (p and not q)
 ```
+
+The brackets are there for the reader. The lab does `and` before `or`, as Python does, so it reads the formula the same way without them.
 
 A formula in this shape, an `or` of `and`s, is in **disjunctive normal form**. The mirror image, an `and` of `or`s, is **conjunctive normal form**: for `p implies q` it's the single clause `not p or q`. Since every table has such a formula, `and`, `or` and `not` are enough to say anything a truth table can. The [gates lesson](/learn/computer/gates/) builds real circuits with the same recipe.
 

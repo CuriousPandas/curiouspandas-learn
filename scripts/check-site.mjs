@@ -5000,7 +5000,8 @@ for (const deck of Object.values(DECKS).filter((d) => d.id.startsWith('tool-')))
     await compare('p implies q');
     await expectText(page, `${r} [data-verdict]`, /A is true on 3 of 4 rows/);
     if (await column(3) !== 'TTFT') throw new Error(`p implies q showed the column ${await column(3)}`);
-    await expectText(page, `${r} [data-forms]`, /not p and not q or not p and q or p and q/);
+    // Each row in its own brackets: without them the line needs "and before or" to be read (review M1-13).
+    await expectText(page, `${r} [data-forms]`, /\(not p and not q\) or \(not p and q\) or \(p and q\)/);
     await ticked(page, r, 1);
     // The tempting belief: an implication reads the same backwards.
     await compare('p implies q', 'q implies p');
@@ -5021,6 +5022,10 @@ for (const deck of Object.values(DECKS).filter((d) => d.id.startsWith('tool-')))
     // The inverse is the commonest wrong contrapositive: negated, not swapped.
     await compare('p implies q', 'not p implies not q');
     await expectText(page, `${r} [data-verdict]`, /Not equivalent/);
+    await ticked(page, r, 3);
+    // Equivalent, an implication, a not on each side, and nothing swapped (review M1-14).
+    await compare('p implies q', 'not not p implies not not q');
+    await expectText(page, `${r} [data-verdict]`, /logically equivalent/);
     await ticked(page, r, 3);
     await compare('p implies q', 'not q implies not p');
     await ticked(page, r, 4);
@@ -5118,6 +5123,13 @@ for (const deck of Object.values(DECKS).filter((d) => d.id.startsWith('tool-')))
     await page.selectOption(`${r} [data-claim]`, 'power');
     await test(100);
     await expectText(page, `${r} [data-result]`, /Counterexample at n = 3: 2\^3 = 8, which is less than 3² = 9/);
+    // The search stops at 3, so "holds from 4 on" needs the claim that starts at 4 (review M1-12).
+    await page.selectOption(`${r} [data-claim]`, 'power-from-4');
+    await test(3);
+    await expectText(page, `${r} [data-result]`, /whole number from 4 to 2,000/);
+    await test(2000);
+    await expectText(page, `${r} [data-result]`, /Tested n = 4 to 2000: 1,997 cases, no counterexample/);
+    await ticked(page, r, 3);
     // The bench shows facts, and the verdict is the learner's.
     const f = (id) => `${r} [data-formula="${id}"]`;
     await expectText(page, `${f('plus-one')} [data-base]`, /the formula gives 2\. The sum of the first one number is 1/);
@@ -5177,6 +5189,14 @@ for (const deck of Object.values(DECKS).filter((d) => d.id.startsWith('tool-')))
     await set(3, 5);
     await expectText(page, `${r} [data-count]`, /^0 ways$/);
     await expectText(page, `${r} [data-formula]`, /no way to pick 5 different things from 3/);
+    // 30 picks are few enough to list. The lab has no names for 30 things, and says that (review M1-15).
+    await set(30, 1);
+    await expectText(page, `${r} [data-count]`, /^30 ways$/);
+    await expectText(page, `${r} [data-list]`, /^Not listed: this lab only has names for 26 things/);
+    await page.check(`${r} [data-repeats]`);
+    await set(0, 0);
+    await expectText(page, `${r} [data-count]`, /^1 way$/);
+    await expectText(page, `${r} [data-formula]`, /^Formula: nothing to pick from/);
     // The largest count the lab can show still fits a phone-width card.
     await page.check(`${r} [data-ordered]`);
     await page.check(`${r} [data-repeats]`);

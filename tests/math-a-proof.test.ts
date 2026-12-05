@@ -211,3 +211,26 @@ test('the right formula is not the first one listed, so "pick the top one" is no
   assert.ok(polyEqual(byId('plus-one').f, poly(1, frac(1, 2), frac(1, 2))));
   assert.ok(polyEqual(byId('square').f, poly(1, -1, 1)));
 });
+
+// Review M1-12. The original failure: the lesson sent the learner to the lab to see that
+// "2^n is at least n²" fails only at 3 and holds from 4 on, and the lab could not show the
+// second half, because a search stops at its first failure: every test of that claim ended
+// at n = 3. The same claim starting from 4 is now there to be tested.
+test('the claim 2^n >= n² from 4 up is in the lab and passes all the way', () => {
+  const from1 = search(claimById('power'), 2000);
+  assert.equal(from1.tested, 3);
+  assert.equal(from1.counter?.n, 3);
+  const from4 = claimById('power-from-4');
+  assert.equal(from4.from, 4);
+  assert.match(from4.text, /from 4 up/);
+  const r = search(from4, from4.max);
+  assert.equal(r.counter, null);
+  assert.equal(r.tested, from4.max - 3);
+  // Worked out again without the lab's checker.
+  for (let n = 4; n <= from4.max; n++) assert.ok(2n ** BigInt(n) >= BigInt(n * n), `n = ${n}`);
+  assert.throws(() => search(from4, 3), /from 4 to 2000/);
+  // Passing it must not tick a mission step meant for another claim.
+  const s = blankProof();
+  s.searches.push(r);
+  assert.equal(sawEulerHold(s) || sawEulerBreak(s) || sawFermatBreak(s), false);
+});

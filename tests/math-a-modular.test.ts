@@ -143,7 +143,10 @@ test('Fermat\'s little theorem and the toy key exchange in the Go deeper section
     assert.equal(modPow(a, p - 1n, p).value, 1n, `${a}^(${p}-1) mod ${p}`);
     assert.equal(modPow(a, p - 2n, p).value, inverse(a, p), 'so a^(p-2) is the inverse');
   }
-  assert.equal(modPow(2n, 14n, 15n).value, 4n, 'and it fails for a clock that is not prime');
+  assert.equal(modPow(2n, 14n, 15n).value, 4n, 'and it can fail for a clock that is not prime');
+  // Review M1-04: "it fails for moduli that aren't prime" was too strong. It is only not guaranteed.
+  assert.equal(modPow(4n, 14n, 15n).value, 1n, 'but it does not always fail');
+  assert.equal(modPow(2n, 340n, 341n).value, 1n, '341 = 11 × 31');
   // p = 23, g = 5, secrets 6 and 15.
   const A = modPow(5n, 6n, 23n).value, B = modPow(5n, 15n, 23n).value;
   assert.deepEqual([A, B], [8n, 19n]);
