@@ -1,0 +1,122 @@
+---
+import '../styles/widgets.css';
+import '../styles/math-stats.css';
+import { EVENTS } from '../lib/math/prob.ts';
+---
+<div class="widget card mb sslab" data-sslab>
+  <div class="widget-head">
+    <strong>Sample Space Lab</strong>
+    <span class="pill info">two dice, all 36 outcomes, counted in this page</span>
+  </div>
+  <div class="mb-grid">
+    <div class="mb-main">
+      <div class="controls">
+        <label>Event A
+          <select data-a>{EVENTS.map((e) => <option value={e.id} selected={e.id === 'sum8'}>{e.label}</option>)}</select>
+        </label>
+        <label>Event B
+          <select data-b>{EVENTS.map((e) => <option value={e.id} selected={e.id === 'firstlow'}>{e.label}</option>)}</select>
+        </label>
+      </div>
+      <div class="mb-scroll">
+        <table class="mb-table ss-space">
+          <caption class="sr-only">The 36 outcomes. Rows are the first die, columns the second. Each cell says whether the outcome is in A, in B, in both, or in neither.</caption>
+          <thead><tr><th scope="col"><span class="sr-only">First die</span></th>{[1, 2, 3, 4, 5, 6].map((b) => <th scope="col" class="num">{b}</th>)}</tr></thead>
+          <tbody data-space></tbody>
+        </table>
+      </div>
+      <p class="mb-note">Rows are the first die, columns the second. <b>A</b> marks outcomes in A, <b>B</b> those in B, <b>AB</b> those in both.</p>
+      <table class="mb-table">
+        <thead><tr><th scope="col">Probability of</th><th scope="col" class="num">Outcomes</th><th scope="col" class="num">Exact</th><th scope="col" class="num">As %</th></tr></thead>
+        <tbody data-probs></tbody>
+      </table>
+      <p class="mb-note" data-verdict role="status"></p>
+      <div class="controls">
+        <label>Rolls
+          <select data-rolls>
+            <option value="100">100</option>
+            <option value="1000" selected>1,000</option>
+            <option value="10000">10,000</option>
+          </select>
+        </label>
+        <label>Seed <input class="mb-seed" type="number" data-seed value="1" min="1" max="99999" /></label>
+        <button class="btn small primary" type="button" data-roll>Roll</button>
+      </div>
+      <p class="mb-note" data-rolled role="status">No rolls yet. The table above is exact: it counts outcomes. Rolling shows what one random run of real dice would give.</p>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { CHANCE_MISSION } from '../lib/math/prob-missions.ts';
+  import { TWO_DICE, eventById, percent, show, verdict, type Frac } from '../lib/math/prob.ts';
+  import { mountMission, el } from '../lib/ui.ts';
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-sslab]')) {
+    const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = CHANCE_MISSION.setup();
+    const lab = state.lab;
+    const refresh = mountMission(q('[data-mission-panel]'), CHANCE_MISSION, () => state);
+    // Built once and updated in place: rebuilding cells on every change drops focus and clicks in WebKit.
+    const cells = new Map<string, HTMLElement>();
+    for (let a = 1; a <= 6; a++) {
+      const tr = el('tr', {}, el('th', { scope: 'row', class: 'num' }, String(a)));
+      for (let b = 1; b <= 6; b++) { const td = el('td', { class: 'num' }); cells.set(`${a},${b}`, td); tr.append(td); }
+      q('[data-space]').append(tr);
+    }
+    const ROWS = ['A', 'B', 'A and B', 'A or B', 'A given B', 'B given A'];
+    const rows = ROWS.map((name) => {
+      const n = el('td', { class: 'num' }), exact = el('td', { class: 'num' }), pct = el('td', { class: 'num' });
+      q('[data-probs]').append(el('tr', { 'data-row': name }, el('th', { scope: 'row' }, name), n, exact, pct));
+      return { n, exact, pct };
+    });
+    const put = (i: number, count: string, f: Frac | null) => {
+      rows[i].n.textContent = count;
+      rows[i].exact.textContent = f ? show(f) : 'undefined';
+      rows[i].pct.textContent = f ? percent(f, 1) : 'n/a';
+    };
+    const paint = () => {
+      const p = lab.pair(), A = eventById(p.a), B = eventById(p.b);
+      for (const r of TWO_DICE) {
+        const a = A.has(r), b = B.has(r), td = cells.get(`${r[0]},${r[1]}`)!;
+        td.textContent = a && b ? 'AB' : a ? 'A' : b ? 'B' : '·';
+        td.className = `num ${a && b ? 'both' : a ? 'ina' : b ? 'inb' : 'out'}`;
+      }
+      put(0, `${p.nA} of 36`, p.pA); put(1, `${p.nB} of 36`, p.pB); put(2, `${p.nBoth} of 36`, p.pBoth); put(3, `${p.nEither} of 36`, p.pEither);
+      put(4, `${p.nBoth} of the ${p.nB} in B`, p.aGivenB); put(5, `${p.nBoth} of the ${p.nA} in A`, p.bGivenA);
+      q('[data-verdict]').textContent = verdict(p);
+      refresh();
+    };
+    const guard = (fn: () => void) => () => {
+      try { fn(); paint(); }
+      catch (e) {
+        q('[data-verdict]').textContent = `This is a bug in this page's lab, not something you did. Details for a bug report: ${e instanceof Error ? e.message : String(e)}`;
+        console.error(`The sample space lab failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    };
+    const fresh = () => { q('[data-rolled]').textContent = 'No rolls yet for this pair. The table above is exact: it counts outcomes. Rolling shows what one random run of real dice would give.'; };
+    q<HTMLSelectElement>('[data-a]').addEventListener('change', guard(() => { lab.set('a', q<HTMLSelectElement>('[data-a]').value); fresh(); }));
+    q<HTMLSelectElement>('[data-b]').addEventListener('change', guard(() => { lab.set('b', q<HTMLSelectElement>('[data-b]').value); fresh(); }));
+    q('[data-roll]').addEventListener('click', guard(() => {
+      const rolls = Number(q<HTMLSelectElement>('[data-rolls]').value);
+      const box = q<HTMLInputElement>('[data-seed]');
+      const seed = Math.min(99999, Math.max(1, Math.floor(Number(box.value)) || 1));
+      box.value = String(seed);
+      const t = lab.roll(rolls, seed), p = lab.pair();
+      const line = (name: string, got: number, f: Frac) => `${name} came up ${got.toLocaleString('en-GB')} times (${(got / rolls * 100).toFixed(1)}%; exact ${percent(f, 1)})`;
+      const given = t.b ? `Of the ${t.b.toLocaleString('en-GB')} rolls where B happened, A happened in ${t.both.toLocaleString('en-GB')}: ${(t.both / t.b * 100).toFixed(1)}%${p.aGivenB ? ` (exact ${percent(p.aGivenB, 1)})` : ''}.` : 'B never came up, so there is nothing to condition on in this run.';
+      q('[data-rolled]').textContent = `One random run, ${rolls.toLocaleString('en-GB')} rolls, seed ${seed}: ${line('A', t.a, p.pA)}. ${line('B', t.b, p.pB)}. ${line('Both', t.both, p.pBoth)}. ${given} The same seed gives the same rolls again. Another seed gives different luck.`;
+    }));
+    paint();
+  }
+</script>
+
+<style is:global>
+  .sslab table.ss-space { width: auto; }
+  .sslab table.ss-space th, .sslab table.ss-space td { text-align: center; min-width: 2.3em; padding: 4px 6px; border: 1px solid var(--line); font-family: var(--mono); }
+  .sslab table.ss-space td.ina { background: var(--sky-soft); color: var(--sky); font-weight: 700; }
+  .sslab table.ss-space td.inb { background: var(--sun-soft); color: var(--sun-text); font-weight: 700; }
+  .sslab table.ss-space td.both { background: var(--bamboo); color: var(--bamboo-ink); font-weight: 700; }
+  .sslab table.ss-space td.out { color: var(--muted); }
+</style>

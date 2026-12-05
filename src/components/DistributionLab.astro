@@ -1,0 +1,136 @@
+---
+import '../styles/widgets.css';
+import '../styles/math-stats.css';
+import { KINDS } from '../lib/math/dist.ts';
+---
+<div class="widget card mb dsl" data-distlab>
+  <div class="widget-head">
+    <strong>Distribution Lab</strong>
+    <span class="pill info">draws random numbers in this page, from a seed you choose</span>
+  </div>
+  <div class="mb-grid">
+    <div class="mb-main">
+      <div class="controls">
+        <label>Random variable
+          <select data-kind>{KINDS.map((k) => <option value={k.id}>{k.label}</option>)}</select>
+        </label>
+        <label>Average of
+          <select data-each>
+            <option value="1" selected>1 (no averaging)</option>
+            <option value="2">2</option>
+            <option value="5">5</option>
+            <option value="30">30</option>
+          </select>
+        </label>
+        <label>Samples
+          <select data-samples>
+            <option value="100" selected>100</option>
+            <option value="1000">1,000</option>
+            <option value="10000">10,000</option>
+          </select>
+        </label>
+        <label>Seed <input class="mb-seed" type="number" data-seed value="1" min="1" max="99999" /></label>
+        <button class="btn small primary" type="button" data-draw>Draw</button>
+      </div>
+      <p class="mb-note" data-about></p>
+      <div>
+        <div class="mb-bars" data-bars aria-hidden="true"></div>
+        <div class="mb-axis" aria-hidden="true"><span data-lo></span><span data-mid></span><span data-hi></span></div>
+      </div>
+      <p class="mb-note" data-legend>Nothing drawn yet. Press Draw.</p>
+      <p class="mb-note" data-result role="status"></p>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { SHAPE_MISSION } from '../lib/math/prob-missions.ts';
+  import { histogram, kindById, normalCdf, type Run } from '../lib/math/dist.ts';
+  import { mountMission, el } from '../lib/ui.ts';
+
+  const f = (x: number, d = 2) => x.toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d });
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-distlab]')) {
+    const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = SHAPE_MISSION.setup();
+    const lab = state.lab;
+    const refresh = mountMission(q('[data-mission-panel]'), SHAPE_MISSION, () => state);
+    const kindSel = q<HTMLSelectElement>('[data-kind]');
+
+    const about = () => {
+      const k = kindById(kindSel.value);
+      q('[data-about]').replaceChildren(el('span', { class: 'mb-kind exact' }, 'exact'), `${k.blurb} Expected value ${f(k.mean)}, variance ${f(k.variance)}, standard deviation ${f(Math.sqrt(k.variance))}.`);
+    };
+
+    // Bars for one run, with the exact count each bar should have on average drawn as a line.
+    const picture = (r: Run) => {
+      const k = kindById(r.kind);
+      let counts: number[], expect: number[], lo: string, mid: string, hi: string, what: string, outside = 0;
+      if (k.pmf && r.each === 1) {
+        // One bar per possible value. A long tail is gathered into the last bar.
+        const cap = Math.min(k.pmf.values.length, 30), vals = k.pmf.values.slice(0, cap);
+        counts = vals.map((v, i) => r.means.filter((m) => (i === cap - 1 && cap < k.pmf!.values.length ? m >= v : m === v)).length);
+        expect = vals.map((_, i) => (i === cap - 1 ? k.pmf!.probs.slice(i).reduce((a, b) => a + b, 0) : k.pmf!.probs[i]) * r.samples);
+        // Few bars: name each one, because the values need not be evenly spaced (-1, 1, 9, 99)
+        // and two end labels would read as a ruler.
+        const few = vals.length <= 12;
+        lo = few ? '' : String(vals[0]); hi = few ? '' : cap < k.pmf.values.length ? `${vals[cap - 1]} or more` : String(vals[cap - 1]);
+        mid = few ? `Bars, left to right: ${vals.join(', ')}` : '';
+        what = 'One bar for each possible value. The line across each bar is the exact share that value has.';
+      } else {
+        const exp1 = r.kind === 'exp' && r.each === 1;
+        const from = exp1 ? 0 : k.mean - 4 * r.standardError, to = exp1 ? 6 : k.mean + 4 * r.standardError, bins = 25;
+        counts = histogram(r.means, from, to, bins);
+        outside = r.samples - counts.reduce((a, b) => a + b, 0);
+        const edge = (i: number) => from + ((to - from) * i) / bins;
+        expect = counts.map((_, i) => r.samples * (exp1 ? Math.exp(-edge(i)) - Math.exp(-edge(i + 1)) : normalCdf(edge(i + 1), k.mean, r.standardError) - normalCdf(edge(i), k.mean, r.standardError)));
+        lo = f(from); mid = f((from + to) / 2); hi = f(to);
+        what = exp1
+          ? 'Bars count the draws in each interval. The line across each bar is the exact share from the exponential curve.'
+          : `Bars count the sample averages in each interval. The line across each bar is what a normal (bell) curve with mean ${f(k.mean)} and standard deviation ${f(r.standardError)} would put there.`;
+      }
+      const top = Math.max(...counts, ...expect, 1);
+      q('[data-bars]').replaceChildren(...counts.map((c, i) => {
+        const line = el('b'); line.style.bottom = `${(expect[i] / top) * 100}%`;
+        const bar = el('i'); bar.style.height = `${(c / top) * 100}%`;
+        return el('div', {}, bar, line);
+      }));
+      q('[data-lo]').textContent = lo; q('[data-mid]').textContent = mid; q('[data-hi]').textContent = hi;
+      const peak = counts.indexOf(Math.max(...counts));
+      q('[data-legend]').textContent = `${what} The tallest bar is number ${peak + 1} of ${counts.length} from the left, with ${counts[peak].toLocaleString('en-GB')} of the ${r.samples.toLocaleString('en-GB')} samples.${outside ? ` ${outside.toLocaleString('en-GB')} fell outside the picture.` : ''}`;
+    };
+
+    const guard = (fn: () => void) => () => {
+      try { fn(); refresh(); }
+      catch (e) {
+        q('[data-result]').textContent = `This is a bug in this page's lab, not something you did. Details for a bug report: ${e instanceof Error ? e.message : String(e)}`;
+        console.error(`The distribution lab failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    };
+    // A picture left over from other settings would be read as belonging to the new ones.
+    const stale = () => {
+      about();
+      q('[data-bars]').replaceChildren();
+      for (const k of ['lo', 'mid', 'hi']) q(`[data-${k}]`).textContent = '';
+      q('[data-legend]').textContent = 'Settings changed. Press Draw.';
+      q('[data-result]').textContent = '';
+    };
+    for (const k of ['kind', 'each', 'samples']) q(`[data-${k}]`).addEventListener('change', guard(stale));
+    q('[data-draw]').addEventListener('click', guard(() => {
+      const box = q<HTMLInputElement>('[data-seed]');
+      const seed = Math.min(99999, Math.max(1, Math.floor(Number(box.value)) || 1));
+      box.value = String(seed);
+      const r = lab.draw(kindSel.value, Number(q<HTMLSelectElement>('[data-each]').value), Number(q<HTMLSelectElement>('[data-samples]').value), seed);
+      const k = kindById(r.kind);
+      picture(r);
+      const each = r.each === 1 ? 'each one value' : `each the average of ${r.each} values`;
+      const off = Math.abs(r.grand - k.mean);
+      const bell = r.each === 1 ? '' : ` ${(r.within * 100).toFixed(1)}% of them are within 1.96 standard errors of ${f(k.mean)}; a perfect bell curve would have 95.0%.`;
+      q('[data-result]').replaceChildren(el('span', { class: 'mb-kind random' }, 'one random run'),
+        `Seed ${seed}, ${r.samples.toLocaleString('en-GB')} samples, ${each}. Average of everything drawn: ${f(r.grand, 3)}, which is ${f(off, 3)} away from the expected value ${f(k.mean)}. The samples have standard deviation ${f(r.spread, 3)}; theory says ${f(r.standardError, 3)} (the variable's standard deviation divided by the square root of ${r.each}).${bell}`);
+    }));
+    about();
+    refresh();
+  }
+</script>

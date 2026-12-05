@@ -1,0 +1,201 @@
+---
+title: Expected value and the shape of chance
+summary: A game is interrupted with the stake on the table, and the fair split is an average over futures that never happen. Meet random variables, expected value and variance, the common distributions by name, and watch the two laws that make averages trustworthy.
+minutes: 24
+xp: 55
+tiers: [browser]
+builds_on: [math/chance]
+sources:
+  - title: Grinstead and Snell - Introduction to Probability (free book, GNU FDL), chapters 1, 4, 6 and 8
+    url: https://math.dartmouth.edu/~prob/prob/prob.pdf
+  - title: MIT OpenCourseWare 18.05 - Central Limit Theorem and the Law of Large Numbers (class 6 reading)
+    url: https://ocw.mit.edu/courses/18-05-introduction-to-probability-and-statistics-spring-2022/mit18_05_s22_class06-prep-b.pdf
+  - title: MacTutor - Blaise Pascal (the dice problem and the problem of points)
+    url: https://mathshistory.st-andrews.ac.uk/Biographies/Pascal/
+  - title: Python documentation - random (a seeded, deterministic generator)
+    url: https://docs.python.org/3/library/random.html
+---
+
+Two players each put 32 coins on the table. They play rounds of a fair game, and the first to win three rounds takes all 64. With the score at 2 rounds to 1, the game is interrupted and can't be finished. How should they split the 64 coins?
+
+"Give it to whoever is ahead" ignores that the other player still had a chance. "Split it 2 to 1, like the score" sounds fair and isn't. This is the **problem of points**. Grinstead and Snell's textbook says the letters between Pascal and Fermat, "which are often credited with having started probability theory, dealt mostly with the problem of points".
+
+Their answer was to look forward, not back. The player behind needs to win the next two rounds, and the chance of that is 1/2 × 1/2 = 1/4. So the leader wins the 64 with probability 3/4, and the fair shares are 48 and 16: each player gets what their position is worth on average, over all the ways the game could have gone on.
+
+That average has a name, and it's the main idea of this lesson.
+
+## A random variable is a number that depends on chance
+
+[The last two lessons](/learn/math/chance/) dealt in events: things that happen or don't. A **random variable** attaches a number to every outcome. Roll two dice and "the sum" is a random variable. So is "the bigger of the two", and so is "1 if it's a double, else 0".
+
+That last kind, worth 1 when an event happens and 0 when it doesn't, is called an **indicator**. It looks too plain to matter and turns out to be one of the most useful tools in the subject.
+
+A random variable's **distribution** is the list of values it can take with the probability of each. For the sum of two dice, counting the 36 outcomes gives:
+
+| Sum | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Outcomes out of 36 | 1 | 2 | 3 | 4 | 5 | 6 | 5 | 4 | 3 | 2 | 1 |
+
+## Expected value and variance
+
+The **expected value** of a random variable X, written E[X], is each value times its probability, added up:
+
+```text
+E[X] = sum over every value x of   x × P(X = x)
+```
+
+For one die that's (1 + 2 + 3 + 4 + 5 + 6) / 6 = 3.5. Notice that 3.5 is not a value a die can show. "Expected" is a technical word here: it is the long-run average, not the result to expect next. It's also called the **mean** of the distribution.
+
+An indicator's expected value is 1 × P(event) + 0 × P(not), which is the probability of its event.
+
+The **variance** measures spread: the expected squared distance from the mean, Var(X) = E[(X - mean)²]. Its square root is the **standard deviation**, which is in the same units as X. For one die the variance is 35/12, about 2.92, and the standard deviation about 1.71.
+
+<CodeLab code={`def expected(dist):
+    return sum([x * p for x, p in dist.items()])
+
+def variance(dist):
+    m = expected(dist)
+    return sum([(x - m) ** 2 * p for x, p in dist.items()])
+
+die = {}
+for face in range(1, 7):
+    die[face] = 1 / 6
+print(round(expected(die), 4), round(variance(die), 4))
+
+# The sum of two dice, built by counting the 36 outcomes.
+two = {}
+for a in range(1, 7):
+    for b in range(1, 7):
+        two[a + b] = two.get(a + b, 0) + 1 / 36
+print(round(expected(two), 4), round(variance(two), 4))
+
+# A scratch card: pay 1. The values are what you end up with.
+card = {-1: 0.9, 1: 0.08, 9: 0.018, 99: 0.002}
+print(round(expected(card), 4), round(variance(card) ** 0.5, 4))
+`} />
+
+Two things in that output are worth stopping on.
+
+**The means add.** Two dice have mean 7, which is 3.5 + 3.5. This is **linearity of expectation**: E[X + Y] = E[X] + E[Y], always, whether or not X and Y are independent. It also clears up the tempting argument from the dice lesson. Four rolls of a die, each with a 1/6 chance of a six: 4/6 is not the chance of at least one six. It is the expected *number* of sixes, by adding four indicators. The losing bet, 24 rolls for a double six, has the same expected number, 24/36. Same average, different chance of at least one.
+
+**The variances add too, here.** 35/6 is twice 35/12. That one needs independence: for independent variables, Var(X + Y) = Var(X) + Var(Y).
+
+**The scratch card's expected value is -0.46.** The card is invented. Nine times in ten you lose 1, and now and then you win big, and the average over all of it is a loss of 46 for every 100 cards. The commonest result (-1) and the average (-0.46) are different numbers, and neither tells you about the 2-in-1,000 card that pays 100.
+
+## Distributions with names
+
+A few shapes turn up so often that they have names. All of these are discrete: their values can be listed.
+
+| Name | The story | Mean | Variance |
+|---|---|---|---|
+| Uniform | the whole numbers from a to b, all equally likely: a die | (a + b) / 2 | ((b - a + 1)² - 1) / 12 |
+| Bernoulli(p) | one try that succeeds with probability p: an indicator | p | p(1 - p) |
+| Binomial(n, p) | the number of successes in n independent tries | np | np(1 - p) |
+| Geometric(p) | how many tries until the first success | 1/p | (1 - p)/p² |
+
+The binomial's mean is linearity again: it's a sum of n indicators, each with mean p. The geometric answers "how long until it works?": rolling until a six takes 6 rolls on average, and retrying a request that succeeds 1 time in 10 takes 10 tries on average.
+
+Other variables are **continuous**: a waiting time or a height can be any number in a range. Then the chance of any one exact value is 0, and the useful question is the chance of landing in an interval. The tool for that is the **cumulative distribution function**, F(x) = P(X ≤ x). The chance of landing between a and b is F(b) - F(a).
+
+- **Uniform** on 0 to 1: every equal-width slice is equally likely. F(x) = x.
+- **Exponential**: the waiting time for an event that is equally likely to happen at any moment. With an average wait of 1, F(x) = 1 - e^(-x), so the chance of waiting more than 3 times the average is e^(-3), about 5%.
+- **Normal**: the bell curve, set by its mean and standard deviation. About 68.3% of it lies within one standard deviation of the mean, 95.4% within two and 99.7% within three.
+
+## Try it
+
+The lab draws samples from a seed. Pick a variable, choose how many values to average in each sample, and draw. Bars show what this run produced. The line across each bar shows what the exact distribution, or the bell curve, would put there.
+
+<DistributionLab />
+
+## The two laws you watched
+
+**The law of large numbers.** The MIT notes in the sources state it informally: "The average of many independent samples is (with high probability) close to the mean of the underlying distribution." With seed 1, the lab's first 100 die rolls average 3.36 and its 10,000 rolls average 3.4856, against a true 3.5. That is one seed, and another gives other numbers, but the tightening is the law.
+
+**The central limit theorem.** The same notes: "the sum or average of many independent copies of a random variable is approximately a normal random variable." It did not matter that "rolls until a 6" is lopsided. Averages of 30 of them made a bell. The theorem also says how wide the bell is: if one value has standard deviation s, the average of n of them has standard deviation s divided by the square root of n, called the **standard error**. For the waiting time, s is about 5.48, so averages of 30 have a standard error of exactly 1.
+
+<Callout kind="trap" title="Three things these laws don't say">
+**Nothing is "due".** After ten rolls with no six, the chance of a six on the next roll is still 1/6. Averages settle because the mass of later rolls swamps an early streak, not because the dice make up for it.
+
+**The noise shrinks slowly.** The square root means four times the data halves the wobble, and a hundred times the data cuts it to a tenth. This is why a benchmark run three times tells you little about a 1% change.
+
+**An average is not a typical value.** The scratch card's expected value is a number no card ever pays, and nine buyers in ten do worse than it. When a distribution is lopsided, ask for the whole shape.
+</Callout>
+
+## Two variables at once
+
+Take two random variables from the same roll: X, the first die, and S, the sum. A table of P(X = x and S = s) for every pair is their **joint distribution**. Add up a row or a column and you get a **marginal** distribution: X alone, or S alone. Pick one row and rescale it to add up to 1, and you have a **conditional** distribution: S given that X is 6, say. (It is the same row-and-column reading as the table in the [Bayes lab](/learn/math/bayes/).)
+
+A conditional distribution has an expected value like any other, the **conditional expectation**. The code works out E[S given X = x] for each x by keeping only the outcomes where the first die is x.
+
+<CodeLab code={`for x in range(1, 7):
+    total = 0
+    count = 0
+    for second in range(1, 7):
+        total += x + second
+        count += 1
+    print("first die", x, "-> expected sum", total / count)
+
+# Is the first die independent of the sum?  Compare P(X = 6 and S = 12) with P(X = 6) * P(S = 12).
+print(1 / 36, (6 / 36) * (1 / 36))
+# And of the second die?  P(X = 6 and Y = 6) against P(X = 6) * P(Y = 6).
+print(1 / 36, (6 / 36) * (6 / 36))
+`} />
+
+Knowing the first die moves the expected sum from 7 to x + 3.5. Two random variables are **independent** when every pair of values passes the product test from the dice lesson. The first die and the sum fail it. The first die and the second die pass.
+
+## Where a programmer meets this
+
+- **Hash tables.** Put n keys into m buckets, evenly at random. How many other keys share your key's bucket? Give each other key an indicator, "lands in my bucket", with mean 1/m, and add: (n - 1)/m. That one line is the reason a [hash table](/learn/algorithms/hash-tables/) lookup takes about the same time however many keys it holds, as long as the buckets grow with the keys.
+- **Randomised algorithms.** [Quicksort with a random pivot](/learn/algorithms/sorting/) has a running time that is itself a random variable. Saying it is fast "on average" is a statement about its expected value, over the algorithm's own coin flips, for any input.
+- **Retries and timeouts.** The geometric distribution is what a retry loop does, and the exponential is the simplest model of time between arrivals.
+- **Simulation.** When a sum is too hard to do exactly, draw samples and average. The law of large numbers is why that works and the standard error is how far to trust it.
+
+<Callout kind="real" title="What the lab does and doesn't show">
+The lab's samples come from a small pseudo-random generator, not from dice. Python's own generator is the same kind of thing: its documentation says that, "being completely deterministic, it is not suitable for all purposes, and is completely unsuitable for cryptographic purposes." That determinism is what lets you repeat a run from its seed.
+
+Both laws are about independent draws from one unchanging distribution. Real data often breaks that: this minute's response times depend on the last minute's, and the system changes under you. And the central limit theorem needs the variance to be finite. Some heavy-tailed quantities, where one enormous value can outweigh all the rest together, average out far more slowly than the lab suggests, or not at all.
+</Callout>
+
+<GoDeeper title="The formal statements, expected utility, and probability against statistics">
+**Law of large numbers.** Let X1, X2, ... be independent with the same distribution, with mean m and finite variance, and let An be the average of the first n. Then for any tolerance e > 0, the probability that An is within e of m tends to 1 as n grows. This is Theorem 8.2 in Grinstead and Snell, and it is proved from the fact that the variance of An is the variance of one draw divided by n.
+
+**Central limit theorem.** With the same setup and standard deviation s, the standardised average (An - m) / (s / √n) has a distribution that approaches the standard normal as n grows. "Approaches" hides a real question, how big n must be, and the answer depends on how lopsided the starting distribution is. The lab lets you see it: averages of 2 dice are a triangle, and averages of 5 scratch cards are nowhere near a bell.
+
+**For continuous variables** the sums become integrals: a density f(x) plays the part of the probability table, F(x) is the area under f to the left of x, and E[X] is the integral of x f(x). The trail's lesson on [integrals](/learn/math/adding-up-slices/) is what that needs.
+
+**Expected utility.** Expected value in money is not always what a sensible person maximises. Insurance has a negative expected value in money for the buyer, and people rightly buy it, because a rare ruinous loss costs them more than its size in coins suggests. Decision theory handles this by attaching a **utility** to each outcome, a number for how much it is worth to you, and choosing the action with the highest expected utility. The arithmetic is the same sum as above with utilities in place of coins. An agent that plans under uncertainty is doing this sum.
+
+**Probability and statistics are opposite directions.** Probability starts from a known model, such as a fair die, and asks what data to expect. Statistics starts from data and asks which model it came from. This lesson went the first way: you knew the die was fair. The next three go the second way, and they lean on the two laws here to say how sure the data lets you be.
+</GoDeeper>
+
+<Quiz
+  id="math-rv-1"
+  q="A game costs 2 to play. You roll one die and are paid the number it shows. What is your expected gain per game, and what does that mean?"
+  options={["3.5: you will win 3.5 each time", "1.5: averaged over many games you gain about 1.5 a game, though no single game pays exactly that", "0: half the time you win and half the time you lose"]}
+  answer={1}
+  explain="The expected payout is 3.5, and paying 2 leaves 1.5. No single game gives 1.5: you gain between -1 and 4. The expected value describes the long-run average, which the law of large numbers says your actual average approaches."
+/>
+
+<Quiz
+  id="math-rv-2"
+  q="You measure a page's load time 100 times and average the results. To make that average about half as noisy, roughly how many measurements do you need?"
+  options={["200", "400: the standard error falls with the square root of the number of measurements", "150"]}
+  answer={1}
+  explain="The standard error is the standard deviation of one measurement divided by the square root of n. Halving it means making the square root of n twice as big, so n four times as big."
+/>
+
+<Quiz
+  id="math-rv-3"
+  q="A fair coin has landed heads five times in a row. What does the law of large numbers say about the next flip?"
+  options={["Tails is now more likely, to bring the average back to a half", "Nothing: the next flip is still 50/50. The average heads for a half because later flips outnumber the streak", "Heads is more likely, because the coin is on a streak"]}
+  answer={1}
+  explain="Independent flips have no memory. After 1,000 more flips, the five extra heads lift the expected proportion of heads to 50.25%, and after a million more they are invisible. Nothing has to balance them."
+/>
+
+## What to remember
+
+- A random variable is a number that depends on the outcome. Its distribution lists its values and their probabilities.
+- Expected value is the probability-weighted average. It need not be a value that can occur, and it is not "what to expect next".
+- Expected values of sums always add. Variances add for independent variables.
+- Averages of many independent draws close in on the mean (law of large numbers), are roughly bell-shaped (central limit theorem), and wobble by the standard deviation over the square root of n.
+- Probability reasons from a model to data. Statistics reasons from data to a model.

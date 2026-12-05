@@ -5234,6 +5234,251 @@ for (const deck of Object.values(DECKS).filter((d) => d.id.startsWith('tool-')))
   });
 }
 
+// ---- math: probability and statistics (writer math-b)
+{
+  const pick = (page, sel, value) => page.selectOption(sel, value);
+  const done = async (page, r, n) => {
+    await page.locator(`${r} .m-debrief`).waitFor({ state: 'visible', timeout: 15000 });
+    const got = await page.locator(`${r} .m-steps li.done`).count();
+    if (got !== n) throw new Error(`${r}: ${got} of ${n} steps ticked`);
+  };
+  const notDone = async (page, r) => { if (await page.locator(`${r} .m-debrief`).isVisible()) throw new Error(`${r}: mission finished too early`); };
+  const runCode = async (page, nth, re) => {
+    const lab = page.locator('[data-codelab]').nth(nth);
+    await lab.scrollIntoViewIfNeeded();
+    await lab.locator('[data-run]').click();
+    await expectText(page, `[data-codelab] >> nth=${nth} >> [data-out]`, re);
+  };
+
+  await scenario('math-chance', '/learn/math/chance/', async (page) => {
+    // The lesson's own sums, run by the page: de Méré's two bets and the birthday threshold.
+    await runCode(page, 0, /671 of 1296\n0\.5177469135802469[\s\S]*0\.4914[\s\S]*0\.5055/);
+    await runCode(page, 1, /23 0\.5073[\s\S]*\n23\n38/);
+    const r = '[data-sslab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const row = (name, re) => expectText(page, `${r} [data-row="${name}"]`, re);
+    // On load: a dependent pair, so nothing is ticked.
+    await row('A given B', /1 of the 12 in B\s+1\/12\s+8\.3%/);
+    await expectText(page, `${r} [data-verdict]`, /^Not independent\..*lowers A from 5\/36 to 1\/12/);
+    await notDone(page, r);
+    if (await page.locator(`${r} .m-steps li.done`).count() !== 0) throw new Error('a step is ticked before the learner did anything');
+    await pick(page, `${r} [data-b]`, 'first6');
+    await pick(page, `${r} [data-a]`, 'sum10plus');
+    await row('A given B', /3 of the 6 in B\s+1\/2\s+50\.0%/);
+    await expectText(page, `${r} [data-verdict]`, /raises A from 1\/6 to 1\/2/);
+    // The grid marks exactly the three outcomes in both.
+    if (await page.locator(`${r} [data-space] td.both`).count() !== 3) throw new Error('the grid does not show 3 outcomes in both events');
+    // Exclusive events, which a learner may take for independent ones.
+    await pick(page, `${r} [data-b]`, 'double');
+    await pick(page, `${r} [data-a]`, 'sum7');
+    await row('A and B', /0 of 36\s+0\s+0\.0%/);
+    await expectText(page, `${r} [data-verdict]`, /^Not independent, and as far from it as two events get/);
+    await pick(page, `${r} [data-b]`, 'first6');
+    await expectText(page, `${r} [data-verdict]`, /^Independent\. P\(A and B\) = 1\/36, and P\(A\) × P\(B\) = 1\/6 × 1\/6 = 1\/36/);
+    await notDone(page, r);
+    // An impossible event says "undefined", not NaN.
+    await pick(page, `${r} [data-b]`, 'sum13');
+    await row('A given B', /undefined\s+n\/a/);
+    await pick(page, `${r} [data-b]`, 'first6');
+    // Rolling: seeded, so the same seed repeats and another differs; and the count is near 1/6 of 1,000.
+    await page.click(`${r} [data-roll]`);
+    const first = await expectText(page, `${r} [data-rolled]`, /^One random run, 1,000 rolls, seed 1: A came up \d+ times/);
+    const a = Number(/A came up (\d+) times/.exec(first)[1]);
+    if (a < 115 || a > 220) throw new Error(`"Sum is 7" came up ${a} times in 1,000 rolls; about 167 expected`);
+    await page.click(`${r} [data-roll]`);
+    if (await page.locator(`${r} [data-rolled]`).innerText() !== first) throw new Error('the same seed gave different rolls');
+    await page.fill(`${r} [data-seed]`, '2');
+    await page.click(`${r} [data-roll]`);
+    const second = await expectText(page, `${r} [data-rolled]`, /seed 2:/);
+    if (second.replace('seed 2', 'seed 1') === first) throw new Error('a different seed gave identical rolls');
+    await done(page, r, 4);
+  });
+
+  await scenario('math-bayes', '/learn/math/bayes/', async (page) => {
+    await runCode(page, 0, /^0\.0902\n0\.0917\n0\.0001 0\.0098\n0\.001 0\.0902\n0\.01 0\.5\n0\.1 0\.9167\n0\.5 0\.99/);
+    await runCode(page, 1, /^0\.8824\n0\.9956\n0\.375\n0\.9615/);
+    const r = '[data-bayeslab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const ppv = (re) => expectText(page, `${r} [data-ppv]`, re);
+    const cell = (k, re) => expectText(page, `${r} [data-c="${k}"]`, re);
+    // Opens on the gynaecologists' question: about 1 in 10.
+    await ppv(/^9\.17%$/);
+    await cell('fp', /^8,910$/);
+    await pick(page, `${r} [data-prev]`, '1000');
+    await pick(page, `${r} [data-sens]`, '99');
+    await pick(page, `${r} [data-spec]`, '99');
+    await ppv(/^9\.02%$/);
+    await expectText(page, `${r} [data-ppv-frac]`, /11\/122/);
+    await cell('tp', /^99$/); await cell('fp', /^999$/); await cell('pos', /^1,098$/); await cell('tn', /^98,901$/);
+    await pick(page, `${r} [data-prev]`, '100');
+    await ppv(/^50\.00%$/);
+    // The tempting fix: perfect sensitivity. The mission says why it doesn't help.
+    await pick(page, `${r} [data-prev]`, '1000');
+    await pick(page, `${r} [data-sens]`, '100');
+    await ppv(/^9\.10%$/);
+    await expectText(page, `${r} .m-steps li.current .m-why`, /catches every real case/);
+    await pick(page, `${r} [data-sens]`, '99');
+    await pick(page, `${r} [data-spec]`, '99.99');
+    await ppv(/^90\.83%$/);
+    await cell('fp', /^9\.99$/);
+    await pick(page, `${r} [data-spec]`, '99');
+    await page.click(`${r} [data-retest]`);
+    await expectText(page, `${r} [data-again]`, /After one positive the chance is 9\.02%.*second positive makes it 90\.75%/);
+    await notDone(page, r);
+    await page.click(`${r} [data-town]`);
+    const town = await expectText(page, `${r} [data-drawn]`, /^One random town, seed 1: \d+ of 100,000 have it\. [\d,]+ test positive/);
+    const ill = Number(/seed 1: (\d+) of/.exec(town)[1]);
+    if (ill < 55 || ill > 150) throw new Error(`${ill} of 100,000 have a 1-in-1,000 condition; about 100 expected`);
+    await done(page, r, 5);
+  });
+
+  await scenario('math-random-variables', '/learn/math/random-variables/', async (page) => {
+    await runCode(page, 0, /^3\.5 2\.9167\n7\.0 5\.8333\n-0\.46 4\.6721/);
+    await runCode(page, 1, /first die 6 -> expected sum 9\.5/);
+    const r = '[data-distlab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const draw = () => page.click(`${r} [data-draw]`);
+    const result = (re) => expectText(page, `${r} [data-result]`, re);
+    await expectText(page, `${r} [data-about]`, /Expected value 3\.50, variance 2\.92, standard deviation 1\.71/);
+    await draw();
+    await result(/^one random run\s*Seed 1, 100 samples, each one value\. Average of everything drawn: 3\.360, which is 0\.140 away from the expected value 3\.50/);
+    if (await page.locator(`${r} [data-bars] > div`).count() !== 6) throw new Error('a die should have six bars');
+    await pick(page, `${r} [data-samples]`, '10000');
+    // Changing a setting clears the old picture rather than leaving it to be misread.
+    await expectText(page, `${r} [data-legend]`, /^Settings changed/);
+    await draw();
+    await result(/10,000 samples.*Average of everything drawn: 3\.486/);
+    await pick(page, `${r} [data-kind]`, 'wait');
+    await expectText(page, `${r} [data-about]`, /Expected value 6\.00, variance 30\.00/);
+    await pick(page, `${r} [data-samples]`, '1000');
+    await draw();
+    await result(/each one value\. Average of everything drawn: 6\.092/);
+    await notDone(page, r);
+    await pick(page, `${r} [data-each]`, '30');
+    await draw();
+    await result(/each the average of 30 values.*theory says 1\.000.*95\.3% of them are within 1\.96 standard errors/);
+    await expectText(page, `${r} [data-legend]`, /normal \(bell\) curve with mean 6\.00 and standard deviation 1\.00/);
+    await pick(page, `${r} [data-kind]`, 'card');
+    await pick(page, `${r} [data-each]`, '1');
+    await pick(page, `${r} [data-samples]`, '10000');
+    await draw();
+    await result(/Average of everything drawn: -0\.449, which is 0\.011 away from the expected value -0\.46/);
+    await done(page, r, 5);
+  });
+
+  await scenario('math-describing-data', '/learn/math/describing-data/', async (page) => {
+    await runCode(page, 0, /^A 62 82\nB 63 68\nC 37 34\nD 33 35\nE 28 24\nF 6 7\n2691 44\.5\n1835 30\.4/);
+    await runCode(page, 1, /mean 32727 median 31000\n quartiles 27500\.0 36500\.0\n standard deviation 6944\n12 values\n mean 113333 median 32000\.0/);
+    const r = '[data-datalab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const row = (name, re) => expectText(page, `${r} [data-row="${name}"]`, re);
+    const add = async (v) => { await page.fill(`${r} [data-value]`, String(v)); await page.click(`${r} [data-add]`); };
+    await row('Mean', /32,727\.3\s+32,727\.3/);
+    await row('Median', /31,000\s+31,000/);
+    // An empty box is refused in words, and nothing is added.
+    await page.fill(`${r} [data-value]`, '');
+    await page.click(`${r} [data-add]`);
+    await expectText(page, `${r} [data-status]`, /^Type a number to add/);
+    await row('How many values', /11\s+11/);
+    await add(1000000);
+    await row('Mean', /32,727\.3\s+113,333\.3/);
+    await row('Median', /31,000\s+32,000/);
+    await row('Values below the mean', /6 of 11 \(55%\)\s+11 of 12 \(92%\)/);
+    await expectText(page, `${r} [data-hist]`, /^Histogram counts, left to right: 11, 0, 0, 0, 0, 0, 0, 0, 0, 1\./);
+    // One huge value moves the median 3.2%. It takes four.
+    await expectText(page, `${r} .m-steps li.current .m-why`, /3\.2% away/);
+    await add(1000000); await add(1000000);
+    await row('Median', /31,000\s+34,000/);
+    await notDone(page, r);
+    await add(1000000);
+    await row('Median', /31,000\s+35,000/);
+    await pick(page, `${r} [data-set]`, 'loads');
+    await row('Mean', /307\.4\s+307\.4/);
+    await row('Standard deviation', /216\.6\s+216\.6/);
+    await add(60000);
+    await row('Standard deviation', /216\.6\s+4,215\.9/);
+    await row('Interquartile range', /196\.8\s+202/);
+    await row('Median', /241\s+242/);
+    await done(page, r, 3);
+    await page.click(`${r} [data-reset]`);
+    await row('How many values', /200\s+200/);
+  });
+
+  await scenario('math-samples-and-tests', '/learn/math/samples-and-tests/', async (page) => {
+    await runCode(page, 0, /^\(8\.1, 11\.9\)\n\(4\.1, 15\.9\)\n\(9\.4, 10\.6\)\n1\.43 beyond 1\.96\? False\n3\.2 beyond 1\.96\? True/);
+    await runCode(page, 1, /^0\.35\n0\.1 0\.011\n0\.2 0\.296\n0\.35 1\.0\n0\.5 0\.401\n0\.7 0\.006/);
+    const r = '[data-ablab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const batch = async (re) => { await page.click(`${r} [data-batch]`); return expectText(page, `${r} [data-many]`, re, 20000); };
+    await page.click(`${r} [data-one]`);
+    await expectText(page, `${r} [data-single]`, /^one random run\s*Seed 1, checked once at the end\. A converted \d+ of 1,000 .*p = 0\.\d{3}\. .*the two pages are identical/);
+    // Identical pages, one look: about 5%, and the exact figure is 5.0%.
+    await batch(/53 came out "significant" \(5\.3%\)\. The pages are identical, so every one of those is a false alarm\.\s*exact\s*In the long run this setup gives "significant" 5\.0% of the time/);
+    // Peeking: the same pages, 19.4% in the long run.
+    await pick(page, `${r} [data-peek]`, 'peek');
+    await batch(/checked after every 100 visitors per page.*231 came out "significant".*19\.4% of the time, not the 5% the threshold promises/);
+    // A real difference the test mostly misses, then one it mostly finds. Peeking must not pass for power.
+    await pick(page, `${r} [data-rate]`, '0.12');
+    await pick(page, `${r} [data-peek]`, 'end');
+    await batch(/B really is better.*"significant" 29\.8% of the time/);
+    await pick(page, `${r} [data-n]`, '5000');
+    await pick(page, `${r} [data-peek]`, 'peek');
+    await batch(/"significant" 93\.2% of the time/);
+    await expectText(page, `${r} .m-steps li.current .m-why`, /Peeking doesn't count/);
+    await pick(page, `${r} [data-peek]`, 'end');
+    await batch(/"significant" 89\.2% of the time/);
+    await notDone(page, r);
+    await page.click(`${r} [data-strip]`);
+    const strip = await expectText(page, `${r} [data-strip-text]`, /100 samples of 5,000 visitors to page A.*\d+ contain the true rate of 10%.*contains the truth 95\.2% of the time/);
+    const covered = Number(/(\d+) contain the true rate/.exec(strip)[1]);
+    if (covered < 85 || covered > 100) throw new Error(`${covered} of 100 intervals contain the truth; about 95 expected`);
+    if (!await page.locator(`${r} [data-svg]`).isVisible()) throw new Error('the interval picture is not shown');
+    // The picture agrees with the sentence: as many dashed bars as misses.
+    if (await page.locator(`${r} [data-svg] line.abl-miss`).count() !== 100 - covered) throw new Error('the dashed bars do not match the count of misses');
+    await done(page, r, 5);
+  });
+
+  await scenario('math-correlation-and-regression', '/learn/math/correlation-and-regression/', async (page) => {
+    await runCode(page, 0, /^r 0\.816\nline: y = 3\.0 \+ 0\.5 x\nleast squares: 13\.76\na line by eye: 14\.97\nonly the mean: 41\.27\nR squared 0\.667 0\.667/);
+    await runCode(page, 1, /the line:\s+1\.87\n.*only the mean: 4\.54\n.*the line: 1\.25/);
+    const r = '[data-reglab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const fact = (name, re) => expectText(page, `${r} [data-row="${name}"]`, re);
+    await fact('Correlation r', /0\.816/);
+    await fact('Smallest possible squared error', /13\.76/);
+    // A flat line through the mean to start with: three times the minimum.
+    await expectText(page, `${r} [data-mine]`, /Its squared error is 41\.27, which is 3\.00 times the smallest possible/);
+    await page.locator(`${r} [data-slope]`).fill('0.5');
+    await page.locator(`${r} [data-intercept]`).fill('3');
+    await expectText(page, `${r} [data-mine]`, /y = 3\.00 \+ 0\.50 x\. Its squared error is 13\.76, which is 1\.00 times/);
+    if (await page.locator(`${r} [data-svg] circle[r="4"]`).count() !== 11) throw new Error('11 points should be drawn');
+    // The four pictures, in words: the same numbers, different worst points.
+    await pick(page, `${r} [data-set]`, 'a2');
+    await fact('Correlation r', /0\.816/);
+    await pick(page, `${r} [data-set]`, 'a3');
+    await expectText(page, `${r} [data-shape]`, /misses by most is \(13, 12\.74\): it is 3\.24 above the line/);
+    await pick(page, `${r} [data-set]`, 'a4');
+    await expectText(page, `${r} [data-shape]`, /11 points, with 2 different x values/);
+    await fact('Least-squares slope', /0\.500/);
+    if (await page.locator(`${r} [data-curve-box]`).isVisible()) throw new Error('the degree table shows on a dataset it does not apply to');
+    await pick(page, `${r} [data-set]`, 'curve');
+    await fact('Correlation r', /0\.044/);
+    if (await page.locator(`${r} [data-svg] circle[r="4"]`).count() !== 24) throw new Error('24 points should be drawn');
+    await expectText(page, `${r} [data-degree-row="1"]`, /1\s+1\.05\s+1\.12/);
+    await expectText(page, `${r} [data-degree-row="8"]`, /8\s+not tried\s+not tried/);
+    for (const d of ['2', '3', '5', '8']) await pick(page, `${r} [data-degree]`, d);
+    await expectText(page, `${r} [data-degree-row="2"]`, /2\s+0\.32\s+0\.38/);
+    await expectText(page, `${r} [data-degree-row="8"]`, /8\s+0\.28\s+1\.03/);
+    // The tempting choice is refused, with the reason.
+    await page.click(`${r} [data-commit]`);
+    await expectText(page, `${r} .m-steps li.current .m-why`, /Degree 8 is not the one/);
+    await notDone(page, r);
+    await pick(page, `${r} [data-degree]`, '2');
+    await page.click(`${r} [data-commit]`);
+    await done(page, r, 4);
+  });
+}
+
 await browser.close();
 server?.kill();
 

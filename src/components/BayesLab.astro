@@ -1,0 +1,110 @@
+---
+import '../styles/widgets.css';
+import '../styles/math-stats.css';
+import { PREVALENCES, SENSITIVITIES, SPECIFICITIES } from '../lib/math/bayes.ts';
+---
+<div class="widget card mb byl" data-bayeslab>
+  <div class="widget-head">
+    <strong>Bayes Lab</strong>
+    <span class="pill info">an invented condition and an invented test: the arithmetic is exact, the medicine is not real</span>
+  </div>
+  <div class="mb-grid">
+    <div class="mb-main">
+      <div class="controls">
+        <label>How common
+          <select data-prev>{PREVALENCES.map((o) => <option value={o.id} selected={o.id === '100'}>{o.label}</option>)}</select>
+        </label>
+        <label>Sensitivity
+          <select data-sens>{SENSITIVITIES.map((o) => <option value={o.id} selected={o.id === '90'}>{o.label}</option>)}</select>
+        </label>
+        <label>Specificity
+          <select data-spec>{SPECIFICITIES.map((o) => <option value={o.id} selected={o.id === '91'}>{o.label}</option>)}</select>
+        </label>
+      </div>
+      <p class="mb-note"><b>Sensitivity</b>: of the people who have it, the share who test positive. <b>Specificity</b>: of the people who don't, the share who test negative.</p>
+      <div class="mb-scroll">
+        <table class="mb-table">
+          <caption class="sr-only">What the test does to 100,000 people, on average. Exact.</caption>
+          <thead><tr><th scope="col">Of 100,000 people</th><th scope="col" class="num">Test positive</th><th scope="col" class="num">Test negative</th><th scope="col" class="num">Total</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Have it</th><td class="num" data-c="tp"></td><td class="num" data-c="fn"></td><td class="num" data-c="ill"></td></tr>
+            <tr><th scope="row">Don't have it</th><td class="num" data-c="fp"></td><td class="num" data-c="tn"></td><td class="num" data-c="well"></td></tr>
+            <tr><th scope="row">Total</th><td class="num" data-c="pos"></td><td class="num" data-c="neg"></td><td class="num">100,000</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="mb-note"><span class="mb-kind exact">exact</span>If you test positive, the chance you have it: <span class="mb-big" data-ppv></span> <span data-ppv-frac></span></p>
+      <p class="mb-note" data-story role="status"></p>
+      <div class="controls">
+        <button class="btn small" type="button" data-retest>Test the positives again</button>
+        <label>Seed <input class="mb-seed" type="number" data-seed value="1" min="1" max="99999" /></label>
+        <button class="btn small primary" type="button" data-town>Draw a town</button>
+      </div>
+      <p class="mb-note" data-again role="status">A second test hasn't been run.</p>
+      <p class="mb-note" data-drawn role="status">No town drawn yet. The table is the long-run average. A drawn town is 100,000 random people, once.</p>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { BAYES_MISSION } from '../lib/math/prob-missions.ts';
+  import { table } from '../lib/math/bayes.ts';
+  import { add, frac, mul, num, percent, show, type Frac } from '../lib/math/prob.ts';
+  import { mountMission } from '../lib/ui.ts';
+
+  const N = frac(100000);
+  // Whole people where the arithmetic gives whole people, and at most two decimals where it
+  // doesn't (9.9 true positives is an average, and rounding it to 10 would make the table not add up).
+  const people = (f: Frac) => num(mul(f, N)).toLocaleString('en-GB', { maximumFractionDigits: 2 });
+  const int = (n: number) => n.toLocaleString('en-GB');
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-bayeslab]')) {
+    const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = BAYES_MISSION.setup();
+    const lab = state.lab;
+    const refresh = mountMission(q('[data-mission-panel]'), BAYES_MISSION, () => state);
+    const cell = (k: string) => q(`[data-c="${k}"]`);
+    const paint = () => {
+      const t = table(lab.test());
+      cell('tp').textContent = people(t.truePos); cell('fn').textContent = people(t.falseNeg); cell('ill').textContent = people(add(t.truePos, t.falseNeg));
+      cell('fp').textContent = people(t.falsePos); cell('tn').textContent = people(t.trueNeg); cell('well').textContent = people(add(t.falsePos, t.trueNeg));
+      cell('pos').textContent = people(t.positive); cell('neg').textContent = people(t.negative);
+      q('[data-ppv]').textContent = t.ppv ? percent(t.ppv, 2) : 'undefined';
+      q('[data-ppv-frac]').textContent = t.ppv ? `(exactly ${show(t.ppv)})` : '(nobody tests positive)';
+      q('[data-story]').textContent = t.ppv
+        ? `${people(t.positive)} people test positive. ${people(t.truePos)} of them have it and ${people(t.falsePos)} are false alarms. A negative result is right ${t.npv ? percent(t.npv, 3) : 'n/a'} of the time.`
+        : 'With these settings nobody tests positive, so there is no positive result to interpret.';
+      refresh();
+    };
+    const guard = (fn: () => void) => () => {
+      try { fn(); paint(); }
+      catch (e) {
+        q('[data-story]').textContent = `This is a bug in this page's lab, not something you did. Details for a bug report: ${e instanceof Error ? e.message : String(e)}`;
+        console.error(`The Bayes lab failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    };
+    const fresh = () => {
+      q('[data-again]').textContent = 'A second test hasn\'t been run on these settings.';
+      q('[data-drawn]').textContent = 'No town drawn on these settings. The table is the long-run average. A drawn town is 100,000 random people, once.';
+    };
+    for (const k of ['prev', 'sens', 'spec'] as const) {
+      const sel = q<HTMLSelectElement>(`[data-${k}]`);
+      sel.addEventListener('change', guard(() => { lab.set(k, sel.value); fresh(); }));
+    }
+    q('[data-retest]').addEventListener('click', guard(() => {
+      const first = table(lab.test()).ppv, second = lab.retest();
+      q('[data-again]').textContent = first && second
+        ? `Exact, under one assumption. After one positive the chance is ${percent(first, 2)}. Test only those people again and a second positive makes it ${percent(second, 2)}. The assumption: the second result is independent of the first once you know whether the person has it. If whatever fooled the test the first time fools it again, the second positive is worth far less than this.`
+        : 'Nobody tests positive on these settings, so there is nobody to test again.';
+    }));
+    q('[data-town]').addEventListener('click', guard(() => {
+      const box = q<HTMLInputElement>('[data-seed]');
+      const seed = Math.min(99999, Math.max(1, Math.floor(Number(box.value)) || 1));
+      box.value = String(seed);
+      const town = lab.town(100000, seed), pos = town.truePos + town.falsePos, t = table(lab.test());
+      q('[data-drawn]').textContent = `One random town, seed ${seed}: ${int(town.truePos + town.falseNeg)} of 100,000 have it. ${int(pos)} test positive: ${int(town.truePos)} who have it and ${int(town.falsePos)} false alarms. ${pos ? `In this town a positive is real ${(town.truePos / pos * 100).toFixed(2)}% of the time` : 'Nobody tested positive in this town'}${t.ppv ? `; the exact long-run figure is ${percent(t.ppv, 2)}` : ''}. Another seed draws another town.`;
+    }));
+    paint();
+  }
+</script>
