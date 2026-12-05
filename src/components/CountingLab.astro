@@ -1,0 +1,92 @@
+---
+// The lab for math/counting: pick k things from n under the two questions that decide the
+// formula. When the answer is small the lab lists every pick, so the formula can be seen
+// to agree with the list. Counts and lists come from src/lib/math/counting.ts.
+import '../styles/widgets.css';
+---
+<div class="widget card clab" data-clab>
+  <div class="widget-head">
+    <strong>Counting Lab</strong>
+    <span class="pill info">pick k things from n: two questions decide the formula</span>
+  </div>
+  <div class="cn-grid">
+    <div class="cn-main">
+      <div class="controls">
+        <label>Things to pick from, n <input type="number" data-n value="5" min="0" max="60" step="1" /></label>
+        <label>How many to pick, k <input type="number" data-k value="2" min="0" max="60" step="1" /></label>
+      </div>
+      <div class="controls">
+        <label><input type="checkbox" data-ordered checked /> Order matters</label>
+        <label><input type="checkbox" data-repeats /> A thing may repeat</label>
+      </div>
+      <p class="cn-count" data-count role="status"></p>
+      <p class="cn-formula" data-formula></p>
+      <p class="cn-list" data-list></p>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { COUNTING_MISSION } from '../lib/math/discrete-missions.ts';
+  import { arrangements, count, formula, group, listing, LIST_LIMIT, NAMEABLE, sawPick, type Pick } from '../lib/math/counting.ts';
+  import { mountMission } from '../lib/ui.ts';
+
+  const NAMES = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-clab]')) {
+    const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = COUNTING_MISSION.setup();
+    const refresh = mountMission(q('[data-mission-panel]'), COUNTING_MISSION, () => state);
+    const nBox = q<HTMLInputElement>('[data-n]'), kBox = q<HTMLInputElement>('[data-k]');
+    const orderedBox = q<HTMLInputElement>('[data-ordered]'), repeatsBox = q<HTMLInputElement>('[data-repeats]');
+    const countOut = q('[data-count]'), formulaOut = q('[data-formula]'), listOut = q('[data-list]');
+
+    const whole = (box: HTMLInputElement) => { const v = Number(box.value); return box.value.trim() !== '' && Number.isInteger(v) && v >= 0 && v <= 60 ? v : null; };
+
+    const paint = () => {
+      const n = whole(nBox), k = whole(kBox);
+      if (n === null || k === null) {
+        // Nothing is recorded: a half-typed number is not a pick the learner made.
+        countOut.textContent = 'Not counted: n and k each have to be a whole number from 0 to 60.';
+        formulaOut.textContent = '';
+        listOut.textContent = '';
+        return;
+      }
+      const pick: Pick = { n, k, ordered: orderedBox.checked, repeats: repeatsBox.checked };
+      const total = count(pick);
+      countOut.textContent = `${group(total)} ${total === 1n ? 'way' : 'ways'}`;
+      formulaOut.textContent = `Formula: ${formula(pick)}`;
+      const plan = listing(pick);
+      if (plan === 'nothing') listOut.textContent = 'Nothing to list.';
+      else if (plan === 'too-many') listOut.textContent = `Too many to list here. That is the point: the formula counted ${group(total)} without listing one.`;
+      else if (plan === 'no-names') listOut.textContent = `Not listed: this lab only has names for ${NAMEABLE} things to pick from. The count is still right.`;
+      else {
+        const all = arrangements(pick, LIST_LIMIT);
+        const name = (i: number) => (n <= 10 ? String(i) : NAMES[i]);
+        const shown = all.map((a) => (pick.ordered ? a.map(name).join('') || '(nothing)' : `{${a.map(name).join(',')}}`)).join('  ');
+        // The list is made by trying every pick, and knows nothing of the formula. If the two
+        // ever disagree, say so loudly here instead of printing a count the list contradicts.
+        listOut.textContent = BigInt(all.length) === total
+          ? `All ${all.length} listed, using ${n <= 10 ? `the digits 0 to ${Math.max(n - 1, 0)}` : `the letters A to ${NAMES[n - 1]}`}: ${shown}`
+          : `This page has a bug: it listed ${all.length} picks and the formula says ${group(total)}. Please report it.`;
+      }
+      if (!sawPick(state, pick)) state.seen.push(pick);
+      refresh();
+    };
+
+    for (const box of [nBox, kBox, orderedBox, repeatsBox]) box.addEventListener('input', paint);
+    paint();
+  }
+</script>
+
+<style is:global>
+  .clab .cn-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  @media (min-width: 1000px) { .clab .cn-grid { grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr); } }
+  .clab .cn-main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
+  .clab input[type="number"] { width: 5em; }
+  .clab input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--bamboo); }
+  .clab .cn-count { margin: 0; font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .clab .cn-formula { margin: 0; font-size: 0.9rem; overflow-wrap: anywhere; }
+  .clab .cn-list { margin: 0; font: 0.85rem var(--mono); overflow-wrap: anywhere; white-space: pre-wrap; }
+</style>

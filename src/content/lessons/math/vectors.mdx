@@ -1,0 +1,195 @@
+---
+title: "Vectors: arrows and lists of numbers"
+summary: A 2013 paper reported that king minus man plus woman lands nearest queen, when words are stored as lists of numbers. Learn what a vector is, add and scale them, and use the dot product to measure angles, shadows and how alike two lists are.
+minutes: 22
+xp: 50
+tiers: [browser]
+builds_on: []
+sources:
+  - title: Mikolov, Chen, Corrado and Dean - Efficient Estimation of Word Representations in Vector Space (2013)
+    url: https://arxiv.org/abs/1301.3781
+  - title: Dan Margalit and Joseph Rabinoff - Interactive Linear Algebra (free textbook)
+    url: https://textbooks.math.gatech.edu/ila/
+  - title: Pomax - A Primer on Bézier Curves (free book)
+    url: https://pomax.github.io/bezierinfo/
+---
+
+In 2013 four researchers at Google published a paper about programs that read a very large amount of text and give every word a list of numbers, which they called a vector. Their subject was doing it faster and on more text than before. To test the results they asked analogy questions, such as which word is to small as biggest is to big, and reported: "Somewhat surprisingly, these questions can be answered by performing simple algebraic operations with the vector representation of words."
+
+The example everybody remembers is this one. Citing earlier work, the paper says that `vector("King") - vector("Man") + vector("Woman")` "results in a vector that is closest to the vector representation of the word Queen".
+
+Three things in that sentence need explaining, and they are this lesson:
+
+- What a **vector** is, and how you subtract and add two of them.
+- What **closest** means for lists of numbers. The paper measures it "by cosine distance".
+- Why any of this is geometry, and not only bookkeeping.
+
+The paper is also honest about the limits, and so should we be. The search leaves out the three words in the question ("we discard the input question words during this search"), and of its results it says: "accuracy is quite good, although there is clearly a lot of room for further improvements". We'll run a toy version further down, with invented numbers.
+
+## Two ways to see one thing
+
+A **vector** is a list of numbers. `(3, 1)` is a vector. So is `(0.9, 0.8, 0.1)`.
+
+With two numbers, you can draw it: `(3, 1)` is an arrow from the origin that goes 3 across and 1 up. Both views are the same object. Programmers mostly use the list. The picture is there so you can see what the arithmetic is doing.
+
+Two operations come first.
+
+**Adding** works place by place: `(3, 1) + (1, 2) = (4, 3)`. As arrows, walk along the first, then along the second from where you stopped.
+
+**Scaling** multiplies every number by the same amount: `2 × (3, 1) = (6, 2)`. The arrow keeps its direction and doubles in length. A negative number turns it round to point the other way.
+
+Subtracting is adding the opposite: `(3, 1) - (1, 2) = (2, -1)`.
+
+The **length** of an arrow comes from Pythagoras. `(3, 4)` goes 3 across and 4 up, so its length is the square root of `3² + 4²`, which is 5.
+
+## The dot product
+
+The third operation is the one the rest of this lesson leans on. The **dot product** of two vectors multiplies them place by place and adds up the results, giving one number:
+
+```text
+(3, 1) · (1, 2) = 3 × 1 + 1 × 2 = 5
+```
+
+On its own that number is hard to read. Divide it by both lengths, and it becomes the **cosine** of the angle between the two arrows, a number from -1 to 1 that says how far they agree in direction:
+
+| Cosine | The two arrows |
+|---|---|
+| 1 | point the same way |
+| 0 | are at right angles |
+| -1 | point opposite ways |
+
+The length has been divided out, so the cosine compares direction only. `(3, 1)` and `(6, 2)` have a cosine of 1, although one is twice as long.
+
+Two facts fall out of this, and you'll use both in the lab:
+
+- **A dot product of 0 means a right angle.** No lengths or angles need computing. `(3, 1) · (-1, 3) = -3 + 3 = 0`, so those two are at right angles. The word for this is **orthogonal**.
+- **The dot product gives a shadow.** The shadow of `a` on the line through `b`, called the **projection**, is `b` scaled by `(a · b) ÷ (b · b)`. For `a = (3, 4)` and `b = (1, 0)` that's `3 × (1, 0)`, which is `(3, 0)`: the part of `a` that lies along `b`.
+
+## Try it
+
+Type numbers into the boxes and the picture and every result follow. The numbers are rounded for display, to two places for most rows.
+
+<VectorLab />
+
+<Callout kind="trap">
+The vector `(0, 0)` has a dot product of 0 with everything. That doesn't put it at right angles to everything: it has no length, so it has no direction, and there's no angle to measure. Code that computes a cosine divides by both lengths, so with a zero vector it divides by zero. Whoever writes that code has to decide what happens then. This lab prints "undefined". Try it: set `b` to `(0, 0)` and add a line to the program further down that takes the cosine of a list of zeros.
+</Callout>
+
+## Reach: what two arrows can build
+
+Steps 3 and 4 of the mission were about one question: starting from two arrows, which points can you reach by scaling each one and adding the results?
+
+An expression like `s × a + t × b` is called a **linear combination** of `a` and `b`. The set of every point you can reach that way is their **span**.
+
+- If `a` and `b` don't lie along one line, their span is the whole plane. Any point at all is some amount of `a` plus some amount of `b`. A set like that, with nothing spare, is a **basis**: a set of directions that every other vector can be built from. The usual basis is `(1, 0)` and `(0, 1)`, and that's what coordinates are: `(5, 5)` means 5 of the first plus 5 of the second.
+- If `b` is a multiple of `a`, the second arrow adds nothing new, and the span is a single line. That includes a negative multiple: two arrows pointing opposite ways lie along one line. The two are called **linearly dependent**. Vectors where none can be built from the others are **linearly independent**.
+
+This matters well beyond arrows. It's the same question as "does this set of equations have a solution?", which the [next lesson](/learn/math/matrices/) picks up.
+
+## More than two numbers
+
+Nothing above needed the picture. Adding, scaling, length, the dot product and the cosine all work the same way on lists of 3 numbers, or 300. You can't draw 300 dimensions, but the arithmetic doesn't care, and "the angle between two lists" still means the angle whose cosine is the dot product over the lengths.
+
+That's how the word vectors work. Here's a toy version. The numbers are invented, three per word, and each position has a meaning we chose: how royal, how male, how female. A trained model has hundreds of positions, none of them labelled, and its numbers come from text. So this shows the arithmetic, and it isn't evidence that the real thing works.
+
+<CodeLab code={`def dot(a, b):
+    total = 0
+    for i in range(len(a)):
+        total += a[i] * b[i]
+    return total
+
+def length(a):
+    return dot(a, a) ** 0.5
+
+def cosine(a, b):
+    return dot(a, b) / (length(a) * length(b))
+
+# Invented numbers: [royal, male, female]
+words = {
+    "king":  [0.9, 0.8, 0.1],
+    "queen": [0.9, 0.1, 0.8],
+    "man":   [0.1, 0.9, 0.1],
+    "woman": [0.1, 0.1, 0.9],
+    "apple": [0.0, 0.2, 0.2],
+}
+
+target = []
+for i in range(3):
+    target.append(words["king"][i] - words["man"][i] + words["woman"][i])
+print("king - man + woman =", [round(x, 2) for x in target])
+
+for name in words:
+    if name not in ["king", "man", "woman"]:
+        print(name, round(cosine(target, words[name]), 3))
+`} />
+
+The target comes out as `[0.9, 0.0, 0.9]`: royal, not male, female. Its cosine with `queen` is 0.995 and with `apple` is 0.5. Like the paper, the loop skips the three words in the question.
+
+Try two changes. Remove the `round` calls and see what the subtraction really leaves in the middle position. Then make `apple` ten times longer, `[0.0, 2.0, 2.0]`, and check that its cosine doesn't move. Length is divided out.
+
+<Callout kind="real">
+Comparing by cosine is what a **vector database** does. A model turns each document into a vector, called an embedding, and a search for a question returns the documents whose vectors have the highest cosine with the question's vector. [Run your own model](/learn/llm/run-your-own/) sets one up, and the `"distance":"Cosine"` in its configuration is this lesson's formula. [Attention](/learn/llm/attention/) starts from plain dot products, one for each pair of words, to decide how much one word should look at another. What the toy above leaves out is everything hard: where the numbers come from, and searching millions of vectors without comparing against every one.
+</Callout>
+
+## Mixing two vectors, and a curve from nothing else
+
+Take two points `a` and `b` and a number `t` from 0 to 1. The vector `(1 - t) × a + t × b` is a point on the straight line between them: `t = 0` is `a`, `t = 1` is `b`, and `t = 0.5` is halfway. This is a linear combination where the two amounts add up to 1, and it's called **linear interpolation**.
+
+Do it twice and you get a curve. Take three points. Mix the first with the second, mix the second with the third, then mix those two results, all with the same `t`. As `t` runs from 0 to 1, the final point traces a smooth curve that starts at the first point, ends at the third and bends towards the middle one. That's a **Bézier curve**. Pomax's free primer puts it this way: "Bézier curves are the result of linear interpolations". Font outlines are made of them, and so are the curves in SVG pictures and drawing programs.
+
+<CodeLab code={`def mix(a, b, t):
+    return [(1 - t) * a[i] + t * b[i] for i in range(len(a))]
+
+start, pull, end = [0, 0], [2, 4], [4, 0]
+for t in [0, 0.25, 0.5, 0.75, 1]:
+    first = mix(start, pull, t)
+    second = mix(pull, end, t)
+    print(t, mix(first, second, t))
+`} />
+
+The curve passes through `[2.0, 2.0]` at the halfway mark. It never reaches the middle point `[2, 4]`: that point only pulls.
+
+<GoDeeper title="Definitions, the cosine formula, and where projection leads">
+For vectors `a` and `b` with `n` entries each, the dot product is `a · b = a₁b₁ + a₂b₂ + ... + aₙbₙ`, and the length (or **norm**) is `|a| = √(a · a)`.
+
+The geometric fact is `a · b = |a| |b| cos θ`, where `θ` is the angle between them. In two dimensions this follows from the law of cosines applied to the triangle with sides `a`, `b` and `a - b`. In more dimensions it's taken as the definition of the angle, and the Cauchy-Schwarz inequality, `|a · b| ≤ |a| |b|`, is what guarantees the cosine stays between -1 and 1.
+
+A set of vectors `v₁, ..., vₖ` is **linearly independent** if the only way to get `c₁v₁ + ... + cₖvₖ = 0` is with every `c` equal to 0. Their **span** is the set of all their linear combinations. A **basis** of a space is a linearly independent set whose span is the whole space, and every basis of the same space has the same number of vectors, which is the space's **dimension**.
+
+The projection of `a` onto `b` is `((a · b) / (b · b)) b`. What's left over, `a` minus its projection, is orthogonal to `b`. That makes the projection the closest point to `a` on the line through `b`. The same idea with a whole set of directions in place of one line gives **least squares**: the best fit of a line to data is a projection.
+
+De Casteljau's method for a Bézier curve with any number of control points is the repeated mixing shown above, continued until one point is left. Written out for three points it's `(1 - t)² P₀ + 2t(1 - t) P₁ + t² P₂`. The primer's history: Pierre Bézier published in 1962 while working for Renault, and Paul de Casteljau "began investigating the nature of these curves in 1959 while working at Citroën" and didn't publish.
+</GoDeeper>
+
+<Quiz
+  id="math-vectors-1"
+  q="Two vectors have a dot product of 0, and neither is (0, 0). What do you know?"
+  options={["They are the same length", "They are at right angles", "One is a multiple of the other"]}
+  answer={1}
+  explain="The cosine of the angle is the dot product divided by both lengths, so a dot product of 0 gives a cosine of 0, which is a right angle. Their lengths can be anything. If one were a multiple of the other, the cosine would be 1 or -1."
+/>
+
+<Quiz
+  id="math-vectors-2"
+  q="A search system compares documents by cosine. One document's vector is (2, 1). Another's is (20, 10). How do they compare?"
+  options={["The second is ten times more relevant", "They count as identical in direction: the cosine between them is 1, because cosine ignores length", "They can't be compared, because the lengths differ"]}
+  answer={1}
+  explain="(20, 10) is 10 × (2, 1), so they point the same way and the cosine is 1. Dividing by both lengths removes the length. That's the point of using cosine: a long document and a short one about the same thing should match."
+/>
+
+<Quiz
+  id="math-vectors-3"
+  q="You have a = (2, 4) and b = (1, 2), and you may scale each and add them. Which points can you reach?"
+  options={["Every point on the plane", "Only points on one line through the origin, because b is half of a and adds no new direction", "Only (3, 6)"]}
+  answer={1}
+  explain="b is a multiple of a, so every combination s × a + t × b is some multiple of (1, 2). The two are linearly dependent and their span is a line. Two arrows that don't lie along one line would reach the whole plane."
+/>
+
+## What to remember
+
+- A vector is a list of numbers. With two numbers you can draw it as an arrow, and the arithmetic is the same with 300.
+- Add place by place. Scaling changes length and keeps the arrow on its line. A negative amount turns it round.
+- The dot product multiplies place by place and adds. Zero means a right angle.
+- Cosine is the dot product divided by both lengths. It compares direction and ignores length, which is why searches for meaning use it.
+- Two arrows that don't lie along one line reach the whole plane. Two along one line, pointing the same way or opposite ways, reach only that line.
+- A vector of all zeros has no direction. Code that takes its cosine divides by zero.

@@ -1,0 +1,142 @@
+---
+// The lab for math/modular-arithmetic: add, multiply and raise to powers on a clock of any
+// size from 2 to 60. All the arithmetic is src/lib/math/modular.ts, in exact whole numbers.
+// (ClockLab.astro is a different thing: the flip-flop clock of the computer trail.)
+import '../styles/widgets.css';
+---
+<div class="widget card mlab" data-mlab>
+  <div class="widget-head">
+    <strong>Mod Clock Lab</strong>
+    <span class="pill info">arithmetic where only the remainder counts</span>
+  </div>
+  <div class="mc-grid">
+    <div class="mc-main">
+      <div class="controls">
+        <label>Clock size <input type="number" data-m value="12" min="2" max="60" step="1" /></label>
+        <label>Operation
+          <select data-op>
+            <option value="add">add</option>
+            <option value="times">times</option>
+            <option value="power">power</option>
+          </select>
+        </label>
+      </div>
+      <div class="controls">
+        <label>First number <input type="number" data-a value="9" min="0" max="1000000" step="1" /></label>
+        <label>Second number <input type="number" data-b value="5" min="0" max="1000000" step="1" /></label>
+        <button class="btn small primary" type="button" data-calc>Calculate</button>
+      </div>
+      <div class="mc-face">
+        <svg data-face viewBox="0 0 220 220" role="img" aria-labelledby="mc-face-title">
+          <title id="mc-face-title" data-face-title>A clock face. Nothing calculated yet.</title>
+        </svg>
+        <div class="mc-text">
+          <p class="mc-result" data-result role="status">Nothing calculated yet.</p>
+          <p class="mc-work" data-work></p>
+        </div>
+      </div>
+      <p class="mc-extra" data-extra></p>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { MOD_MISSION } from '../lib/math/discrete-missions.ts';
+  import { calc, gcd, inverse, MAX_M, MAX_VALUE, mod, modPow, powerCycle, timesRow, type Op } from '../lib/math/modular.ts';
+  import { mountMission } from '../lib/ui.ts';
+
+  const SVG = 'http://www.w3.org/2000/svg';
+  const svgEl = (tag: string, attrs: Record<string, string>, text?: string) => {
+    const e = document.createElementNS(SVG, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  const fmt = (n: bigint) => n.toLocaleString('en-GB');
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-mlab]')) {
+    const q = <T extends Element = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = MOD_MISSION.setup();
+    const refresh = mountMission(q('[data-mission-panel]'), MOD_MISSION, () => state);
+    const face = q<SVGSVGElement>('[data-face]'), title = q('[data-face-title]');
+    const result = q('[data-result]'), work = q('[data-work]'), extra = q('[data-extra]');
+    const whole = (sel: string, lo: number, hi: number) => {
+      const box = q<HTMLInputElement>(sel), v = Number(box.value);
+      return box.value.trim() !== '' && Number.isInteger(v) && v >= lo && v <= hi ? BigInt(v) : null;
+    };
+
+    // Drawn only when Calculate is pressed. The marks hold no state and take no clicks.
+    const draw = (m: bigint, start: bigint, end: bigint, words: string) => {
+      const n = Number(m);
+      for (const old of [...face.children]) if (old !== title) old.remove();
+      face.append(svgEl('circle', { cx: '110', cy: '110', r: '88', class: 'mc-ring' }));
+      const every = n <= 24 ? 1 : n <= 48 ? 2 : 5;
+      for (let i = 0; i < n; i++) {
+        const angle = (i / n) * 2 * Math.PI - Math.PI / 2, x = 110 + 88 * Math.cos(angle), y = 110 + 88 * Math.sin(angle);
+        const kind = BigInt(i) === end ? 'mc-end' : BigInt(i) === start ? 'mc-start' : 'mc-dot';
+        face.append(svgEl('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r: kind === 'mc-dot' ? '3' : '7', class: kind }));
+        if (i % every === 0 || kind !== 'mc-dot') face.append(svgEl('text', { x: (110 + 104 * Math.cos(angle)).toFixed(1), y: (110 + 104 * Math.sin(angle) + 4).toFixed(1), class: 'mc-num', 'text-anchor': 'middle' }, String(i)));
+      }
+      face.append(svgEl('text', { x: '110', y: '118', class: 'mc-big', 'text-anchor': 'middle' }, String(end)));
+      title.textContent = `A clock face with ${n} positions, numbered 0 to ${n - 1}. ${words}`;
+    };
+
+    q('[data-calc]').addEventListener('click', () => {
+      const m = whole('[data-m]', 2, MAX_M), a = whole('[data-a]', 0, MAX_VALUE), b = whole('[data-b]', 0, MAX_VALUE);
+      if (m === null || a === null || b === null) {
+        result.textContent = `Not calculated: the clock size has to be a whole number from 2 to ${MAX_M}, and both numbers whole numbers from 0 to ${MAX_VALUE.toLocaleString('en-GB')}.`;
+        work.textContent = '';
+        extra.textContent = '';
+        return;
+      }
+      const op = q<HTMLSelectElement>('[data-op]').value as Op;
+      const c = calc(op, m, a, b);
+      state.calcs.push(c);
+      const sign = op === 'add' ? '+' : op === 'times' ? '×' : '^';
+      result.textContent = `${fmt(a)} ${sign} ${fmt(b)} lands on ${c.result} on a clock of ${m}.`;
+      work.textContent = c.full === null
+        ? `The full number is not shown, and is never needed: the remainder is taken after every multiplication. ${modPow(a, b, m).steps.length} rounds of repeated squaring were enough.`
+        : `${fmt(a)} ${sign} ${fmt(b)} = ${fmt(c.full)}, and ${fmt(c.full)} = ${fmt(c.full / m)} × ${m} + ${c.result}. ${c.full / m === 0n ? 'No full laps' : c.full / m === 1n ? 'One full lap' : `${fmt(c.full / m)} full laps`}, then ${c.result} more.`;
+      if (op === 'add') {
+        extra.textContent = `Both numbers can be reduced first: ${fmt(a)} is ${mod(a, m)} and ${fmt(b)} is ${mod(b, m)} on this clock, and ${mod(a, m)} + ${mod(b, m)} lands on ${mod(mod(a, m) + mod(b, m), m)} too.`;
+      } else if (op === 'times') {
+        const row = timesRow(a, m), inv = inverse(a, m), g = gcd(a, m);
+        const shown = row.map((v) => (v === 1n ? '[1]' : String(v))).join(' ');
+        extra.textContent = `${fmt(a)} × 1, ${fmt(a)} × 2, ... up to ${fmt(a)} × ${m - 1n}, each reduced: ${shown}. `
+          + (mod(a, m) === 0n ? `${fmt(a)} is 0 on this clock, so every product is 0.`
+            : inv !== null ? `A 1 appears, at ${fmt(a)} × ${inv}. So multiplying by ${inv} undoes multiplying by ${fmt(a)}: ${inv} is its inverse on this clock.`
+              : `No 1 appears, so nothing undoes multiplying by ${fmt(a)} here. The reason: ${fmt(a)} and ${m} share the factor ${g}, so every product is a multiple of ${g}, and 1 is not.`);
+      } else {
+        const cyc = powerCycle(a, m);
+        const list = cyc.values.length <= 30 ? cyc.values.join(', ') : `${cyc.values.slice(0, 30).join(', ')}, ...`;
+        extra.textContent = `The powers ${fmt(a)}^1, ${fmt(a)}^2, ... on this clock: ${list}. `
+          + (cyc.start === 0 ? `Then it starts again: the pattern repeats every ${cyc.period}.` : `After the first ${cyc.start}, the pattern repeats every ${cyc.period}.`);
+      }
+      draw(m, mod(a, m), c.result, `Marked: ${mod(a, m)}, where the first number sits, and ${c.result}, the answer.`);
+      refresh();
+    });
+    draw(12n, 9n, 9n, 'Nothing calculated yet. Marked: 9.');
+    refresh();
+  }
+</script>
+
+<style is:global>
+  .mlab .mc-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  @media (min-width: 1000px) { .mlab .mc-grid { grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr); } }
+  .mlab .mc-main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
+  .mlab input[type="number"] { width: 6.5em; }
+  .mlab .mc-face { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-items: center; }
+  @media (min-width: 560px) { .mlab .mc-face { grid-template-columns: 220px minmax(0, 1fr); } }
+  .mlab .mc-face svg { width: 100%; max-width: 220px; height: auto; justify-self: center; }
+  .mlab .mc-ring { fill: none; stroke: var(--line-2); stroke-width: 2; }
+  .mlab .mc-dot { fill: var(--muted); }
+  /* The answer is also the big number in the middle and in the words beside the clock, so the two marks never rely on colour alone. */
+  .mlab .mc-start { fill: var(--panel); stroke: var(--sky); stroke-width: 3; }
+  .mlab .mc-end { fill: var(--bamboo); stroke: var(--bamboo); stroke-width: 3; }
+  .mlab .mc-num { font: 9px var(--sans); fill: var(--ink-2); }
+  .mlab .mc-big { font: 700 30px var(--sans); fill: var(--ink); }
+  .mlab .mc-text { min-width: 0; display: grid; gap: 6px; }
+  .mlab .mc-result { margin: 0; font-size: 1.05rem; font-weight: 700; overflow-wrap: anywhere; }
+  .mlab .mc-work, .mlab .mc-extra { margin: 0; font-size: 0.88rem; overflow-wrap: anywhere; }
+</style>

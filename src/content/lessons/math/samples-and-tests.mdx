@@ -1,0 +1,223 @@
+---
+title: Samples, confidence and the A/B test
+summary: A small change to Bing's ad headlines sat in a queue for more than six months, and an experiment then showed it was worth over $100 million a year in the United States alone. The same method, used carelessly, finds winners that aren't there. Learn what a confidence interval and a p-value really say, and run thousands of experiments to watch both hold and fail.
+minutes: 26
+xp: 60
+tiers: [browser]
+builds_on: [math/describing-data]
+sources:
+  - title: Kohavi and Thomke - The Surprising Power of Online Experiments (Harvard Business Review, September-October 2017)
+    url: https://hbr.org/2017/09/the-surprising-power-of-online-experiments
+  - title: Evan Miller - How Not To Run an A/B Test (2010)
+    url: https://www.evanmiller.org/how-not-to-run-an-ab-test.html
+  - title: Greenland and others - Statistical tests, P values, confidence intervals, and power, a guide to misinterpretations (European Journal of Epidemiology, 2016, open access)
+    url: https://pmc.ncbi.nlm.nih.gov/articles/PMC4877414/
+  - title: American Statistical Association - release of its Statement on Statistical Significance and P-Values (7 March 2016)
+    url: https://www.amstat.org/asa/files/pdfs/p-valuestatement.pdf
+  - title: NIST/SEMATECH e-Handbook of Statistical Methods - What are confidence intervals?
+    url: https://www.itl.nist.gov/div898/handbook/prc/section1/prc14.htm
+  - title: MIT OpenCourseWare 18.05 - Null Hypothesis Significance Testing I (class 17 reading)
+    url: https://ocw.mit.edu/courses/18-05-introduction-to-probability-and-statistics-spring-2022/mit18_05_s22_class17-prep-b.pdf
+  - title: MIT OpenCourseWare 18.05 - Maximum Likelihood Estimates (class 10 reading)
+    url: https://ocw.mit.edu/courses/18-05-introduction-to-probability-and-statistics-spring-2022/mit18_05_s22_class10-prep-b.pdf
+  - title: MIT OpenCourseWare 18.05 - Confidence intervals based on normal data (class 22 reading)
+    url: https://ocw.mit.edu/courses/18-05-introduction-to-probability-and-statistics-spring-2022/mit18_05_s22_class22-prep.pdf
+  - title: MIT OpenCourseWare 18.05 - Comparison of frequentist and Bayesian inference (class 20 reading)
+    url: https://ocw.mit.edu/courses/18-05-introduction-to-probability-and-statistics-spring-2022/mit18_05_s22_class20-prep.pdf
+---
+
+"In 2012 a Microsoft employee working on Bing had an idea about changing the way the search engine displayed ad headlines." So begins an article by Ron Kohavi and Stefan Thomke. Building the idea would take an engineer a few days, but it was one of hundreds, and "the program managers deemed it a low priority. So it languished for more than six months", until an engineer ran a simple experiment: show the new headlines to some users, the old ones to the rest, and compare. The article's account of the result: the change "had increased revenue by an astonishing 12%", which "on an annual basis would come to more than $100 million in the United States alone".
+
+Nobody had been able to tell by looking. An experiment could. That is the case for the **A/B test**.
+
+Here is the case for caution. Evan Miller, in a 2010 article that every team running these tests should read, described what happens when you watch an experiment's dashboard and stop as soon as it says "significant". For one such setup he calculates how often you would be fooled when the two versions are in fact identical, and it isn't the 5% you were promised: "Try 26.1%".
+
+Both stories are about the same thing: a sample stands in for a population, and you need to know how far to trust it.
+
+## A sample is not the population
+
+Your site's conversion rate, over every visitor it will ever have, is a fixed number that you can't see. It's a **parameter** of the population. What you have is a **sample**: this week's 1,000 visitors, of whom 100 bought. The sample proportion, 10%, is a **statistic**, and you use it as a **point estimate** of the parameter: a single best guess.
+
+Two different things can make that guess wrong.
+
+- **Bias**: the sample isn't like the population. If this week had a sale on, or you only counted visitors on phones, no amount of data fixes it. An A/B test deals with bias between its two groups by assigning each visitor to A or B at random, so the groups differ in nothing but the page, apart from chance.
+- **Chance**: even a fair sample of 1,000 won't contain exactly the population's share of buyers. This part can be measured, and the rest of the lesson measures it.
+
+## How far off, typically?
+
+Each visitor either buys or doesn't: an indicator with some unknown probability p. [The lesson on random variables](/learn/math/random-variables/) gave its variance, p(1 - p), and said the average of n independent ones wobbles with a standard deviation of that variance's square root over the square root of n. So the sample proportion has **standard error**
+
+```text
+SE = square root of ( p (1 - p) / n )
+```
+
+You don't know p, so you plug in your estimate. With 100 buyers in 1,000, SE is the square root of 0.1 × 0.9 / 1000, which is 0.0095: about one percentage point. And by the central limit theorem, the sample proportion is roughly normally distributed around the truth, so it lands within 1.96 standard errors of it about 95% of the time.
+
+## A confidence interval
+
+Turn that around and you get an interval: estimate ± 1.96 × SE. For 100 in 1,000 that's 8.1% to 11.9%, and it's called a **95% confidence interval**.
+
+What does the 95% mean? This is one of the most misread ideas in statistics, so here is the meaning in the words of people who have catalogued the misreadings (Greenland and six co-authors, in the sources): "If one calculates, say, 95 % confidence intervals repeatedly in valid applications, 95 % of them, on average, will contain (i.e., include or cover) the true effect size." NIST's handbook says the same: if a population is sampled on numerous occasions, "the resulting intervals would bracket the true population parameter in approximately 95 % of the cases."
+
+The 95% is a property of the recipe, over many uses. It is not a statement about the one interval in front of you.
+
+<Callout kind="trap" title="'There's a 95% chance the true rate is between 8.1% and 11.9%'">
+That sentence is the natural reading and it's wrong. The same paper lists it as a misinterpretation: "The specific 95 % confidence interval presented by a study has a 95 % chance of containing the true effect size." Their reply begins "No!", and goes on: an observed interval either contains the true value or it doesn't, and "the 95 % refers only to how often 95 % confidence intervals computed from very many studies would contain the true size if all the assumptions used to compute the intervals were correct". The MIT notes on confidence intervals carry the same warning: "the confidence level is never a probability that the unknown parameter is in the specific confidence interval computed from the given data."
+
+The true rate isn't random in this way of thinking. It's fixed and unknown. The interval is the random thing: a different sample would have given a different one. The lab draws 100 of them so you can see it.
+</Callout>
+
+## A test, and what a p-value is
+
+Now compare two pages. A got 100 buyers in 1,000 visitors and B got 120 in 1,000. B looks better by two points. Could that be chance?
+
+A significance test answers a narrow question. Start from a **null hypothesis**, the dull explanation: here, that A and B convert at the same rate and the gap is the luck of who visited. Then ask how surprising your data would be if that were true.
+
+The answer is the **p-value**. Greenland and colleagues define it with care: "the probability that the chosen test statistic would have been at least as large as its observed value if every model assumption were correct, including the test hypothesis." In this case: if the pages really were identical, how often would two samples of 1,000 differ by two points or more, in either direction?
+
+The usual calculation measures the gap in standard errors, giving a z-score, and looks up how often a normal variable lands that far out.
+
+<CodeLab code={`def interval(buyers, visitors):
+    p = buyers / visitors
+    se = (p * (1 - p) / visitors) ** 0.5
+    return round(100 * (p - 1.96 * se), 1), round(100 * (p + 1.96 * se), 1)
+
+print(interval(100, 1000))
+print(interval(10, 100))
+print(interval(1000, 10000))
+
+def z_score(buyers_a, n_a, buyers_b, n_b):
+    # If the pages are the same there is one shared rate: estimate it from everyone.
+    shared = (buyers_a + buyers_b) / (n_a + n_b)
+    se = (shared * (1 - shared) * (1 / n_a + 1 / n_b)) ** 0.5
+    return (buyers_b / n_b - buyers_a / n_a) / se
+
+z = z_score(100, 1000, 120, 1000)
+print(round(z, 2), "beyond 1.96?", abs(z) > 1.96)
+z = z_score(500, 5000, 600, 5000)
+print(round(z, 2), "beyond 1.96?", abs(z) > 1.96)
+`} />
+
+For 100 against 120 the z-score is 1.43, and the p-value that goes with it is 0.153: identical pages would produce a gap at least this big about 15% of the time. By the common convention, a result is called **statistically significant** when p is under 0.05, which for this test means a z-score beyond 1.96. This one isn't. The same two-point gap with 5,000 visitors per page gives z = 3.20, and that is.
+
+The first three lines of output are also worth a look. The same 10% from 100, 1,000 and 10,000 visitors gives intervals of ±5.9, ±1.9 and ±0.6 points: a hundred times the data for a tenth of the width.
+
+## Try it
+
+In the lab you are in a position no real experimenter is ever in: you set the truth. Page A always converts 10% of its visitors. You choose what B really does, then watch what experiments conclude.
+
+<ABTestLab />
+
+## What you saw
+
+**The 5% is a false-alarm rate you agreed to.** With identical pages and one look at the end, the long-run share of "significant" results at 1,000 visitors per page is 5.0%. That is what the threshold means. It's called the **significance level**, or the rate of **type I errors**: rejecting a null hypothesis that was true.
+
+**Peeking breaks the agreement.** Check ten times and stop at the first p under 0.05, and identical pages come out "significant" 19.4% of the time. This is Miller's point: "Repeated significance testing always increases the rate of false positives". Each look is another chance for luck to cross the line, and you only need it to cross once. His remedy is plain: "Decide on a sample size in advance and wait until the experiment is over".
+
+**Not significant is not "no effect".** When B really was better, 12% against 10%, an honest test with 1,000 visitors per page found it only 29.8% of the time. The chance of detecting a real effect of a given size is the test's **power**, and missing one is a **type II error**. With 5,000 visitors per page the power is 89.2%. Miller gives a rule of thumb for choosing the sample size before you start: 16 times the variance, divided by the square of the difference you want to be able to detect. Here that's 16 × 0.09 / 0.02² = 3,600 per page, and the exact power of this lesson's test at that size works out to 77.5%. Miller's page doesn't say what power the rule aims for. Worked through with the normal curve, it gives about 80% when both pages have the variance you put in. It comes out a little under here because 0.09 is page A's variance, 0.1 × 0.9, and page B's is larger: 0.12 × 0.88 = 0.1056.
+
+**Significant is not "big" or "important" either.** With enough visitors, a difference too small to matter will be significant. Always read the interval for the difference as well as the p-value: it tells you how big the effect plausibly is.
+
+In March 2016 the American Statistical Association issued a statement on all this. Its president called it "the first time that the community of statisticians, as represented by the ASA Board of Directors, has issued a statement to address these issues". Three of its six principles, word for word:
+
+- "P-values do not measure the probability that the studied hypothesis is true, or the probability that the data were produced by random chance alone."
+- "Scientific conclusions and business or policy decisions should not be based only on whether a p-value passes a specific threshold."
+- "A p-value, or statistical significance, does not measure the size of an effect or the importance of a result."
+
+<Callout kind="trap" title="'p = 0.03, so there's a 97% chance B is better'">
+A p-value is P(data this extreme, given no difference). The sentence above claims P(a difference, given this data). That is the swap the [lesson on chance](/learn/math/chance/) warned about: "given" only runs one way, and P(A given B) is not P(B given A). To go from one to the other you would need a base rate, here how often ideas like this one really work, and the p-value doesn't contain it. Count it out: test 1,000 ideas of which 50 really work, with a test that finds 30% of real effects. You get 15 true "significant" results, and 5% of the 950 duds give about 48 false ones. Three "significant" results in four are then false alarms. (The [Bayes lesson](/learn/math/bayes/) is about this kind of sum.)
+</Callout>
+
+## The best single guess: maximum likelihood
+
+Why is "100 out of 1,000" the natural estimate of p in the first place? One answer is the **maximum likelihood estimate**, which the MIT notes define by the question it answers: "For which parameter value does the observed data have the biggest probability?"
+
+Say 7 of 20 visitors bought. For any candidate p, the probability of exactly that happening is proportional to p^7 × (1 - p)^13. Try every candidate and keep the best.
+
+<CodeLab code={`best_p = 0
+best_likelihood = 0
+for step in range(1, 100):
+    p = step / 100
+    likelihood = p ** 7 * (1 - p) ** 13
+    if likelihood > best_likelihood:
+        best_likelihood = likelihood
+        best_p = p
+print(best_p)
+
+# How much less likely the data is under a few other candidates, compared with the best.
+for p in [0.1, 0.2, 0.35, 0.5, 0.7]:
+    print(p, round(p ** 7 * (1 - p) ** 13 / best_likelihood, 3))
+`} />
+
+The peak is at 0.35, which is 7/20: for a proportion, the maximum likelihood estimate is the sample proportion. The second half of the output shows why one number isn't enough. p = 0.2 and p = 0.5 make the data less likely than 0.35 does, but not wildly so. The interval is the honest companion to the point.
+
+Maximum likelihood listens to nothing but the data. Seven buyers in 20 visitors says 35%, even if every page you ran before converted near 10%. If you hold a belief like that before you look, you can write it down as a **prior**: a weight for each candidate p. Score each candidate by likelihood × prior and keep the best. That is the **maximum a posteriori** estimate, or **MAP**. Maximum likelihood picks the p that makes the data most probable. MAP picks the p that is most probable given the data and what you believed beforehand.
+
+The prior below is p^2 × (1 - p)^18, which peaks at 10%. It has the shape of the likelihood of 2 buyers in 20 visitors, so it acts like 20 imagined visitors seen before the real ones.
+
+<CodeLab code={`def best(buyers, visitors, prior_buyers, prior_visitors):
+    best_p = 0
+    best_score = 0
+    for step in range(1, 1000):
+        p = step / 1000
+        likelihood = p ** buyers * (1 - p) ** (visitors - buyers)
+        # With 0 and 0 the prior is 1 for every p: a flat prior, no belief at all.
+        prior = p ** prior_buyers * (1 - p) ** (prior_visitors - prior_buyers)
+        if likelihood * prior > best_score:
+            best_score = likelihood * prior
+            best_p = p
+    return best_p
+
+print("7 of 20:   maximum likelihood", best(7, 20, 0, 0), "MAP", best(7, 20, 2, 20))
+print("70 of 200: maximum likelihood", best(70, 200, 0, 0), "MAP", best(70, 200, 2, 20))
+`} />
+
+With 20 real visitors the prior drags the estimate from 0.35 down to 0.225, which is 9 buyers in 40: the real and the imagined visitors pooled. With 200 real visitors, and the same 35% of them buying, it only reaches 0.327, which is 72 in 220. A prior matters most when data is scarce, and plenty of data outvotes it. With a flat prior, MAP and maximum likelihood are the same estimate, as the first number on each line shows.
+
+<Callout kind="real" title="What the lab leaves out, and one thing it shows about itself">
+The lab's visitors are independent, each page's rate never changes, and there is one outcome. Real experiments have returning visitors, weekday and weekend behaviour, a novelty effect when something changes, and dozens of metrics. That last one is peeking in another form: check 20 unrelated metrics at the 5% level and, if nothing at all has changed, the chance that at least one comes up "significant" is 1 - 0.95^20, which is 64%.
+
+The lab is also honest about the textbook interval used in this lesson. Press "Draw 100 intervals" with 200 visitors and read the exact line: the "95%" interval contains the truth 92.7% of the time at that size. With 20 visitors it would be 87.6%. The recipe leans on the normal approximation, which is rough for small samples and rates far from 50%. Better recipes exist; one called the Wilson interval manages 95.6% in the 200-visitor case. The label on an interval is a claim about a method under assumptions, and it can be checked.
+</Callout>
+
+<GoDeeper title="Bayesian and frequentist, MAP, and where the 1.96 comes from">
+**Two schools.** Everything in this lesson is **frequentist**: probabilities are long-run frequencies of data, and the unknown rate is a fixed number, so it makes no sense to give it a probability. The MIT notes summarise this school as one that "only uses conditional distributions of data given specific hypotheses". The **Bayesian** school "models uncertainty by a probability distribution over hypotheses": you start with a prior for the rate, apply Bayes' rule to the data, and get a posterior. A Bayesian *can* say "there's a 95% chance the rate is in this range", at the price of having chosen a prior, which, as the notes say, "may vary from one investigator to another". Neither is the correct one. They answer different questions, and the common mistake is to compute a frequentist answer and read it as a Bayesian one.
+
+**MAP.** The MAP estimate you computed above is the Bayesian's point estimate. Bayes' rule says the probability of p given the data is proportional to likelihood × prior, which is why maximising that product finds the most probable p. For the prior used above there is a formula, so no search is needed: with k buyers in n visitors and a prior shaped like a buyers in b visitors, the peak is at (k + a) / (n + b). The [lesson on regression](/learn/math/correlation-and-regression/) meets the same idea again, where a prior on a line's coefficients turns into a penalty on their size.
+
+**The 1.96.** It is the point on the standard normal curve with 2.5% of the area beyond it on each side, leaving 95% between -1.96 and 1.96. For a 99% interval the multiplier is 2.58. For small samples of measurements, where the standard deviation is itself estimated, the multiplier comes from a slightly wider curve called Student's t.
+
+**One-sided and two-sided.** This lesson's p-values count gaps in either direction as "at least this extreme". Counting one direction only halves the p-value when the result falls on the side you named (and leaves it above a half when it falls on the other), which is a decision to make before looking, for the same reason as the sample size.
+</GoDeeper>
+
+<Quiz
+  id="math-tests-1"
+  q="An A/B test gives p = 0.03. Which statement is correct?"
+  options={["There is a 97% chance that B is really better than A", "If the two pages truly performed the same, a difference at least this large would turn up about 3% of the time", "The difference between the pages is 3%"]}
+  answer={1}
+  explain="A p-value is computed assuming no difference, so it can't be the probability of no difference. The ASA's second principle says exactly this. And it says nothing about the size of the effect: for that, read the interval."
+/>
+
+<Quiz
+  id="math-tests-2"
+  q="A report says: 'conversion rate 10%, 95% confidence interval 8.1% to 11.9%'. What does the 95% describe?"
+  options={["The chance that the true rate is between 8.1% and 11.9%", "The method: used on many samples, intervals built this way contain the true rate about 95% of the time", "The share of visitors whose behaviour was between 8.1% and 11.9%"]}
+  answer={1}
+  explain="The true rate is a fixed number, so this particular interval either contains it or doesn't. The 95% is how often the recipe succeeds across many uses, and only if its assumptions hold. In the lab, most of the 100 intervals crossed the true line and a few missed it, and nothing but knowing the truth could tell you which."
+/>
+
+<Quiz
+  id="math-tests-3"
+  q="Your test was planned for 5,000 visitors per page. After 1,500, the dashboard shows p = 0.04 in favour of the new page. What should you do?"
+  options={["Stop and ship it: it's significant", "Keep going to 5,000 as planned. Stopping at the first significant look turns a 5% false-alarm rate into something far higher", "Restart the test and stop the next time p goes under 0.05"]}
+  answer={1}
+  explain="With ten looks and stop-at-first-success, identical pages are declared different about 19% of the time in the lab's setup. The 5% only holds for the test you planned in advance. Restarting until you get the answer you like is the same mistake with more steps."
+/>
+
+## What to remember
+
+- A sample estimate is off for two reasons: bias, which more data doesn't fix, and chance, which shrinks with the square root of the sample size.
+- A 95% confidence interval comes from a method that captures the truth 95% of the time. It is not a 95% probability about the one interval you have.
+- A p-value is the chance of data at least this extreme if there were no effect. It is not the chance that there is no effect.
+- Not significant doesn't mean no effect, and significant doesn't mean large. Read the interval.
+- Decide the sample size before you start, and don't stop early because it looks good.

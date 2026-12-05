@@ -1,0 +1,256 @@
+---
+title: Correlation, regression and the line through the noise
+summary: Four datasets have the same means, the same correlation and the same best-fit line, and their pictures have nothing in common. Learn what a correlation measures, how least squares chooses a line, why the method is called regression, and how to tell a model that has learned from one that has memorised.
+minutes: 26
+xp: 60
+tiers: [browser]
+builds_on: [math/describing-data]
+sources:
+  - title: R documentation - the anscombe dataset, citing Anscombe (1973)
+    url: https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/anscombe.html
+  - title: F. J. Anscombe - Graphs in Statistical Analysis (The American Statistician, volume 27 number 1, February 1973), scanned copy
+    url: https://www.sjsu.edu/faculty/gerstman/StatPrimer/anscombe1973.pdf
+  - title: R source - the anscombe data
+    url: https://raw.githubusercontent.com/wch/r-source/trunk/src/library/datasets/data/anscombe.R
+  - title: NIST/SEMATECH e-Handbook of Statistical Methods - Scatter Plot
+    url: https://www.itl.nist.gov/div898/handbook/eda/section3/scatterp.htm
+  - title: NIST/SEMATECH e-Handbook - Linear Least Squares Regression
+    url: https://www.itl.nist.gov/div898/handbook/pmd/section4/pmd431.htm
+  - title: NIST/SEMATECH e-Handbook - How can I tell if a model fits my data? (R squared is not enough)
+    url: https://www.itl.nist.gov/div898/handbook/pmd/section4/pmd44.htm
+  - title: Francis Galton - Regression towards Mediocrity in Hereditary Stature (Journal of the Anthropological Institute, 1886)
+    url: https://galton.org/essays/1880-1889/galton-1886-jaigi-regression-stature.pdf
+  - title: scikit-learn user guide - Cross-validation
+    url: https://scikit-learn.org/stable/modules/cross_validation.html
+  - title: scikit-learn user guide - Linear Models (ordinary least squares, ridge)
+    url: https://scikit-learn.org/stable/modules/linear_model.html
+  - title: Python documentation - statistics (correlation, linear_regression)
+    url: https://docs.python.org/3/library/statistics.html
+---
+
+Here is a summary of four small datasets. Each has eleven points, an x and a y for each.
+
+| | Set I | Set II | Set III | Set IV |
+|---|---|---|---|---|
+| Mean of x | 9 | 9 | 9 | 9 |
+| Mean of y | 7.50 | 7.50 | 7.50 | 7.50 |
+| Standard deviation of y | 2.03 | 2.03 | 2.03 | 2.03 |
+| Correlation of x and y | 0.82 | 0.82 | 0.82 | 0.82 |
+| Best straight line | y = 3.00 + 0.50x | y = 3.00 + 0.50x | y = 3.00 + 0.50x | y = 3.00 + 0.50x |
+
+By every number in that table they are the same dataset. They are not. One is a straight-line trend with some scatter. One is a smooth curve with almost no scatter. One is an almost perfect line with a single point far off it. And in one, ten of the eleven points have the same x.
+
+F. J. Anscombe published them in 1973, in a paper called "Graphs in Statistical Analysis". R ships them, and its documentation describes them in one sentence: "Four x-y datasets which have the same traditional statistical properties (mean, variance, correlation, regression line, etc.), yet are quite different."
+
+This lesson teaches the numbers in that table, and then why you should never read them without the picture.
+
+## Two variables at once
+
+So far each data point has been one number. Now each is a pair: a customer's age and spend, a server's load and its response time, a parent's height and a child's. The question is whether, and how, one goes with the other.
+
+The first step is always a **scatter plot**: one dot per pair, x across and y up. The NIST handbook's summary of the tool: "The scatter plot uncovers relationships in data."
+
+## Correlation: one number for "going together"
+
+The **correlation coefficient**, r, measures how closely the dots follow a straight line. To compute it, take each point's distance from the mean in x and in y, multiply the two, and add up. Points that are above average in both, or below in both, add to the total. Points that are above in one and below in the other subtract. Then divide by a scale factor that makes the result land between -1 and 1 whatever the units:
+
+```text
+            sum of (x - mean of x) × (y - mean of y)
+r = -----------------------------------------------------------------
+    square root of [ sum of (x - mean of x)²  ×  sum of (y - mean of y)² ]
+```
+
+- r = 1: the dots lie exactly on a line that slopes up. r = -1: exactly on a line that slopes down.
+- r near 0: no *straight-line* tendency.
+
+<Callout kind="trap" title="r = 0 does not mean 'unrelated'">
+Take x = -2, -1, 0, 1, 2 and y = x squared: 4, 1, 0, 1, 4. Here y is completely determined by x, and r is exactly 0, because the left half's downward trend cancels the right half's upward one. The lab's "noisy curve" is the same story with real-looking data: y plainly depends on x, and r is 0.04. Correlation measures straight-line association and nothing else.
+</Callout>
+
+## Least squares: choosing the line
+
+To predict y from x you want a line, y = intercept + slope × x. For any candidate line, each point has a **residual**: its actual y minus the line's prediction. Which line is best?
+
+The standard answer is **least squares**. In NIST's words, the unknown slope and intercept "are estimated by finding numerical values for the parameters that minimize the sum of the squared deviations between the observed responses and the functional portion of the model". Square each residual, add them up, and pick the line that makes that total smallest. Squaring makes misses in both directions count, and makes big misses count much more than small ones.
+
+There is a second reason for squares. A **maximum likelihood** estimate is the value of a model's numbers that makes the observed data most probable (the [lesson on samples and tests](/learn/math/samples-and-tests/) finds one by trying every candidate). The least-squares line is the maximum likelihood line, under one assumption about the scatter: each y is the line's value plus an error, and the errors are independent, follow a normal (bell) curve, and have the same spread at every x. Anscombe's paper states that model in the same terms, with errors "drawn independently from a 'normal' (Gauss-Laplace) probability distribution having zero mean and constant variance". When the scatter isn't like that, least squares still gives a line, but no longer the most likely one. The reasoning is in the Go deeper box at the end.
+
+For a straight line there's a formula for the winner, so no searching is needed. (Python 3.10 added `statistics.correlation` and `statistics.linear_regression`, which do what the code below does. The site's Python has no `import`, so here it is written out.)
+
+```text
+slope     = sum of (x - mean of x) × (y - mean of y)  /  sum of (x - mean of x)²
+intercept = mean of y  -  slope × mean of x
+```
+
+<CodeLab code={`xs = [10, 8, 13, 9, 11, 14, 6, 4, 12, 7, 5]
+ys = [8.04, 6.95, 7.58, 8.81, 8.33, 9.96, 7.24, 4.26, 10.84, 4.82, 5.68]
+
+def mean(v):
+    return sum(v) / len(v)
+
+mx = mean(xs)
+my = mean(ys)
+sxy = sum([(x - mx) * (y - my) for x, y in zip(xs, ys)])
+sxx = sum([(x - mx) ** 2 for x in xs])
+syy = sum([(y - my) ** 2 for y in ys])
+
+r = sxy / (sxx * syy) ** 0.5
+slope = sxy / sxx
+intercept = my - slope * mx
+print("r", round(r, 3))
+print("line: y =", round(intercept, 2), "+", round(slope, 2), "x")
+
+def squared_error(a, b):
+    return sum([(y - (a + b * x)) ** 2 for x, y in zip(xs, ys)])
+
+print("least squares:", round(squared_error(intercept, slope), 2))
+print("a line by eye:", round(squared_error(2.0, 0.6), 2))
+print("only the mean:", round(squared_error(my, 0), 2))
+print("R squared", round(1 - squared_error(intercept, slope) / squared_error(my, 0), 3), round(r * r, 3))
+`} />
+
+That is Anscombe's set I. The last line computes **R squared**: one minus the line's squared error over the squared error of the laziest possible model, "always predict the mean of y". It is the share of y's variation that the line accounts for, and for a straight line it equals r times r: here 0.667, so the line accounts for two thirds of the variation.
+
+## Try it
+
+Fit the line yourself with the two sliders, then look at all four of Anscombe's datasets. The fifth dataset is for the second half of the lesson.
+
+<RegressionLab />
+
+## What the quartet teaches
+
+Every summary is a compression, and the picture is what tells you whether the compression was fair.
+
+- **Set I** is what the numbers suggest: a rising trend with scatter. The line is a reasonable summary.
+- **Set II** is a smooth curve. A line is the wrong model, and the residuals show it: positive in the middle, negative at both ends.
+- **Set III** is ten points almost exactly on one line and one far above it. That single point tilts the fitted line away from the other ten.
+- **Set IV** has ten points stacked at x = 8 and one at x = 19. The whole slope, and the whole correlation, come from that one point. Remove it and there is no line to fit at all.
+
+NIST makes the general point about the headline number: "a high R² value does not guarantee that the model fits the data well." Least squares punishes big misses heavily, which is exactly why one far-off point has so much pull. It's the [mean's weakness](/learn/math/describing-data/) again, in two dimensions.
+
+## Why it's called regression
+
+The name comes from a finding, not from the method. In 1886 Francis Galton studied the heights of 205 sets of parents and their adult children. He scaled the women's heights up by a factor of 1.08, combined each pair of parents into what he called a "mid-parent", and compared. Tall parents had tall children, but not as tall: in his words, "the height-deviate of the offspring is, on the average, two-thirds of the height-deviate of its mid-parentage." He called it "regression towards mediocrity", meaning towards the average.
+
+This is a property of every imperfect correlation, not of heredity. Measure x and y in standard deviations from their means, and the least-squares slope is r. So when x is 2 standard deviations above its mean, the best prediction for y is only 2r standard deviations above. Unless r is exactly 1 or -1, predictions sit closer to the average than the thing they're predicted from.
+
+You will see it wherever luck plays a part. The service with the worst error rate last week will probably look better this week, whatever you did to it. The salesperson with the best quarter will probably have a less good next one. Part of an extreme result is the stable cause, and part is noise that won't repeat. Before crediting a fix for an improvement, ask what would have happened anyway.
+
+<Callout kind="trap" title="Correlation is not causation, in three specific ways">
+NIST's scatter plot page has a heading for it: "Causality Is Not Proved By Association". When x and y move together, at least three things besides "x causes y" could be going on.
+
+**Something else drives both.** Suppose that on the days a service's processors are busiest, it also returns the most errors. Neither need cause the other: more traffic raises both. A third variable that drives both like that is called a **confounder**.
+
+**The arrow points the other way.** Suppose the servers with the most monitoring also have the most recorded incidents. It may be that the troublesome servers were given the monitoring.
+
+**Chance.** Compare enough pairs of variables and some will line up by luck. If each unrelated pair has a 1 in 20 chance of looking like a real link, then with 20 such pairs the chance that at least one does is 1 - 0.95^20, which is 64%.
+
+The dependable way to show cause is to intervene: change x yourself, at random, and see whether y follows. That's what an [A/B test](/learn/math/samples-and-tests/) is.
+</Callout>
+
+## Regression is machine learning's first model
+
+In the trail on machine learning, [learning](/learn/ml/what-is-learning/) meant adjusting a model's numbers until its error on the examples is small. Fitting a line is that, in its smallest form: the model has two numbers, the error is the sum of squared residuals, and you did the adjusting yourself, with two sliders. The scikit-learn library describes its `LinearRegression` in the same terms: it "fits a linear model with coefficients" chosen "to minimize the residual sum of squares between the observed targets in the dataset, and the targets predicted by the linear approximation."
+
+Predicting a number like this is called **regression**, and predicting a category (spam or not) is **classification**. Both are **supervised** learning: the examples come with the right answers attached.
+
+The usual scores for a regression model are the **mean squared error**, the average of the squared residuals, and R squared. Which raises the question of what data to compute them on.
+
+## A model that fits too well
+
+A straight line has two numbers to adjust. A curve of degree 2 has three, and a curve of degree 8 has nine. More adjustable numbers always fit the given points at least as well. Switch the lab to **A noisy curve** and try each degree. These are the lab's figures for its 24 points:
+
+| Degree | Error on the points it was fitted to | Error on held-back points |
+|---|---|---|
+| 1 | 1.05 | 1.12 |
+| 2 | 0.32 | 0.38 |
+| 3 | 0.32 | 0.43 |
+| 5 | 0.31 | 0.63 |
+| 8 | 0.28 | 1.03 |
+
+The first column only ever falls. If you chose by it, you'd choose degree 8, a curve that wiggles to chase individual points. That data was made from a degree-2 curve plus random noise, so the wiggles are chasing noise. This is **overfitting**: the model has memorised its examples, noise included. Degree 1 has the opposite fault, **underfitting**: too stiff to follow the bend.
+
+The second column catches it, because it scores the model on points it wasn't shown. The scikit-learn guide puts the principle bluntly: "Learning the parameters of a prediction function and testing it on the same data is a methodological mistake: a model that would just repeat the labels of the samples that it has just seen would have a perfect score but would fail to predict anything useful on yet-unseen data."
+
+The lab's held-back column uses **k-fold cross-validation**, with k = 5. In the guide's description, the data "is split into k smaller sets"; then, for each of them, "A model is trained using k-1 of the folds as training data" and "the resulting model is validated on the remaining part of the data". The score is the average over the k rounds. Every point gets a turn at being unseen, which matters when you only have 24.
+
+The code below does the extreme version, leaving out one point at a time, for two models of Anscombe's set I.
+
+<CodeLab code={`xs = [10, 8, 13, 9, 11, 14, 6, 4, 12, 7, 5]
+ys = [8.04, 6.95, 7.58, 8.81, 8.33, 9.96, 7.24, 4.26, 10.84, 4.82, 5.68]
+
+def fit_line(px, py):
+    mx = sum(px) / len(px)
+    my = sum(py) / len(py)
+    slope = sum([(x - mx) * (y - my) for x, y in zip(px, py)]) / sum([(x - mx) ** 2 for x in px])
+    return my - slope * mx, slope
+
+line_total = 0
+mean_total = 0
+for i in range(len(xs)):
+    rest_x = xs[:i] + xs[i + 1:]
+    rest_y = ys[:i] + ys[i + 1:]
+    a, b = fit_line(rest_x, rest_y)
+    line_total += (ys[i] - (a + b * xs[i])) ** 2
+    mean_total += (ys[i] - sum(rest_y) / len(rest_y)) ** 2
+
+print("held-back error, the line:    ", round(line_total / len(xs), 2))
+print("held-back error, only the mean:", round(mean_total / len(xs), 2))
+
+a, b = fit_line(xs, ys)
+print("error on its own points, the line:", round(sum([(y - (a + b * x)) ** 2 for x, y in zip(xs, ys)]) / len(xs), 2))
+`} />
+
+The line beats "only the mean" on points it hasn't seen, so it has learned something real. And its held-back error is worse than its error on its own points, as it always will be. The honest number is the first one.
+
+The [lesson on overfitting](/learn/ml/overfitting/) shows the same thing happening inside a neural network, and how a validation set is used to stop it.
+
+<Callout kind="real" title="What this lab is and isn't">
+Anscombe's four datasets are real published data, and nobody measured them: his paper introduces them as "four fictitious data sets, each consisting of eleven (x, y) pairs". The noisy curve is invented: 24 points from a known degree-2 curve plus random noise, drawn once from a fixed seed, which is how the lesson can say what the right degree is. With real data you never know that.
+
+Cross-validation on 24 points is itself noisy. A different split into five groups would move the held-back numbers, and the gap between degree 2 and degree 3 here is small enough that another split could reverse it. The gap between degree 2 and degree 8 is much larger.
+
+Real modelling has more in it than fitting: missing values, units, categories that need turning into numbers, and usually many x variables at once, which is where [matrices](/learn/math/matrices/) come in. The idea of the last section carries through all of it: judge a model on data it didn't learn from.
+</Callout>
+
+<GoDeeper title="Why squares, what regularisation is, and many variables">
+**Least squares is maximum likelihood.** This is the reasoning behind the claim in the main text. Suppose each y is the line's value plus noise, drawn independently for each point from a normal distribution with a fixed standard deviation s. The probability density of one point is then proportional to e to the power of minus its squared residual over 2s². Multiply over all the points and the exponents add: the likelihood of the whole dataset is e to the power of minus the *sum of squared residuals* over 2s². Making the likelihood as large as possible is therefore the same as making the sum of squared residuals as small as possible. So "least squares" is the [maximum likelihood estimate](/learn/math/samples-and-tests/) of the line, under normal noise. If the noise isn't like that, for instance if wild outliers are common, the same reasoning recommends a different rule, such as minimising absolute misses.
+
+**Regularisation is a prior.** Add a belief that the coefficients are probably small, written as a normal prior centred on zero, and take the most probable coefficients given the data (the MAP estimate). The same algebra turns that into: minimise the sum of squared residuals *plus* a penalty proportional to the sum of squared coefficients. That is ridge regression, which scikit-learn describes as "imposing a penalty on the size of the coefficients". It tames the degree-8 wiggles without lowering the degree, and how strong to make the penalty is chosen by, again, held-back error.
+
+**Where the slope formula comes from.** The sum of squared residuals is a function of the slope and intercept, shaped like a bowl. At the bottom, its rate of change in each direction is zero. Setting those two [rates of change](/learn/math/rates-of-change/) to zero gives two equations, and solving them gives the formulas above. The residuals of the least-squares line always add up to zero, and are uncorrelated with x: those are the same two equations read differently.
+
+**Many variables.** With several x variables the model is y = b0 + b1 x1 + b2 x2 + ..., and the same "set every rate of change to zero" gives one equation per coefficient, solved together as a matrix equation. When the x variables are strongly correlated with each other, the coefficients become hard to pin down. Finding the few directions along which a cloud of data really varies is called principal component analysis, and the lesson on [what a matrix does best](/learn/math/what-a-matrix-does-best/) builds the tool for it.
+</GoDeeper>
+
+<Quiz
+  id="math-regression-1"
+  q="Two variables have a correlation of 0.02. What can you conclude?"
+  options={["They are unrelated", "There is almost no straight-line relationship. They could still be strongly related in another shape, so plot them", "One of them does not vary"]}
+  answer={1}
+  explain="Correlation only measures how closely the points follow a straight line. y = x squared on a range centred on zero has a correlation of exactly 0 with x, and the lab's noisy curve has 0.04. If one variable never varied, the correlation would be undefined, not small."
+/>
+
+<Quiz
+  id="math-regression-2"
+  q="The ten stores with the worst sales last month get a new manager. This month, nine of them improve. What should you check before crediting the managers?"
+  options={["Nothing: nine out of ten is overwhelming", "What happened to badly performing stores that didn't get a new manager. Extreme results tend to be followed by less extreme ones anyway", "Whether the correlation between months is exactly 1"]}
+  answer={1}
+  explain="That's regression to the mean. Stores picked for being at the bottom were partly there by bad luck, and luck doesn't repeat on demand. A comparison group, ideally chosen at random, tells you how much improvement to expect with no intervention."
+/>
+
+<Quiz
+  id="math-regression-3"
+  q="You fit curves of degree 1 to 8 to your data. Degree 8 has the lowest error on the data you fitted. How should you choose the degree?"
+  options={["Degree 8: it has the lowest error", "By error on data the model wasn't fitted to, for example by cross-validation", "Always degree 1, because simple models are always better"]}
+  answer={1}
+  explain="Error on the fitting data always falls as the model gets more flexible, so it can't choose between models. In the lab, degree 8 had the lowest error on its own points (0.28) and nearly the worst on held-back points (1.03), while degree 2 had the best held-back error (0.38). Simple isn't always better either: degree 1 underfits."
+/>
+
+## What to remember
+
+- Plot the pairs before computing anything. Four datasets with identical summaries can look nothing alike.
+- Correlation measures straight-line association, from -1 to 1. Zero doesn't mean unrelated, and a high value doesn't mean one thing causes the other.
+- Least squares picks the line with the smallest sum of squared misses. One far-off point can move it a long way.
+- Extreme results are followed, on average, by less extreme ones. Don't credit a fix for that.
+- Error on the data a model was fitted to always flatters it. Choose and judge models on data they haven't seen.

@@ -1,0 +1,154 @@
+---
+import '../styles/widgets.css';
+import '../styles/math-stats.css';
+---
+<div class="widget card mb abl" data-ablab>
+  <div class="widget-head">
+    <strong>A/B Test Lab</strong>
+    <span class="pill info">simulated visitors: page A always converts 10% of them, and you choose the truth about page B</span>
+  </div>
+  <div class="mb-grid">
+    <div class="mb-main">
+      <div class="controls">
+        <label>B converts at
+          <select data-rate>
+            <option value="0.1" selected>10% (same as A)</option>
+            <option value="0.12">12%</option>
+            <option value="0.15">15%</option>
+          </select>
+        </label>
+        <label>Visitors per page
+          <select data-n>
+            <option value="200">200</option>
+            <option value="1000" selected>1,000</option>
+            <option value="5000">5,000</option>
+          </select>
+        </label>
+        <label>Check results
+          <select data-peek>
+            <option value="end" selected>only at the end</option>
+            <option value="peek">10 times, stop when significant</option>
+          </select>
+        </label>
+        <label>Seed <input class="mb-seed" type="number" data-seed value="1" min="1" max="99999" /></label>
+      </div>
+      <div class="controls">
+        <button class="btn small" type="button" data-one>Run one experiment</button>
+        <button class="btn small primary" type="button" data-batch>Run 1,000 experiments</button>
+        <button class="btn small" type="button" data-strip>Draw 100 intervals</button>
+      </div>
+      <p class="mb-note" data-single role="status">No experiment run yet.</p>
+      <p class="mb-note" data-many role="status">No batch run yet. A batch is 1,000 separate experiments with these settings.</p>
+      <div data-strip-box hidden>
+        <svg data-svg viewBox="0 0 420 150" role="img" aria-labelledby="abl-strip-title"><title id="abl-strip-title">100 confidence intervals as vertical bars, with a horizontal line at the true rate of 10%. The text below says how many cross the line.</title></svg>
+      </div>
+      <p class="mb-note" data-strip-text role="status">No intervals drawn yet. Each interval comes from one fresh sample of page A's visitors.</p>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { AB_MISSION } from '../lib/math/prob-missions.ts';
+  import { RATE_A } from '../lib/math/inference.ts';
+  import { mountMission, el } from '../lib/ui.ts';
+
+  const pct = (x: number, d = 1) => `${(x * 100).toFixed(d)}%`;
+  const pts = (x: number) => `${x >= 0 ? '+' : '-'}${Math.abs(x * 100).toFixed(1)}`;
+  const int = (n: number) => n.toLocaleString('en-GB');
+  const SVG = 'http://www.w3.org/2000/svg';
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-ablab]')) {
+    const q = <T extends Element = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = AB_MISSION.setup();
+    const lab = state.lab;
+    const refresh = mountMission(q<HTMLElement>('[data-mission-panel]'), AB_MISSION, () => state);
+    const settings = () => {
+      const box = q<HTMLInputElement>('[data-seed]');
+      const seed = Math.min(99999, Math.max(1, Math.floor(Number(box.value)) || 1));
+      box.value = String(seed);
+      return { pB: Number(q<HTMLSelectElement>('[data-rate]').value), n: Number(q<HTMLSelectElement>('[data-n]').value), peek: q<HTMLSelectElement>('[data-peek]').value === 'peek', seed };
+    };
+    const tag = (kind: 'exact' | 'random', text: string) => el('span', { class: `mb-kind ${kind}` }, text);
+
+    // A result stays on screen after the settings above it change, and then it
+    // contradicts them: the first full run of this lab showed "the two pages are
+    // identical" directly under "B converts at 12%". Each line remembers the
+    // settings it was run with, and says so once they no longer match.
+    const ran = new Map<string, string>();
+    const key = () => JSON.stringify(settings());
+    const mark = () => {
+      for (const [where, was] of ran) {
+        const note = q(where), old = note.querySelector('.abl-old');
+        if (was === key()) old?.remove();
+        else if (!old) note.prepend(el('span', { class: 'mb-kind random abl-old' }, 'earlier settings'));
+      }
+    };
+    for (const c of root.querySelectorAll('select, [data-seed]')) c.addEventListener('change', mark);
+
+    // 100 bars and the truth line, made once. Later draws only move them.
+    const svg = q<SVGSVGElement>('[data-svg]');
+    const truth = document.createElementNS(SVG, 'line');
+    truth.setAttribute('class', 'abl-truth'); truth.setAttribute('x1', '10'); truth.setAttribute('x2', '410');
+    const bars = Array.from({ length: 100 }, (_, i) => {
+      const l = document.createElementNS(SVG, 'line');
+      l.setAttribute('x1', String(12 + i * 4)); l.setAttribute('x2', String(12 + i * 4));
+      svg.append(l);
+      return l;
+    });
+    svg.append(truth);
+
+    const guard = (where: string, fn: () => void) => () => {
+      try { fn(); ran.set(where, key()); refresh(); }
+      catch (e) {
+        q(where).textContent = `This is a bug in this page's lab, not something you did. Details for a bug report: ${e instanceof Error ? e.message : String(e)}`;
+        console.error(`The A/B lab failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    };
+
+    q('[data-one]').addEventListener('click', guard('[data-single]', () => {
+      const s = settings(), e = lab.one(s.n, s.pB, s.seed);
+      const call = e.p < 0.05 ? 'Under 0.05, so a dashboard would call this significant.' : 'Not under 0.05, so a dashboard would call this not significant.';
+      const real = s.pB === RATE_A ? 'The truth, which only a simulation can tell you: the two pages are identical.' : `The truth, which only a simulation can tell you: B is better by ${pts(s.pB - RATE_A)} points.`;
+      q('[data-single]').replaceChildren(tag('random', 'one random run'),
+        `Seed ${s.seed}, checked once at the end. A converted ${int(e.kA)} of ${int(s.n)} (${pct(e.rateA)}), B ${int(e.kB)} of ${int(s.n)} (${pct(e.rateB)}). Difference ${pts(e.diff)} points, 95% interval ${pts(e.ci.lo)} to ${pts(e.ci.hi)}. p = ${e.p.toFixed(3)}. ${call} ${real}`);
+    }));
+
+    q('[data-batch]').addEventListener('click', guard('[data-many]', () => {
+      const s = settings(), b = lab.batch(s.n, s.pB, s.peek, s.seed);
+      const how = s.peek ? `each checked after every ${int(s.n / 10)} visitors per page and stopped the first time p fell under 0.05` : 'each checked once, at the end';
+      const same = s.pB === RATE_A;
+      const meaning = same
+        ? 'The pages are identical, so every one of those is a false alarm.'
+        : `B really is better, so this is how often the experiment finds it${b.wrongWinner ? `. ${b.wrongWinner} of them named A the winner` : ''}.`;
+      q('[data-many]').replaceChildren(tag('random', 'one random run'),
+        `Seed ${s.seed}: 1,000 experiments of ${int(s.n)} visitors per page, ${how}. ${int(b.significant)} came out "significant" (${pct(b.significant / 1000)}). ${meaning} `,
+        tag('exact', 'exact'), `In the long run this setup gives "significant" ${pct(b.exact)} of the time${same ? (s.peek ? ', not the 5% the threshold promises.' : '. That is what a 0.05 threshold means.') : '.'}`);
+    }));
+
+    q('[data-strip]').addEventListener('click', guard('[data-strip-text]', () => {
+      const s = settings(), st = lab.strip(s.n, s.seed);
+      const lo = Math.min(...st.intervals.map((c) => c.lo), RATE_A), hi = Math.max(...st.intervals.map((c) => c.hi), RATE_A);
+      const y = (v: number) => 140 - ((v - lo) / (hi - lo)) * 130;
+      st.intervals.forEach((c, i) => {
+        bars[i].setAttribute('y1', y(c.lo).toFixed(1)); bars[i].setAttribute('y2', y(c.hi).toFixed(1));
+        bars[i].setAttribute('class', c.covers ? 'abl-hit' : 'abl-miss');
+      });
+      truth.setAttribute('y1', y(RATE_A).toFixed(1)); truth.setAttribute('y2', y(RATE_A).toFixed(1));
+      q<HTMLElement>('[data-strip-box]').hidden = false;
+      const misses = st.intervals.map((c, i) => (c.covers ? 0 : i + 1)).filter(Boolean);
+      q('[data-strip-text]').replaceChildren(tag('random', 'one random run'),
+        `Seed ${s.seed}: 100 samples of ${int(s.n)} visitors to page A, and a 95% interval from each. ${st.covered} contain the true rate of 10%; ${100 - st.covered} miss it${misses.length ? ` (number${misses.length > 1 ? 's' : ''} ${misses.join(', ')} from the left, drawn dashed)` : ''}. `,
+        tag('exact', 'exact'), `At this sample size the textbook interval contains the truth ${pct(st.exact)} of the time in the long run, against the 95% on its label.`);
+    }));
+    refresh();
+  }
+</script>
+
+<style is:global>
+  .abl svg line { stroke-width: 2; }
+  .abl svg line.abl-hit { stroke: var(--bamboo); }
+  /* Colour is not the only cue: a miss is dashed as well as red. */
+  .abl svg line.abl-miss { stroke: var(--berry); stroke-dasharray: 3 2; stroke-width: 3; }
+  .abl svg line.abl-truth { stroke: var(--ink); stroke-width: 1.5; }
+</style>

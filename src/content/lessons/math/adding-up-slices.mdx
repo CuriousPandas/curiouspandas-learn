@@ -1,0 +1,184 @@
+---
+title: An integral is a lot of thin slices
+summary: In 1994 a medical journal published a method for the area under a curve, named after its author. Letters arrived saying it was the trapezoid rule. Learn why adding up thin slices measures area, distance and totals of every kind, how the error shrinks, and why it undoes a derivative.
+minutes: 22
+xp: 50
+tiers: [browser]
+builds_on: [math/rates-of-change]
+sources:
+  - title: Tai - A mathematical model for the determination of total area under glucose tolerance and other metabolic curves (Diabetes Care, February 1994; PubMed record with abstract)
+    url: https://pubmed.ncbi.nlm.nih.gov/8137688/
+  - title: Monaco and Anderson - Tai's formula is the trapezoidal rule (Diabetes Care, October 1994; PubMed record)
+    url: https://pubmed.ncbi.nlm.nih.gov/7677819/
+  - title: OpenStax - Calculus Volume 1, 5.1 Approximating Areas (free textbook)
+    url: https://openstax.org/books/calculus-volume-1/pages/5-1-approximating-areas
+  - title: OpenStax - Calculus Volume 1, 5.3 The Fundamental Theorem of Calculus
+    url: https://openstax.org/books/calculus-volume-1/pages/5-3-the-fundamental-theorem-of-calculus
+  - title: OpenStax - Calculus Volume 2, 3.6 Numerical Integration
+    url: https://openstax.org/books/calculus-volume-2/pages/3-6-numerical-integration
+  - title: OpenStax - Calculus Volume 2, 4.2 Direction Fields and Numerical Methods (Euler's method)
+    url: https://openstax.org/books/calculus-volume-2/pages/4-2-direction-fields-and-numerical-methods
+---
+
+In February 1994 the journal *Diabetes Care* published a paper called "A mathematical model for the determination of total area under glucose tolerance and other metabolic curves". Its subject was curves such as a person's blood glucose, sampled at intervals during a test, where what the researcher wants is the total area under the curve.
+
+The paper's abstract describes the method. The area is found "by dividing the area under the curve between two designated values on the X-axis (abscissas) into small segments (rectangles and triangles) whose areas can be accurately calculated from their respective geometrical formulas". It calls this "Tai's Model", after the author, and reports that it agreed with areas measured from graphs to within 0.4%.
+
+That October the journal printed several letters in reply. The title of one, by Monaco and Anderson, is the whole of its argument: "Tai's formula is the trapezoidal rule."
+
+Two things are worth taking from this, and neither is a laugh at the author. First, the method works. The abstract says other formulas then in use "under- or overestimated total area under a metabolic curve by a great margin", and cutting the area into simple shapes fixed that. Second, the idea is so natural that a careful person can arrive at it without having been taught it. It's also the whole of this lesson: **to measure something that keeps changing, cut it into slices thin enough that each one is easy, and add them up.**
+
+## Distance is an area
+
+Start with something you can check. A car at a steady 20 metres a second for 3 seconds covers 60 metres. On a graph of speed against time, that's a rectangle: 20 high, 3 wide, area 60. Distance is the area under the speed graph.
+
+When the speed changes, the same thing holds piece by piece. The [last lesson](/learn/math/rates-of-change/) had Usain Bolt's average speed over each 20 metre stretch of a race. Multiply each speed by the time that stretch took, add the five products, and you get 100 metres back. Five rectangles under his speed graph, total area 100.
+
+A real speed curve is smooth, not five steps. So use more, thinner rectangles. Each one pretends the speed is constant for a moment, which is nearly true if the moment is short.
+
+## Try it
+
+Under the curve `x²` from 0 to 3, the exact area is 9. Start with one slice and add more. The **rule** decides how tall each slice is: as tall as the curve at the slice's left edge, its right edge or its middle, or with a sloping top that touches the curve at both edges. That last shape is a trapezoid. Estimates are rounded to six decimal places.
+
+<SliceLab />
+
+## How fast the error shrinks
+
+With 4 left-edge slices under `x²` the estimate is 5.90625, well short of 9. The curve rises across each slice, and a rectangle that's only as tall as the left edge misses a wedge at the top. Here's how the error falls as the slices double:
+
+| Slices | Left edge, off by | Midpoint, off by |
+|---|---|---|
+| 4 | 3.09 | 0.141 |
+| 8 | 1.62 | 0.0352 |
+| 16 | 0.826 | 0.00879 |
+| 32 | 0.417 | 0.0022 |
+
+The left-edge error roughly halves each time. The midpoint error falls by four. That's the difference between needing 256 slices and needing 8, which you saw in the mission. The trapezoid behaves like the midpoint, with about twice its error and the opposite sign: under this curve it overshoots where the midpoint undershoots.
+
+The reason is in the picture. A left-edge rectangle is wrong by a wedge whose size depends on the curve's slope. A midpoint rectangle is too tall on one half and too short on the other, and those nearly cancel. What's left over depends only on how much the curve bends.
+
+<Callout kind="trap">
+"More slices is more accurate" is true, and it hides a bill. To get this area right to within 0.000001, the left-edge rule needs about 13.5 million slices. The midpoint rule needs 1,500. When a numerical answer is too rough, a better method usually beats more of the same one. The opposite mistake is trusting an answer because the program printed many digits. A program prints sixteen digits whether or not any of them are right, and only a comparison tells you which: against an exact answer when there is one, or against the same method with twice the slices.
+</Callout>
+
+## From measurements
+
+Tai's case had no formula at all, only blood samples taken at a few times, and the abstract makes a point of the times not needing to be evenly spaced: "samples can be taken with differing time intervals". The trapezoid handles that without fuss: join each pair of neighbouring points with a straight line and take the area under it, which is the width times the average of the two heights.
+
+The numbers below are invented: a level measured at 0, 30, 60 and 120 minutes.
+
+<CodeLab code={`times = [0, 30, 60, 120]
+levels = [5, 8, 7, 5]
+
+area = 0
+for i in range(1, len(times)):
+    width = times[i] - times[i - 1]
+    average_height = (levels[i] + levels[i - 1]) / 2
+    area += width * average_height
+    print(times[i - 1], "to", times[i], ":", width * average_height)
+print("total", area)
+`} />
+
+The answer has units: the level's units times minutes. Notice what the method assumes. Between two samples it draws a straight line, and it has no idea what really happened there. If the level spiked and fell between 60 and 120 minutes, nothing in these four numbers shows it.
+
+## Slopes and areas undo each other
+
+Here is the fact that ties this lesson to the last one. Take the area under `x²` from 0 up to some point `x`, and think of it as a new function of `x`: it grows as `x` moves right. How fast does it grow?
+
+Moving `x` a small step to the right adds one more thin slice. The slice's width is the step and its height is the curve's height there. So the area grows by height times step, and its rate of growth, its slope, is the **height of the curve**.
+
+That's the **fundamental theorem of calculus**: the slope of the area-so-far is the original curve. Finding areas and finding slopes are opposite operations. Finding an area is called **integrating**, and the area is an **integral**.
+
+It turns a hard problem into an easy one whenever you can spot a function whose slope is the curve you have. The slope of `x³` is `3x²`, so the slope of `x³ ÷ 3` is `x²`. So the area under `x²` from 0 to `x` is `x³ ÷ 3`. At `x = 3` that's `27 ÷ 3 = 9`. No slices needed.
+
+This program checks the claim with 600 slices, printing the area so far at three points on the way:
+
+<CodeLab code={`def f(x):
+    return x * x
+
+n = 600
+width = 3 / n
+total = 0
+for i in range(n):
+    total += f((i + 0.5) * width) * width
+    if (i + 1) % 200 == 0:
+        x = (i + 1) * width
+        print("area up to", round(x, 2), "is", round(total, 4), "and x cubed over 3 is", round(x ** 3 / 3, 4))
+`} />
+
+Running the power rule backwards gives a rule for areas: for `xⁿ`, raise the power by one and divide by the new power. `x` gives `x² ÷ 2`. `x²` gives `x³ ÷ 3`. For the area between two points, work that out at both and subtract.
+
+## When there's no formula
+
+The trick needs a function whose slope is your curve, and often there isn't one you can write down. The textbook in the sources says it plainly: "The antiderivatives of many functions either cannot be expressed or cannot be expressed easily in closed form". "Antiderivative" is the name for a function whose slope is the one you started with.
+
+The last step of the mission was a small case. The backwards power rule fails for `1 / x`, which is `x` to the power -1: raising the power by one gives 0, and you can't divide by 0. The area under `1 / x` from 1 to 4 is a perfectly good number, 1.386294 to six places, and slices find it. That area function has a name of its own, the natural logarithm.
+
+One more thing the lab shows. Choose `x³ - 3x`, from -2 to 2. The exact answer is 0, although the curve plainly encloses space. Where a curve is below the axis its slices have negative height, and they count as negative. For position that's right: moving backwards undoes moving forwards. If you want the total space enclosed, you have to add up the sizes without their signs.
+
+## Stepping a simulation forward
+
+Slices also answer a different kind of question: not "what's the total?" but "what happens next?"
+
+Suppose a cup of tea is 80 degrees warmer than the room, and it loses heat faster the hotter it is: each minute it cools at a rate of half its current excess. You know the **rate of change** at every moment, and you want the temperature later. So take a small step of time, assume the rate holds steady for that step, update, and ask for the rate again. This is **Euler's method**.
+
+<CodeLab code={`temp = 80        # degrees above the room
+dt = 1           # minutes per step
+for step in range(5):
+    rate = -0.5 * temp
+    temp += rate * dt
+    print((step + 1) * dt, temp)
+`} />
+
+With one-minute steps it ends at 2.5 degrees after 5 minutes. The true answer is 6.57. The steps were too coarse: within each minute the tea was cooling, so its rate of cooling was falling, and the program used the rate from the start of the minute for the whole of it. Change `dt` to `0.1` and `range(5)` to `range(50)`, and it ends at about 6.16. Thinner slices again.
+
+Any program that moves a simulated world forward in ticks is doing some version of this: work out the rates of change now, step forward a little, repeat. The same warning applies. The step size is part of the answer, and a result that changes a lot when you halve the step isn't a result yet.
+
+<Callout kind="real">
+The lab's four curves all have known exact areas, which is what lets it show you the error. Real work is the opposite case: you slice because you have no exact answer, so you can't see the error and have to estimate it, usually by doing the job twice at different sizes. Real methods also choose their slices unevenly, thin where the curve bends sharply and wide where it's flat, which this lab doesn't do. And measured data has noise in it, which no slicing rule removes: the trapezoid through four blood samples is exact about the straight lines and silent about everything between the samples.
+</Callout>
+
+<GoDeeper title="Notation, the two halves of the theorem, error bounds, series and differential equations">
+The area under `f` from `a` to `b` is written `∫ₐᵇ f(x) dx`. The `∫` is a stretched S for "sum", and `f(x) dx` is one slice: height times a tiny width. Formally, it's the **limit** of the slice sums as the number of slices grows without end, when that limit exists. Sums of this kind are **Riemann sums**.
+
+The fundamental theorem has two parts. Part 1: if `F(x) = ∫ₐˣ f(t) dt` and `f` is continuous, then `F'(x) = f(x)`. Part 2: if `F` is any function with `F' = f`, then `∫ₐᵇ f(x) dx = F(b) - F(a)`.
+
+Error bounds for `n` equal slices, where `M` is the largest size of the second derivative on the interval: the midpoint rule is off by at most `M(b - a)³ / (24n²)` and the trapezoid rule by at most `M(b - a)³ / (12n²)`. For `x²` on 0 to 3, `M` is 2, which gives `2.25 / n²` and `4.5 / n²`, and for this curve those bounds are the exact errors. The `n²` underneath is why doubling the slices divides the error by four. **Simpson's rule** fits a parabola through each pair of slices and its error falls with `n⁴`. It's exact for `x²` with any even number of slices.
+
+A **sequence** is a list of numbers that goes on for ever, and it **converges** if its terms settle on one value. The slice estimates for 1, 2, 4, 8, ... slices are a sequence that converges to the integral. A **series** is the sum of a sequence's terms: `1/2 + 1/4 + 1/8 + ...` has partial sums `1/2, 3/4, 7/8, ...`, which converge to 1. An infinite sum can have a finite total. The integral is a limit of the first kind, not a series: each slice sum is a finite sum, every one of its terms changes when the slices are cut finer, and it's the sequence of those sums that converges.
+
+An equation that gives a rate of change in terms of the current value, like "the tea's rate is -0.5 times its excess temperature", is an **ordinary differential equation**. This one has an exact solution, `80 e^(-0.5 t)`, where `e` is about 2.718, and at `t = 5` that is 6.57. Most don't. Euler's method has an error roughly proportional to the step size, so ten times the steps buys about one more digit: for the tea, steps of 0.1 are off by 0.41 and steps of 0.01 by 0.041.
+</GoDeeper>
+
+<Quiz
+  id="math-slices-1"
+  q="You estimate the area under a rising curve with left-edge rectangles. Is the estimate too big or too small, and why?"
+  options={["Too big: rectangles always overshoot", "Too small: each rectangle is only as tall as the curve at its left edge, and the curve is higher everywhere else in the slice", "Exactly right, if the slices are equal widths"]}
+  answer={1}
+  explain="On a rising curve the left edge is the lowest point of each slice, so every rectangle misses a wedge at the top. Right-edge rectangles overshoot by a similar amount, and the midpoint lands much closer than either."
+/>
+
+<Quiz
+  id="math-slices-2"
+  q="The slope of x³ ÷ 3 is x². What is the exact area under x² from 0 to 3?"
+  options={["27", "9", "6"]}
+  answer={1}
+  explain="By the fundamental theorem, the area from 0 to 3 is the value of x³ ÷ 3 at 3 minus its value at 0: 27 ÷ 3 - 0 = 9. Finding an area is the reverse of finding a slope."
+/>
+
+<Quiz
+  id="math-slices-3"
+  q="A simulation gives one answer with a time step of 1 second and a noticeably different one with 0.5 seconds. What should you conclude?"
+  options={["The 1 second run is right, since it did less rounding", "Neither can be trusted yet. The step is still too coarse, so keep halving it until the answer stops changing much", "The simulation has a bug"]}
+  answer={1}
+  explain="Each step assumes the rate holds steady for the whole step. If halving the step moves the answer, that assumption is costing you, as it did with the tea at one-minute steps. Agreement between two step sizes is the usual evidence that the step is small enough."
+/>
+
+## What to remember
+
+- To total something that keeps changing, cut it into thin slices, treat each as simple, and add them up. That sum is an integral.
+- Distance is the area under a speed graph. Area below the axis counts as negative.
+- More slices means less error. A better rule for each slice, the midpoint or the trapezoid, means far less.
+- Areas and slopes undo each other. If you know a function whose slope is your curve, the area is its value at one end minus its value at the other.
+- Many curves have no such function that can be written down as a formula, and curves from measurements have no formula at all. Then slicing is the method.
+- A simulation that steps through time is slicing too. The step size is part of the answer.

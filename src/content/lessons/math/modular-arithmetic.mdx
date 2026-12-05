@@ -1,0 +1,190 @@
+---
+title: Clock arithmetic
+summary: GPS counts weeks in ten bits, so every 1,024 weeks the count goes back to zero, and before the 2019 reset the US government warned that some receivers could get the date wrong. Learn arithmetic where only the remainder matters, why it can add and multiply freely but not always divide, and how a huge power is worked out in a handful of steps.
+minutes: 22
+xp: 55
+tiers: [browser]
+builds_on: [math/counting]
+sources:
+  - title: US Department of Homeland Security - Memorandum on the April 6, 2019 GPS Week Number Rollover
+    url: https://www.cisa.gov/sites/default/files/documents/Memorandum_on_GPS_2019.pdf
+  - title: Oscar Levin - Discrete Mathematics, An Open Introduction, 4th edition, section 6.2 Introduction to Number Theory (free)
+    url: https://discrete.openmathbooks.org/dmoi4/sec_addtops-numbth.html
+  - title: Python documentation - Expressions, binary arithmetic operations (the % operator)
+    url: https://docs.python.org/3/reference/expressions.html
+  - title: Python documentation - Built-in functions, pow()
+    url: https://docs.python.org/3/library/functions.html
+  - title: MDN - Remainder (%) in JavaScript
+    url: https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Operators/Remainder
+  - title: RFC 8017 - PKCS #1, RSA Cryptography Specifications Version 2.2 (November 2016)
+    url: https://www.rfc-editor.org/rfc/rfc8017.txt
+---
+
+Part of the time that GPS satellites broadcast is a week number. In what the memo below calls the legacy message format, it has ten bits to live in. A US Department of Homeland Security memo, written to warn operators before April 2019, sets out what follows from that: "The valid range of values for the WN parameter is 0 to 1023 (or 1024 total values)." WN is the week number. Ten two-way choices give 2¹⁰ = 1,024 values, by the product rule of [the last lesson](/learn/math/counting/).
+
+Week 0 began on 6 January 1980. The count goes up by one each week, and then, in the memo's words, "At the end of the 1024th week, the counter experiences a rollover (resets) to 0." 1,024 weeks is 7,168 days, about 19.6 years. The memo gives the dates: "The last WN rollover was August 21, 1999", and "The next WN rollover is April 6, 2019."
+
+So a receiver that hears "week 0" can't tell from that number whether it's 1980, 1999 or 2019. It has to work that out some other way, and the memo reports that "tests of some GPS devices revealed that not all manufacturer implementations correctly handle the April 6, 2019 WN rollover." Its warning was that such devices "may provide incorrect UTC following a WN rollover", UTC being the world's standard clock time. Counting another 1,024 weeks on from April 2019 lands in November 2038.
+
+A counter that goes 0, 1, 2, ..., 1023, 0, 1, ... is doing arithmetic on a clock with 1,024 positions. This kind of arithmetic is everywhere in computing, wanted or not, and it has its own rules.
+
+## Only the remainder counts
+
+On a 12-hour clock, 5 hours after 9 o'clock is 2 o'clock. Not 14. You go round, and what's left over is the answer: 14 is one full lap of 12, and 2 more.
+
+That left-over is the **remainder**. Dividing a whole number `a` by a positive whole number `m` gives a whole number of laps and a remainder from 0 to `m − 1`. The remainder is written `a mod m`, and `m` is called the **modulus**. So `14 mod 12` is 2, and `2048 mod 1024` is 0.
+
+Python writes it `a % m`:
+
+<CodeLab code={`print(14 % 12, 17 % 5, 2048 % 1024)
+print((9 + 100) % 12)
+print(1023 % 1024, 1024 % 1024, 1025 % 1024)
+
+for week in [1023, 1024, 2047, 2048, 2400]:
+    print("week", week, "is broadcast as", week % 1024)
+`} />
+
+Two numbers with the same remainder are the same place on the clock. Levin's free textbook writes that `a ≡ b (mod n)` "provided a and b have the same remainder when divided by n", read "a is congruent to b". So 14 ≡ 2 (mod 12), and 2,048 ≡ 0 (mod 1,024).
+
+"Has the same remainder" is an equivalence relation, from [the sets lesson](/learn/math/sets-and-functions/): it sorts all the whole numbers into exactly `m` groups, one for each remainder. Arithmetic mod `m` is arithmetic on those groups. A week number of 0 names a whole group of weeks: 0, 1,024, 2,048 and so on.
+
+## Reduce whenever you like
+
+Here's the rule that makes this useful. **You can take the remainder before or after adding and multiplying, and get the same answer.** To find `(1,000,003 × 999,983) mod 7` you don't need the product. Reduce each number first, multiply the small remainders, and reduce again.
+
+<CodeLab code={`a = 1000003
+b = 999983
+
+print((a * b) % 7)
+print(a % 7, b % 7)
+print(((a % 7) * (b % 7)) % 7)
+
+print((a + b) % 7, ((a % 7) + (b % 7)) % 7)
+`} />
+
+It works because a number and its remainder differ by a whole number of laps, and adding or multiplying laps only makes more laps. Levin states the adding half: "If we have a true congruence, and we add the same thing to both sides, the result is still a true congruence." Subtracting and multiplying behave the same way. Dividing doesn't, and that's coming.
+
+## Try it
+
+A clock of any size from 2 to 60. It adds, multiplies and raises to powers, shows the full answer when it's short enough to write, and shows where it lands.
+
+<ModClockLab />
+
+<Callout kind="trap">
+Languages disagree about the remainder of a negative number. Python's documentation says its `%` "always yields a result with the same sign as its second operand (or zero)", so `-7 % 3` is 2, which is what a clock does: 7 steps back from 0 on a 3-position clock is position 2. JavaScript's `%`, in MDN's words, "always takes the sign of the dividend", so there `-7 % 3` is -1. MDN adds that "in most languages, '%' is a remainder operator" of that kind, and names Python as an exception. Code that picks a slot with `index % size` works for years, until an index goes negative and the slot number does too. MDN gives the repair: `((n % d) + d) % d`.
+</Callout>
+
+## Where it turns up
+
+- **Fixed-width numbers.** An unsigned number stored in 8 bits that wraps is doing arithmetic mod 256, whether anyone meant it or not: 255 + 1 is 0. The GPS week counter is the same thing with 10 bits. Not every language wraps, and signed numbers behave differently: [the negative numbers lesson](/learn/computer/negative-numbers/) covers the ones that stop with an error or do worse.
+- **Wrapping round.** The next position after the last one in a circular buffer is `(i + 1) % size`. The day of the week 100 days from now is `(today + 100) % 7`.
+- **Spreading things into slots.** A [hash table](/learn/algorithms/hash-tables/) with 16 slots puts an item in slot `hash % 16`.
+- **Even and odd.** `n % 2` is the smallest case there is.
+
+## Undoing multiplication
+
+On an ordinary number line, multiplying by 7 is undone by dividing by 7. On a clock there's no division. What you can ask is: is there a number that, multiplied by 7, lands on 1? If there is, it's called the **inverse** of 7 for that modulus, and multiplying by it undoes multiplying by 7.
+
+On a clock of 26, the inverse of 7 is 15, because 7 × 15 = 105 = 4 × 26 + 1. You found it in the lab. And you found that 2 has none: the multiples of 2 on a clock of 26 are all even, and 1 isn't.
+
+The rule is exact. **`a` has an inverse mod `m` exactly when `a` and `m` share no factor bigger than 1.** The biggest factor two numbers share is their **greatest common divisor**, or gcd, so the test is `gcd(a, m) = 1`. Without an inverse, two different numbers get multiplied to the same place: 2 × 3 and 2 × 16 both land on 6 mod 26, and nothing can tell them apart afterwards. Levin's textbook gives the same warning about congruences: dividing both sides is the one step that can't be taken for granted.
+
+Finding a gcd doesn't need the factors. **Euclid's algorithm** replaces the bigger number by its remainder on dividing by the smaller, and repeats until the remainder is 0. The last number left is the gcd. It's fast even for enormous numbers, because the numbers shrink quickly.
+
+<CodeLab code={`def gcd(a, b):
+    while b != 0:
+        print(a, "=", a // b, "x", b, "+", a % b)
+        a, b = b, a % b
+    return a
+
+print(gcd(1071, 462))
+print(gcd(26, 7))
+print(gcd(26, 2))
+`} />
+
+## Huge powers, quickly
+
+What's the last digit of 7²⁰²⁶? The number itself has 1,713 digits. The last digit is its remainder mod 10, and the rule above says you can reduce as you go. The powers of 7 mod 10 run 7, 9, 3, 1, and then repeat, because the next one is 1 × 7 again. On a clock with finitely many positions, the powers have to start repeating sooner or later. That's the pigeonhole principle of the last lesson.
+
+There's a faster way still, which doesn't depend on spotting a cycle. To get `7¹⁶` you don't need 15 multiplications: square 7 to get `7²`, square that for `7⁴`, again for `7⁸`, again for `7¹⁶`. Four squarings. Any exponent is a sum of powers of 2, so any power is a product of some of those squares, and you reduce mod `m` after every step so nothing ever gets big. This is **repeated squaring**. For an exponent of 2,026 it takes 11 rounds, where multiplying one at a time would take 2,025.
+
+<CodeLab code={`def power_mod(base, exp, m):
+    result = 1
+    square = base % m
+    while exp > 0:
+        if exp % 2 == 1:
+            result = (result * square) % m
+        square = (square * square) % m
+        exp = exp // 2
+    return result
+
+print(power_mod(7, 2026, 10))
+print(pow(7, 2026, 10))
+print(len(str(7 ** 2026)))
+`} />
+
+Python's built-in `pow` takes the modulus as a third argument. Its documentation says that form is "computed more efficiently than `pow(base, exp) % mod`", and this is why.
+
+## What cryptography takes from this
+
+Encryption leans on the two things this lesson ends with: powers that are cheap to compute on a clock, and multiplications that can be undone only with the right inverse.
+
+The standard that specifies the RSA cryptosystem, RFC 8017, defines encryption in one line: "Let c = m^e mod n." The message `m` is raised to a power `e` on a clock of size `n`. Decryption is another power, `d`, and the same document says `d` must satisfy a congruence that makes it an inverse of `e`, for a modulus worked out from the secret factors of `n`. So an RSA key is, at its core, a pair of exponents that undo each other, and the operation is the `power_mod` above with far bigger numbers.
+
+That's as far as this lesson goes. Why it's hard for an outsider to find `d`, and how such a system is used safely, belongs to the Security Foundations trail, whose lessons on ciphers and key exchange are planned and not yet written.
+
+<Callout kind="real">
+The lab's clocks stop at 60 so the face can be drawn and every product listed. The moduli of real cryptography are far larger: a 2,048-bit modulus, the RSA size [the qubits lesson](/learn/computer/qubits/) discusses, is a number with 617 digits. At that size nothing in this lab's method changes except that nobody can list anything. Euclid's algorithm and repeated squaring still finish quickly, which is the reason they're the tools used. And nothing here is secure. Toy sizes like 26 or 23 can be broken by trying every value, and real cryptography needs carefully chosen numbers, padding and much else that this lesson doesn't cover. Use a maintained library, never your own arithmetic.
+</Callout>
+
+<GoDeeper title="Bézout, Fermat's little theorem and a toy key exchange">
+**Why the gcd rule holds.** Euclid's algorithm can be run backwards to write the gcd as a combination of the two numbers: there are always whole numbers x and y with `a × x + m × y = gcd(a, m)`. That's **Bézout's identity**. If the gcd is 1, then `a × x = 1 − m × y`, which is 1 mod m, so x is the inverse. For 7 and 26: `7 × 15 − 26 × 4 = 1`. In the other direction, if a and m share a factor g bigger than 1, every multiple of a, reduced mod m, is still a multiple of g, and 1 isn't.
+
+When the modulus is a **prime** p, nothing from 1 to p − 1 shares a factor with it, so every one of them has an inverse. That's why so much of cryptography works modulo a prime.
+
+**Fermat's little theorem:** if p is prime and a isn't a multiple of p, then `a^(p − 1) ≡ 1 (mod p)`. So the powers of a mod p cycle with a period that divides p − 1, and `a^(p − 2)` is the inverse of a. It isn't guaranteed for moduli that aren't prime: `2¹⁴ mod 15` is 4, not 1, though `4¹⁴ mod 15` does come out as 1. This lesson's tests check all of that for several primes.
+
+**A toy key exchange.** Two people agree in public on a prime, 23, and a base, 5. One picks a secret number 6 and sends `5⁶ mod 23 = 8`. The other picks 15 and sends `5¹⁵ mod 23 = 19`. The first computes `19⁶ mod 23 = 2`. The second computes `8¹⁵ mod 23 = 2`. They now share the number 2, because both worked out `5^(6 × 15)`, and it was never sent. This is the shape of the Diffie-Hellman exchange. With numbers this small anyone can find the secrets by trying every exponent, so it shows the arithmetic and nothing about security.
+
+Python can find an inverse directly: `pow(7, -1, 26)` gives 15. The documentation notes that this form arrived in version 3.8.
+</GoDeeper>
+
+<Quiz
+  id="math-mod-1"
+  q="A counter is stored in 10 bits and goes up by one each week, starting from 0. What does it read after 1,030 weeks?"
+  options={["1,030", "6, because 10 bits hold 1,024 values, and 1,030 is one full lap of 1,024 plus 6", "1,023, because it stops at its largest value"]}
+  answer={1}
+  explain="Ten bits give 1,024 values, 0 to 1,023, and then the count goes back to 0. So the counter shows the week number mod 1,024, and 1,030 mod 1,024 is 6. The same 6 was shown in week 6, which is why a device reading it needs another way to know which lap it's on."
+/>
+
+<Quiz
+  id="math-mod-2"
+  q="You need (123,456,789 × 987,654,321) mod 10. What's the least work that gets it right?"
+  options={["Multiply the two numbers in full, then take the last digit", "Take each number mod 10 first, giving 9 and 1, multiply to get 9, and reduce: the answer is 9", "It can't be done without the full product"]}
+  answer={1}
+  explain="You can reduce before multiplying as well as after. Mod 10, a number is its last digit, so the product's last digit depends only on the last digits 9 and 1. The first option gives the same answer with far more work, and for big enough numbers that work is what makes a calculation impossible."
+/>
+
+<Quiz
+  id="math-mod-3"
+  q="In a language where -7 % 3 gives -1, a program picks a slot with slot = key % 8. A key of -3 arrives. What goes wrong?"
+  options={["Nothing: the remainder is always from 0 to 7", "The slot comes out as -3, which is not a valid slot number", "The program stops with a division error"]}
+  answer={1}
+  explain="Where % keeps the sign of the first number, a negative key gives a negative result, and -3 isn't a slot from 0 to 7. The code was right for every key it had seen. The repair is ((key % 8) + 8) % 8, which gives 5, the same answer a clock or Python gives."
+/>
+
+<Quiz
+  id="math-mod-4"
+  q="On a clock of 26, which multiplier can be undone by another multiplication?"
+  options={["13", "4", "9"]}
+  answer={2}
+  explain="A multiplier has an inverse exactly when it shares no factor with the modulus. 26 is 2 × 13. 13 shares the factor 13 and 4 shares the factor 2, so neither can be undone. 9 shares nothing with 26, and its inverse is 3, because 9 × 3 = 27, which is 1 on a clock of 26."
+/>
+
+## What to remember
+
+- Arithmetic mod `m` keeps only the remainder, from 0 to `m − 1`. A counter with a fixed number of bits that wraps is doing it whether you want it to or not.
+- You can reduce before or after adding and multiplying. That keeps the numbers small.
+- Check what your language's `%` does with negative numbers before using it to pick a slot.
+- `a` can be undone mod `m` exactly when `gcd(a, m)` is 1, and Euclid's algorithm finds the gcd without factoring.
+- Repeated squaring works out an enormous power in about as many steps as the exponent has binary digits.

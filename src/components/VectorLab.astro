@@ -1,0 +1,173 @@
+---
+import '../styles/widgets.css';
+---
+<div class="widget card veclab" data-veclab>
+  <div class="widget-head">
+    <strong>Vector Lab</strong>
+    <span class="pill info">two arrows on a grid, and everything you can compute from them</span>
+  </div>
+  <div class="vl-grid">
+    <div class="vl-main">
+      <div class="vl-top">
+        <svg class="vl-plot" data-plot viewBox="-7.5 -7.5 15 15" role="img" aria-labelledby="vl-desc">
+          <g data-gridlines></g>
+          <line class="vl-axis" x1="-7.5" y1="0" x2="7.5" y2="0" />
+          <line class="vl-axis" x1="0" y1="-7.5" x2="0" y2="7.5" />
+          <line class="vl-shadow" data-shadow x1="0" y1="0" x2="0" y2="0" />
+          <line class="vl-drop" data-drop x1="0" y1="0" x2="0" y2="0" />
+          <line class="vl-sum" data-sum x1="0" y1="0" x2="0" y2="0" />
+          <line class="vl-a" data-a x1="0" y1="0" x2="0" y2="0" />
+          <line class="vl-b" data-b x1="0" y1="0" x2="0" y2="0" />
+          <circle class="vl-target" data-target r="0.28" />
+          <circle class="vl-a-tip" data-a-tip r="0.22" />
+          <rect class="vl-b-tip" data-b-tip width="0.4" height="0.4" />
+          <path class="vl-sum-tip" data-sum-tip d="" />
+        </svg>
+        <div class="vl-inputs">
+          <fieldset><legend><span class="vl-key vl-key-a"></span> a</legend>
+            <label>across <input type="number" data-in="ax" step="0.5" value="3" /></label>
+            <label>up <input type="number" data-in="ay" step="0.5" value="1" /></label>
+          </fieldset>
+          <fieldset><legend><span class="vl-key vl-key-b"></span> b</legend>
+            <label>across <input type="number" data-in="bx" step="0.5" value="1" /></label>
+            <label>up <input type="number" data-in="by" step="0.5" value="2" /></label>
+          </fieldset>
+          <fieldset><legend><span class="vl-key vl-key-sum"></span> s × a + t × b</legend>
+            <label>s <input type="number" data-in="s" step="0.5" value="1" /></label>
+            <label>t <input type="number" data-in="t" step="0.5" value="1" /></label>
+          </fieldset>
+        </div>
+      </div>
+      <p class="vl-desc" id="vl-desc" data-desc></p>
+      <table class="vl-table">
+        <tbody>
+          <tr><th scope="row">a + b</th><td data-out="sum"></td><td class="vl-how">add across to across, up to up</td></tr>
+          <tr><th scope="row">Length of a, of b</th><td data-out="len"></td><td class="vl-how">Pythagoras on each</td></tr>
+          <tr><th scope="row">Dot product a · b</th><td data-out="dot"></td><td class="vl-how" data-out="dothow"></td></tr>
+          <tr><th scope="row">Cosine</th><td data-out="cos"></td><td class="vl-how">dot product ÷ (length × length)</td></tr>
+          <tr><th scope="row">Angle between</th><td data-out="angle"></td><td class="vl-how">the angle with that cosine</td></tr>
+          <tr><th scope="row">Shadow of a on b</th><td data-out="proj"></td><td class="vl-how">(a · b ÷ b · b) × b</td></tr>
+          <tr><th scope="row">s × a + t × b</th><td data-out="combo"></td><td class="vl-how" data-out="combohow"></td></tr>
+        </tbody>
+      </table>
+      <p class="vl-note" data-note role="status"></p>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { VECTOR_MISSION, VECTOR_TARGET } from '../lib/math/linalg-labs.ts';
+  import { add, angleDeg, cosine, dot, isZero, norm, project, show, showVec } from '../lib/math/linalg.ts';
+  import { mountMission } from '../lib/ui.ts';
+
+  const NS = 'http://www.w3.org/2000/svg';
+  for (const root of document.querySelectorAll<HTMLElement>('[data-veclab]')) {
+    const q = <T extends Element = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const out = (k: string) => q(`[data-out="${k}"]`);
+    const state = VECTOR_MISSION.setup(), lab = state.lab;
+    const refresh = mountMission(q('[data-mission-panel]'), VECTOR_MISSION, () => state);
+
+    const grid = q<SVGGElement>('[data-gridlines]');
+    for (let i = -7; i <= 7; i++) {
+      if (i === 0) continue;
+      for (const [x1, y1, x2, y2] of [[i, -7.5, i, 7.5], [-7.5, i, 7.5, i]]) {
+        const l = document.createElementNS(NS, 'line');
+        l.setAttribute('x1', String(x1)); l.setAttribute('y1', String(y1)); l.setAttribute('x2', String(x2)); l.setAttribute('y2', String(y2));
+        l.setAttribute('class', 'vl-gridline');
+        grid.append(l);
+      }
+    }
+    // The page's y runs down and the maths runs up, so every y is negated on the way to the picture.
+    const line = (sel: string, from: number[], to: number[]) => { const l = q<SVGLineElement>(sel); l.setAttribute('x1', String(from[0])); l.setAttribute('y1', String(-from[1])); l.setAttribute('x2', String(to[0])); l.setAttribute('y2', String(-to[1])); };
+    q<SVGCircleElement>('[data-target]').setAttribute('cx', String(VECTOR_TARGET[0]));
+    q<SVGCircleElement>('[data-target]').setAttribute('cy', String(-VECTOR_TARGET[1]));
+
+    const paint = () => {
+      const { a, b, s, t } = lab, combo = lab.combo, zero = isZero(a) || isZero(b);
+      line('[data-a]', [0, 0], a); line('[data-b]', [0, 0], b); line('[data-sum]', [0, 0], combo);
+      q('[data-a-tip]').setAttribute('cx', String(a[0])); q('[data-a-tip]').setAttribute('cy', String(-a[1]));
+      q('[data-b-tip]').setAttribute('x', String(b[0] - 0.2)); q('[data-b-tip]').setAttribute('y', String(-b[1] - 0.2));
+      q('[data-sum-tip]').setAttribute('d', `M ${combo[0]} ${-combo[1] - 0.3} L ${combo[0] + 0.3} ${-combo[1]} L ${combo[0]} ${-combo[1] + 0.3} L ${combo[0] - 0.3} ${-combo[1]} Z`);
+      const p = isZero(b) ? [0, 0] : project(a, b);
+      line('[data-shadow]', [0, 0], p); line('[data-drop]', a, p);
+
+      out('sum').textContent = showVec(add(a, b));
+      out('len').textContent = `${show(norm(a))}, ${show(norm(b))}`;
+      out('dot').textContent = show(dot(a, b));
+      out('dothow').textContent = `${show(a[0])} × ${show(b[0])} + ${show(a[1])} × ${show(b[1])}`;
+      out('cos').textContent = zero ? 'undefined' : show(cosine(a, b), 3);
+      out('angle').textContent = zero ? 'undefined' : `${show(angleDeg(a, b), 1)}°`;
+      out('proj').textContent = isZero(b) ? 'undefined' : showVec(p);
+      out('combo').textContent = showVec(combo);
+      out('combohow').textContent = `${show(s)} × ${showVec(a)} + ${show(t)} × ${showVec(b)}`;
+
+      const far = [a, b, combo].some((v) => Math.abs(v[0]) > 7.5 || Math.abs(v[1]) > 7.5);
+      const hit = Math.abs(combo[0] - VECTOR_TARGET[0]) < 1e-9 && Math.abs(combo[1] - VECTOR_TARGET[1]) < 1e-9;
+      const note = q('[data-note]');
+      note.textContent = zero
+        ? 'One of the arrows is (0, 0). It has no length and no direction, so the cosine, the angle and the shadow are undefined. The lab says so instead of printing a number.'
+        : !lab.independent
+          ? (lab.targetReachable
+            ? `a and b lie along one line, and the target ${showVec(VECTOR_TARGET)} happens to be on it.`
+            : `a and b lie along one line. Whatever s and t you choose, s × a + t × b stays on that line, and the target ${showVec(VECTOR_TARGET)} is not on it. No s and t can reach it.`)
+          : hit
+            ? `s × a + t × b lands on the target ${showVec(VECTOR_TARGET)}.`
+            : dot(a, b) === 0
+              ? 'The dot product is 0: a and b are at right angles, and the shadow of a on b is a single point.'
+              : `a and b don't lie along one line, so some s and t reach any point on the grid, the target ${showVec(VECTOR_TARGET)} included.`;
+      q('[data-desc]').textContent = `Picture: a grid from -7 to 7 each way. Arrow a (solid, round tip) runs from the centre to ${showVec(a)}. Arrow b (solid, square tip) runs to ${showVec(b)}. A dashed arrow with a diamond tip shows s × a + t × b at ${showVec(combo)}. A ring marks the target at ${showVec(VECTOR_TARGET)}.${isZero(b) ? '' : ` A thick pale line along b shows the shadow of a, ending at ${showVec(p)}.`}${far ? ' Part of this is off the edge of the picture: the numbers below are still right.' : ''}`;
+      refresh();
+    };
+
+    root.querySelectorAll<HTMLInputElement>('[data-in]').forEach((box) => {
+      box.addEventListener('input', () => {
+        const v = box.valueAsNumber;
+        // An empty or half-typed box ("-") is not a number yet: leave the lab alone until it is.
+        if (!Number.isFinite(v)) { box.setAttribute('aria-invalid', 'true'); return; }
+        box.removeAttribute('aria-invalid');
+        lab.set(box.dataset.in as 'ax', v);
+        paint();
+      });
+    });
+    lab.observe();
+    paint();
+  }
+</script>
+
+<style is:global>
+  .veclab .vl-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  @media (min-width: 1000px) { .veclab .vl-grid { grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.65fr); } }
+  .veclab .vl-main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
+  .veclab .vl-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+  @media (min-width: 620px) { .veclab .vl-top { grid-template-columns: minmax(0, 300px) minmax(0, 1fr); } }
+  .veclab .vl-plot { width: 100%; max-width: 300px; aspect-ratio: 1; background: var(--bg-2); border: 1px solid var(--line); border-radius: 10px; }
+  .veclab .vl-gridline { stroke: var(--line-2); stroke-width: 0.03; }
+  .veclab .vl-axis { stroke: var(--muted); stroke-width: 0.06; }
+  .veclab .vl-a { stroke: var(--bamboo); stroke-width: 0.16; stroke-linecap: round; }
+  .veclab .vl-a-tip { fill: var(--bamboo); }
+  .veclab .vl-b { stroke: var(--sky); stroke-width: 0.16; stroke-linecap: round; }
+  .veclab .vl-b-tip { fill: var(--sky); }
+  .veclab .vl-sum { stroke: var(--berry); stroke-width: 0.12; stroke-dasharray: 0.3 0.2; }
+  .veclab .vl-sum-tip { fill: var(--berry); }
+  .veclab .vl-shadow { stroke: var(--sky); stroke-width: 0.4; opacity: 0.3; stroke-linecap: round; }
+  .veclab .vl-drop { stroke: var(--muted); stroke-width: 0.05; stroke-dasharray: 0.12 0.12; }
+  .veclab .vl-target { fill: none; stroke: var(--sun); stroke-width: 0.1; }
+  .veclab .vl-inputs { display: grid; gap: 8px; min-width: 0; }
+  .veclab fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px 8px; margin: 0; display: flex; flex-wrap: wrap; gap: 6px 12px; min-width: 0; }
+  .veclab legend { font-size: 0.85rem; font-weight: 600; padding: 0 4px; }
+  .veclab label { display: inline-flex; align-items: center; gap: 6px; font-size: 0.88rem; color: var(--ink-2); min-width: 0; }
+  .veclab input[type="number"] { width: 5em; font: inherit; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--panel); color: var(--ink); }
+  .veclab input[aria-invalid="true"] { border-color: var(--berry); border-style: dashed; }
+  .veclab .vl-key { display: inline-block; width: 10px; height: 10px; vertical-align: -1px; }
+  .veclab .vl-key-a { background: var(--bamboo); border-radius: 50%; }
+  .veclab .vl-key-b { background: var(--sky); }
+  .veclab .vl-key-sum { background: var(--berry); transform: rotate(45deg); }
+  .veclab .vl-desc { margin: 0; font-size: 0.8rem; color: var(--muted); overflow-wrap: anywhere; }
+  /* The lesson body makes every table display: block. Raised specificity keeps this one a table. */
+  .veclab table.vl-table { display: table; width: 100%; border-collapse: collapse; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+  .veclab table.vl-table th, .veclab table.vl-table td { padding: 3px 6px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; overflow-wrap: anywhere; }
+  .veclab table.vl-table td:nth-child(2) { font-family: var(--mono); font-weight: 600; }
+  .veclab .vl-how { color: var(--muted); font-size: 0.8rem; }
+  .veclab .vl-note { margin: 0; font-size: 0.9rem; overflow-wrap: anywhere; }
+</style>

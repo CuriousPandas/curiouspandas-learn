@@ -1,0 +1,138 @@
+---
+// The lab for math/sets-and-functions: tick pairs into a relation and read which
+// properties it has, then build functions between sets of different sizes. Every verdict
+// comes from src/lib/math/sets.ts, which names the pair that breaks a property.
+import '../styles/widgets.css';
+---
+<div class="widget card rlab" data-rlab>
+  <div class="widget-head">
+    <strong>Relation Lab</strong>
+    <span class="pill info">a relation is a set of pairs: tick the ones that are in</span>
+  </div>
+  <div class="rl-grid">
+    <div class="rl-main">
+      <section>
+        <h4>A relation on the set &#123;1, 2, 3, 4&#125;</h4>
+        <p class="rl-note">Row a, column b is the pair (a, b): "a is related to b".</p>
+        <div class="rl-scroll"><table class="rl-table" data-rel></table></div>
+        <div class="controls"><button class="btn small" type="button" data-clear-rel>Clear the relation</button></div>
+        <ul class="rl-list" data-rel-out></ul>
+        <p class="rl-sum" data-rel-sum role="status"></p>
+      </section>
+      <section>
+        <h4>A function from &#123;a, b, c&#125;</h4>
+        <div class="controls">
+          <label>Number of outputs
+            <select data-outputs>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4" selected>4</option>
+            </select>
+          </label>
+          <button class="btn small" type="button" data-clear-fn>Clear the function</button>
+        </div>
+        <p class="rl-note">Row x, column y is the pair (x, y): "x goes to y".</p>
+        <div class="rl-scroll"><table class="rl-table" data-fn></table></div>
+        <ul class="rl-list" data-fn-out></ul>
+        <p class="rl-sum" data-fn-sum role="status"></p>
+      </section>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { RELATION_MISSION } from '../lib/math/discrete-missions.ts';
+  import {
+    antisymmetric, bijective, classes, FN_INPUTS, fnOutputs, injective, isFunction, isPartialOrder, reflexive, REL_SET, sizeLimits, surjective, symmetric, transitive, type Verdict,
+  } from '../lib/math/sets.ts';
+  import { mountMission, el } from '../lib/ui.ts';
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-rlab]')) {
+    const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = RELATION_MISSION.setup();
+    const lab = state.lab;
+    const refresh = mountMission(q('[data-mission-panel]'), RELATION_MISSION, () => state);
+
+    // Built once. Every later change only sets text and attributes, so a click is never
+    // lost to an element that was replaced under it.
+    const grid = (table: HTMLElement, rowsOf: string[], colsOf: string[], onToggle: (a: string, b: string) => void) => {
+      const cells = new Map<string, HTMLButtonElement>(), colHeads = new Map<string, HTMLElement>(), colCells = new Map<string, HTMLElement[]>();
+      const headRow = el('tr', {}, el('td', {}));
+      for (const b of colsOf) { const th = el('th', { scope: 'col' }, b); colHeads.set(b, th); colCells.set(b, [th]); headRow.append(th); }
+      table.append(el('thead', {}, headRow));
+      const body = el('tbody');
+      for (const a of rowsOf) {
+        const tr = el('tr', {}, el('th', { scope: 'row' }, a));
+        for (const b of colsOf) {
+          const btn = el('button', { type: 'button', class: 'rl-cell', 'aria-pressed': 'false', 'aria-label': `(${a}, ${b})` }, '·');
+          btn.addEventListener('click', () => { onToggle(a, b); paint(); });
+          cells.set(`${a},${b}`, btn);
+          const td = el('td', {}, btn);
+          colCells.get(b)!.push(td);
+          tr.append(td);
+        }
+        body.append(tr);
+      }
+      table.append(body);
+      return { cells, colCells };
+    };
+
+    const rel = grid(q('[data-rel]'), REL_SET, REL_SET, (a, b) => lab.toggleRel(a, b));
+    const fn = grid(q('[data-fn]'), FN_INPUTS, fnOutputs(4), (a, b) => lab.toggleFn(a, b));
+
+    const line = (name: string, v: Verdict) => el('li', {}, el('b', {}, `${name}: ${v.holds ? 'yes' : 'no'}.`), ` ${v.why}`);
+    const set = (items: string[]) => `{${items.join(', ')}}`;
+
+    const paint = () => {
+      const r = lab.rel;
+      for (const [k, btn] of rel.cells) { const on = r.pairs.has(k); btn.setAttribute('aria-pressed', String(on)); btn.textContent = on ? '✓' : '·'; }
+      q('[data-rel-out]').replaceChildren(line('Reflexive', reflexive(r)), line('Symmetric', symmetric(r)), line('Antisymmetric', antisymmetric(r)), line('Transitive', transitive(r)));
+      const groups = classes(r);
+      q('[data-rel-sum]').textContent = groups
+        ? `Reflexive, symmetric and transitive: an equivalence relation. It sorts the set into ${groups.length} ${groups.length === 1 ? 'group' : 'groups'}: ${groups.map(set).join(', ')}.${isPartialOrder(r) ? ' It is also an order, one that puts nothing before anything else.' : ''}`
+        : isPartialOrder(r) ? 'Reflexive, antisymmetric and transitive: an order (a partial order).'
+        : `${r.pairs.size} of 16 pairs are in. Not an equivalence relation and not an order.`;
+
+      const f = lab.fn, outs = f.to;
+      for (const [b, tds] of fn.colCells) for (const td of tds) td.hidden = !outs.includes(b);
+      for (const [k, btn] of fn.cells) { const on = f.pairs.has(k); btn.setAttribute('aria-pressed', String(on)); btn.textContent = on ? '✓' : '·'; }
+      q('[data-fn-out]').replaceChildren(line('A function', isFunction(f)), line('One-to-one', injective(f)), line('Onto', surjective(f)));
+      const lim = sizeLimits(FN_INPUTS.length, outs.length);
+      const sizes = `${FN_INPUTS.length} inputs and ${outs.length} outputs`;
+      q('[data-fn-sum]').textContent = !lim.injectivePossible ? `With ${sizes}, no function can be one-to-one: three inputs into two outputs must share one.`
+        : !lim.surjectivePossible ? `With ${sizes}, no function can be onto: three inputs can hit at most three of the four outputs.`
+        : bijective(f) ? `One-to-one and onto: a bijection. It pairs every input with exactly one output, so the two sets must be the same size, and they are.`
+        : `With ${sizes}, a function can be one-to-one and onto at once.`;
+      refresh();
+    };
+
+    q('[data-clear-rel]').addEventListener('click', () => { lab.clearRel(); paint(); });
+    q('[data-clear-fn]').addEventListener('click', () => { lab.clearFn(); paint(); });
+    q<HTMLSelectElement>('[data-outputs]').addEventListener('change', (e) => { lab.setOutputs(Number((e.target as HTMLSelectElement).value)); paint(); });
+    // A browser can restore the select's old value on reload; the lab starts from what it shows.
+    lab.setOutputs(Number(q<HTMLSelectElement>('[data-outputs]').value));
+    paint();
+  }
+</script>
+
+<style is:global>
+  .rlab .rl-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  @media (min-width: 1000px) { .rlab .rl-grid { grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr); } }
+  .rlab .rl-main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-content: start; }
+  .rlab section { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .rlab h4 { margin: 0; font-size: 0.95rem; }
+  .rlab .rl-note, .rlab .rl-sum { margin: 0; font-size: 0.88rem; overflow-wrap: anywhere; }
+  .rlab .rl-sum { font-weight: 600; }
+  .rlab .rl-scroll { overflow-x: auto; max-width: 100%; }
+  /* The lesson body makes every table display: block. Raised specificity keeps this one a table. */
+  .rlab table.rl-table { display: table; border-collapse: separate; border-spacing: 4px; font-size: 0.9rem; }
+  .rlab table.rl-table th, .rlab table.rl-table td { padding: 0; border: 0; text-align: center; font-weight: 700; min-width: 1.6em; }
+  /* A display rule beats the hidden attribute, and these cells have one from the table. */
+  .rlab table.rl-table [hidden] { display: none; }
+  .rlab .rl-cell { width: 44px; height: 44px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel); color: var(--muted); font: 700 1.1rem var(--sans); cursor: pointer; }
+  .rlab .rl-cell[aria-pressed="true"] { background: var(--bamboo); border-color: var(--bamboo); color: var(--bamboo-ink); }
+  .rlab .rl-cell:focus-visible { outline: 3px solid var(--sky); outline-offset: 2px; }
+  .rlab .rl-list { margin: 0; padding-left: 18px; font-size: 0.88rem; overflow-wrap: anywhere; }
+  .rlab .rl-list b { font-weight: 650; }
+</style>

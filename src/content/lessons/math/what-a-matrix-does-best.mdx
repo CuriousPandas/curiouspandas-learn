@@ -1,0 +1,196 @@
+---
+title: Eigenvectors and SVD on a table of ratings
+summary: In 2006 a contestant in the Netflix Prize published how he squeezed 100 million film ratings into forty numbers per film and forty per person. Find the directions a matrix leaves alone, rank a tiny web the way PageRank does, and take a table of ratings apart into its strongest patterns.
+minutes: 26
+xp: 60
+tiers: [browser]
+builds_on: [math/matrices]
+sources:
+  - title: Simon Funk - Netflix Update, Try This at Home (11 December 2006)
+    url: https://sifter.org/~simon/journal/20061211.html
+  - title: Koren, Bell and Volinsky - Matrix Factorization Techniques for Recommender Systems (IEEE Computer, August 2009; copy hosted for a Columbia course)
+    url: https://www.cs.columbia.edu/~blei/fogm/2023F/readings/KorenBellVolinsky2009.pdf
+  - title: Brin and Page - The Anatomy of a Large-Scale Hypertextual Web Search Engine (Internet Archive copy of the Stanford page)
+    url: https://web.archive.org/web/20241230011014/http://infolab.stanford.edu/~backrub/google.html
+  - title: Margalit and Rabinoff - Interactive Linear Algebra, Eigenvalues and Eigenvectors (free textbook)
+    url: https://textbooks.math.gatech.edu/ila/eigenvectors.html
+---
+
+In 2006 Netflix, then an online DVD rental company, offered a million dollars to the first team that could predict its customers' film ratings 10 percent more accurately than its own system did. It released the data to work from: by the later account of the team then leading the contest, "more than 100 million ratings spanning about 500,000 anonymous customers and their ratings on more than 17,000 movies".
+
+That December a contestant writing as Simon Funk, whose team's latest entry had tied for third place on the leaderboard, published his whole method in a blog post titled "Try This at Home". His first disclaimer was that the entry "was only actually good enough for ninth place or so", and landed where it did because it had been blended half and half with another contestant's results. He described the data as a huge table, one row per film and one column per person, with about 8.5 billion cells. Only the rated ones were filled: "you are only given values for one in eighty five of the cells. The rest are all blank."
+
+His idea was that the table isn't really that big. Suppose each film can be described by forty numbers saying how much it has of forty "aspects", and each person by forty numbers saying how much they like each aspect. A rating is then those two lists multiplied place by place and added up, which you'll recognise as a [dot product](/learn/math/vectors/). In his words: "all told that model requires 40*(17K+500K) values, or about 20M -- 400 times less than the original 8.5B."
+
+And there's a classical piece of mathematics that finds the best such description: "Singular value decomposition is just a mathematical trick for finding those two smaller matrices which minimize the resulting approximation error".
+
+This lesson builds up to that trick. It starts with a simpler question about a matrix, which turns out to be the same question.
+
+## Directions a matrix leaves alone
+
+A matrix [moves every point](/learn/math/matrices/), and most arrows come out pointing somewhere new. Take this one:
+
+```text
+[ 2  1 ]
+[ 1  2 ]
+```
+
+It sends `(1, 0)` to `(2, 1)`: turned and stretched. But try `(1, 1)`. The rows give `2 + 1 = 3` and `1 + 2 = 3`, so it lands on `(3, 3)`. That's the same direction, three times as long. And `(1, -1)` lands on `(1, -1)`: it doesn't move at all.
+
+An arrow that lands back on its own line, so that all the matrix does to it is multiply it by a number, is an **eigenvector** of that matrix. The number is its **eigenvalue**. Written out, with `A` for the matrix, `v` for the arrow and the Greek letter `λ` (lambda) for the number: `A v = λ v`. One arrow is ruled out. `(0, 0)` is sent to `(0, 0)` by every matrix, and it has no line of its own, so it never counts as an eigenvector.
+
+The number doesn't have to stretch the arrow. Between 0 and 1 it shrinks it, 0 sends it to `(0, 0)`, and a negative number turns it round to point backwards along the same line. The mirror `1 0` / `0 -1` sends `(0, 1)` to `(0, -1)`, so `(0, 1)` is an eigenvector of the mirror with eigenvalue -1.
+
+The matrix above has two: the direction `(1, 1)` with eigenvalue 3, and the direction `(1, -1)` with eigenvalue 1. The textbook in the sources notes that the German prefix "eigen" roughly translates to "self" or "own": these are the matrix's own directions.
+
+They tell you what the matrix does in the plainest terms: stretch by 3 along one diagonal, leave the other diagonal alone. You can see it by typing `2 1` / `1 2` into the [Matrix Lab](/learn/math/matrices/).
+
+Not every matrix has them. A quarter turn moves every arrow off its own line, so it has no eigenvectors among ordinary numbers.
+
+## Finding one by repetition
+
+There's a method for finding the eigenvector whose eigenvalue is largest in size, ignoring any minus sign, that needs nothing but multiplication. Start with any arrow, apply the matrix, shrink the result back to length 1, and repeat.
+
+Each round, the part of the arrow along the strongest direction gets stretched more than the rest, so it takes over. This is called **power iteration**. It needs one eigenvalue to be larger in size than all the others. The mirror `1 0` / `0 -1` has eigenvalues 1 and -1, the same size, and under it the arrow `(1, 1)` flips to `(1, -1)` and back for ever without settling.
+
+<CodeLab code={`def apply(m, v):
+    return [sum([m[i][j] * v[j] for j in range(len(v))]) for i in range(len(m))]
+
+def length(v):
+    return sum([x * x for x in v]) ** 0.5
+
+m = [[2, 1], [1, 2]]
+v = [1, 0]
+for step in range(8):
+    w = apply(m, v)
+    stretch = length(w)
+    v = [x / stretch for x in w]
+    print(step + 1, round(stretch, 4), [round(x, 3) for x in v])
+`} />
+
+The stretch climbs to 3 and the arrow settles on `[0.707, 0.707]`, which is the direction `(1, 1)` at length 1. Change the starting arrow to `[1, -1]` and something odd happens: the arrow never leaves that direction, and after the first round the stretch reads 1.0 every time. You started exactly on the other eigenvector, with no part along the strong direction to grow. Start at `[1, -0.999]` and raise the 8 to 20, and the strong direction wins again. It takes longer, because it starts from so little.
+
+## The web as a matrix
+
+The best-known use of that method ranks web pages. In the late 1990s Sergey Brin and Lawrence Page, of Stanford's computer science department, described their prototype search engine, and its central idea was a score for each page called PageRank. Their picture of it: "We assume there is a 'random surfer' who is given a web page at random and keeps clicking on links, never hitting 'back' but eventually gets bored and starts on another random page. The probability that the random surfer visits a page is its PageRank."
+
+So a page ranks high if high-ranking pages link to it. That sounds circular, and it is, but it's the kind of circle repetition can solve. Give every page an equal share to start. Then, over and over, have each page hand its share out equally along its links. The shares settle on a list that the hand-out no longer changes. (On some webs the plain hand-out never settles, and the shares slosh back and forth for ever. The surfer's occasional random jump, which the program below includes, is what makes it settle.)
+
+"The hand-out" is a matrix applied to the list of shares, and "a list it no longer changes" is an eigenvector with eigenvalue 1. The paper says so: PageRank "can be calculated using a simple iterative algorithm, and corresponds to the principal eigenvector of the normalized link matrix of the web". It also says how far that scaled at the time: "a PageRank for 26 million web pages can be computed in a few hours on a medium size workstation".
+
+Here it is on four pages. `d` is the share of the time the surfer follows a link and not a random jump. The paper says "We usually set d to 0.85".
+
+<CodeLab code={`links = {"home": ["news", "shop"], "news": ["shop"], "shop": ["home"], "blog": ["shop"]}
+d = 0.85
+rank = {}
+for page in links:
+    rank[page] = 1 / len(links)
+
+for step in range(50):
+    new = {}
+    for page in links:
+        new[page] = (1 - d) / len(links)
+    for page in links:
+        share = rank[page] / len(links[page])
+        for target in links[page]:
+            new[target] += d * share
+    rank = new
+
+for page in rank:
+    print(page, round(rank[page], 3))
+print("total", round(sum(rank.values()), 3))
+`} />
+
+`shop` comes first with 0.394: three pages link to it. `home` is close behind with 0.373, and it has only one link coming in. That link is from `shop`, which passes on its whole share. `blog` has nothing linking to it, and keeps only the 0.038 that random jumps bring. Add a link from `home` to `blog` and run it again.
+
+## Any table, as patterns
+
+Eigenvectors belong to square matrices that move points. A table of ratings isn't one of those: it isn't square, and nobody thinks of it as moving anything. The **singular value decomposition**, or SVD, is the idea adapted to any table at all.
+
+It says every table of numbers is a sum of **patterns**, where one pattern is:
+
+- a score for each row (each person),
+- a score for each column (each film),
+- and one **strength**.
+
+A pattern's contribution to a cell is `strength × person's score × film's score`. Add up the contributions of all the patterns and you have the table back exactly. The decomposition lists them strongest first. The strengths are called **singular values**.
+
+Here's a table that is one pattern and nothing else:
+
+```text
+            film 1   film 2
+person 1      2        4
+person 2      1        2
+person 3      3        6
+```
+
+Every row is a multiple of `(1, 2)`. Person scores `(2, 1, 3)` and film scores `(1, 2)` rebuild all six cells. Real tables aren't that tidy, but they're often close to a few patterns plus small leftovers. Keep the strong patterns, drop the weak ones, and you have a smaller description that's nearly right. Among all descriptions with that many patterns, the SVD's is the one with the smallest total squared error.
+
+## Try it
+
+Six invented people have rated five invented films, from 1 to 5. Under each rating is the one rebuilt from the patterns you keep. The numbers shown are rounded to one or two places.
+
+<RatingsLab />
+
+Read the patterns table under the lab with all five kept. The first pattern has every score on the same side: it's "how high the numbers run", with generous Eli scoring highest and Fay, who dislikes everything, lowest. The second pattern is the one with a story. Laser Fist and Car Chase 7 are on one side, Tears in Rain and A Quiet Letter on the other, and Robot Wedding sits at 0. Ana and Ben are on the action side, Chi and Dev on the other. Nobody told the method which films were action films.
+
+With two patterns the lab stores 24 numbers in place of 30, and every rating is rebuilt to within a star. Six rows is too few for that to be a saving worth having. At Funk's size, the same move turned 8.5 billion cells into about 20 million numbers.
+
+<Callout kind="trap">
+It's tempting to call each pattern a genre, and it's often wrong. The method finds whatever directions explain the most numbers, and it has no idea what a genre is. The strongest pattern here isn't a taste at all, only the general level of the scores. In real data, researchers from the team then leading the contest wrote that discovered factors "might measure obvious dimensions such as comedy versus drama, amount of action, or orientation to children", or less well-defined ones, "or completely uninterpretable dimensions". The signs are arbitrary too: flip every score in a pattern, for people and films both, and it rebuilds the same numbers. This lab fixes the signs by a rule so they don't change between visits.
+</Callout>
+
+<Callout kind="real">
+This lab's table is full, so the classical decomposition applies and the lab computes it to the limit of the computer's arithmetic. The Netflix table was almost entirely blank, and that changes the problem. The same article says it directly: "Conventional SVD is undefined when knowledge about the matrix is incomplete." What Funk did was to start with made-up scores and nudge them, one known rating at a time, to shrink the error on the ratings that existed. That's the training loop from [Learning is turning knobs](/learn/ml/what-is-learning/), with the film and person scores as the knobs. He noted that the result "is exactly an SVD if the training set perfectly covers the matrix". The other thing this lab leaves out is the purpose: the point of the contest was to predict ratings nobody had given, and a method that rebuilds known ratings very closely can still predict badly. [Memorising is not learning](/learn/ml/overfitting/) is about that gap.
+</Callout>
+
+<GoDeeper title="The decomposition written out, PCA, least squares and PageRank's formula">
+The definition of an eigenvector in full: `v` is an eigenvector of a square matrix `A`, with eigenvalue `λ`, if `v` is not the zero vector and `A v = λ v`. Any number will do for `λ`, including 0 and negative numbers.
+
+For a table `A` with `m` rows and `n` columns, the SVD is `A = U Σ Vᵀ`. The small `ᵀ` means **transpose**: `Vᵀ` is `V` with its rows and columns swapped, so the first row of one is the first column of the other. `U` has the row-side scores as its columns, `V` the column-side scores, and `Σ` is diagonal with the singular values `σ₁ ≥ σ₂ ≥ ... ≥ 0`. The columns of `U` are orthonormal (each of length 1, each pair with dot product 0), and so are the columns of `V`. Each pattern satisfies `A v = σ u`.
+
+The link to eigenvectors: the columns of `V` are eigenvectors of the square matrix `AᵀA`, and the singular values are the square roots of its eigenvalues. For the matrix with rows `3 0` and `4 5`, `AᵀA` has rows `25 20` and `20 25`, with eigenvalues 45 and 5, so the singular values are `√45` and `√5`. Their product is 15, the determinant.
+
+Keeping the first `k` patterns gives the best rank-`k` approximation: no table built from `k` patterns has a smaller sum of squared errors, and that error is exactly `σₖ₊₁² + ... ` for the patterns dropped. This is the Eckart-Young theorem. The "squared size kept" figure in the lab is the kept `σ²` over the total.
+
+**Principal component analysis** (PCA) is the SVD of a table after subtracting each column's mean. Its patterns are the directions in which the data varies most, and keeping a few of them is the standard way to reduce many measurements to a handful.
+
+**Least squares**, fitting a line or a plane to points that don't lie exactly on one, is a projection: find the point in the span of some columns that is closest to a target vector. The SVD is one way to compute it.
+
+For a 2 by 2 matrix with rows `a b` and `c d`, the eigenvalues solve `λ² - (a + d)λ + (ad - bc) = 0`. For `2 1` / `1 2` that's `λ² - 4λ + 3 = 0`, so 3 and 1. A quarter turn gives `λ² + 1 = 0`, which has no real solution.
+
+PageRank's formula as the paper prints it is `PR(A) = (1-d) + d (PR(T1)/C(T1) + ... + PR(Tn)/C(Tn))`, where the `T`s are the pages linking to `A` and `C` counts a page's outgoing links. The paper then says the PageRanks "form a probability distribution", summing to one. Those two don't quite agree: run the printed formula on a web where every page links somewhere, as here, and the scores add up to the number of pages. The program above divides the first term by the number of pages, which is the version whose scores sum to 1. The ranking is the same either way. The paper's sentence that `d` is "the probability at each page the 'random surfer' will get bored" also reads the other way round from its formula, where `d` multiplies the share passed along links.
+</GoDeeper>
+
+<Quiz
+  id="math-eigen-1"
+  q="The matrix with rows 2 1 and 1 2 sends (1, 1) to (3, 3). What does that make (1, 1)?"
+  options={["An eigenvector with eigenvalue 3: the matrix stretches it without turning it", "A vector the matrix can't be applied to", "The inverse of the matrix"]}
+  answer={0}
+  explain="(3, 3) is 3 × (1, 1): same direction, three times as long. An arrow that a matrix only multiplies by a number is an eigenvector, and the number is its eigenvalue."
+/>
+
+<Quiz
+  id="math-eigen-2"
+  q="In the four-page web, home has one link coming in and news has one link coming in. Why does home rank so much higher?"
+  options={["Home was listed first in the program", "Rank flows along links: home's one link is from shop, a high-ranking page that gives home its whole share, while news gets half of home's", "Pages called home always rank highest"]}
+  answer={1}
+  explain="A page's rank is shared among the pages it links to. Shop is the top page and links only to home, so home receives all of it. Home splits its own share between news and shop. Counting links isn't enough: it matters who they're from."
+/>
+
+<Quiz
+  id="math-eigen-3"
+  q="You keep the 2 strongest patterns of a ratings table and the rebuilt ratings are all close to the real ones. What have you learned?"
+  options={["The table is close to two patterns plus small leftovers, so it can be stored in fewer numbers. That alone doesn't show the method will predict ratings nobody gave", "Every person likes exactly two genres", "The other patterns were errors in the data"]}
+  answer={0}
+  explain="Dropping weak patterns loses little when the table is close to a few patterns, and that's a statement about these numbers. Patterns need not be genres, and the dropped ones are real, small details. Whether it predicts unseen ratings is a separate question that needs held-back data to answer."
+/>
+
+## What to remember
+
+- An eigenvector of a matrix `A` is an arrow `v`, other than `(0, 0)`, that the matrix only multiplies by a number: `A v = λ v`. The number `λ` is its eigenvalue, and it can be negative.
+- Applying a matrix again and again drags almost any starting arrow onto the eigenvector whose eigenvalue is largest in size, when one is larger than all the others.
+- PageRank is that method on the web's link table: a page's rank is the share of time a random surfer spends there.
+- The SVD writes any table as patterns, strongest first. Each has a score per row, a score per column and a strength.
+- Keeping the strongest few is the best approximation that small. One rating that fits no pattern costs a whole extra pattern.
+- A pattern is whatever explains the numbers. It isn't promised to mean anything.

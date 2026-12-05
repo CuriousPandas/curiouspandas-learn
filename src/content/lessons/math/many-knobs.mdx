@@ -1,0 +1,215 @@
+---
+title: Gradients and the chain rule behind backprop
+summary: A language model published in 2020 had 175 billion knobs. Testing each one in turn to see which way to turn it would take 350 billion runs of the model for a single step of training. Learn the slope for one knob among many, the chain rule that multiplies slopes along a calculation, and how one backward pass gives every slope at once.
+minutes: 24
+xp: 60
+tiers: [browser]
+builds_on: [math/rates-of-change, ml/what-is-learning]
+sources:
+  - title: Brown et al. - Language Models are Few-Shot Learners (the GPT-3 paper, 2020)
+    url: https://arxiv.org/abs/2005.14165
+  - title: Rumelhart, Hinton and Williams - Learning representations by back-propagating errors (Nature, 1986)
+    url: https://www.nature.com/articles/323533a0
+  - title: Baydin, Pearlmutter, Radul and Siskind - Automatic Differentiation in Machine Learning, a Survey (2018)
+    url: https://arxiv.org/abs/1502.05767
+  - title: Goodfellow, Bengio and Courville - Deep Learning, chapter 6 (Deep Feedforward Networks)
+    url: https://www.deeplearningbook.org/contents/mlp.html
+  - title: Goodfellow, Bengio and Courville - Deep Learning, chapter 4 (Numerical Computation)
+    url: https://www.deeplearningbook.org/contents/numerical.html
+  - title: Stanford CS231n course notes - Gradient checks
+    url: https://cs231n.github.io/neural-networks-3/
+  - title: OpenStax - Calculus Volume 3, 4.3 Partial Derivatives (free textbook)
+    url: https://openstax.org/books/calculus-volume-3/pages/4-3-partial-derivatives
+  - title: OpenStax - Calculus Volume 3, 4.6 Directional Derivatives and the Gradient
+    url: https://openstax.org/books/calculus-volume-3/pages/4-6-directional-derivatives-and-the-gradient
+---
+
+[Learning is turning knobs](/learn/ml/what-is-learning/) said that training a model means working out, for every knob, "which direction of turning would make the loss smaller", and then turning each one a little that way. It added that calculus computes this exactly. This lesson is the calculus.
+
+There's a reason it needs to be clever. In 2020 the paper introducing GPT-3 described it as "an autoregressive language model with 175 billion parameters". Parameters are the knobs.
+
+You already know one way to find a knob's slope, from [the lesson on derivatives](/learn/math/rates-of-change/): nudge it up a little, nudge it down a little, and see how much the loss moved. That costs two runs of the whole model for one knob. For 175 billion knobs it's 350 billion runs, to decide one small step. Training takes a great many steps.
+
+The method that makes training possible finds every slope from roughly the work of a single extra run. A survey of the technique states the difference: for a function with many inputs and one output, "only one application of the reverse mode is sufficient to compute the full gradient", against one pass per input the other way. In neural networks it's called **backpropagation**. The 1986 paper usually cited for it, in the journal *Nature*, described a procedure that "repeatedly adjusts the weights of the connections in the network so as to minimize a measure of the difference between the actual output vector of the net and the desired output vector".
+
+It rests on two ideas. Both are small.
+
+## A slope for each knob
+
+With one input, a function has one slope at each point. With several inputs, it has one slope **for each input**: how fast the output changes when you move that input and hold the others still. These are called **partial derivatives**.
+
+You compute one with the rules you already have, by treating every other input as a fixed number. Take `f = a² + 3ab`:
+
+- The slope for `a`, with `b` held still. `a²` gives `2a`. `3ab` is `a` times the fixed number `3b`, so it gives `3b`. Together: `2a + 3b`.
+- The slope for `b`, with `a` held still. `a²` is now a constant, which gives 0. `3ab` is `b` times the fixed number `3a`, so it gives `3a`.
+
+At `a = 1, b = 2` those are 8 and 3. Nudging `a` up by 0.01 raises `f` by about 0.08, and nudging `b` by the same raises it by about 0.03.
+
+Put all the slopes in a list and you have the **gradient**: here `(8, 3)`. It's a [vector](/learn/math/vectors/), with one entry per knob, and it has a geometric meaning. It points in the direction that raises the output fastest. So to lower a loss, you step the opposite way: each knob moves against its own slope.
+
+## Slopes multiply along a chain
+
+A model's loss isn't one formula applied in one go. It's a chain of small steps, each using the results before it. Here's the smallest chain worth studying: a model that predicts `p = w × x + b`, with one example where the input is `x = 2` and the right answer is `y = 7`. From the knobs to the loss takes four steps:
+
+```text
+u = w × x        multiply
+p = u + b        add: the prediction
+e = p - y        how far off it is
+loss = e × e     squared, so that misses either way count
+```
+
+With `w = 1` and `b = 0` that's `u = 2`, `p = 2`, `e = -5` and a loss of 25.
+
+How does the loss respond to `w`? Not directly: `w` moves `u`, which moves `p`, which moves `e`, which moves the loss. The **chain rule** says how to combine those: **multiply the slopes of the links**. If `u` moves 2 for each 1 of `w`, and the loss moves -10 for each 1 of `u`, then the loss moves -20 for each 1 of `w`. Gears work the same way: two gear ratios in a row multiply.
+
+Each link's own slope is easy, because each link is one small operation:
+
+| Link | Its slope | Why |
+|---|---|---|
+| `loss = e × e` | `2e`, which is -10 | the power rule |
+| `e = p - y` | 1 | `e` moves one for one with `p` |
+| `p = u + b` | 1 for `u`, and 1 for `b` | adding passes a change straight through |
+| `u = w × x` | `x`, which is 2 | `u` moves `x` for each 1 of `w` |
+
+Now start at the loss and walk **backwards**, multiplying as you go. The loss moves -10 per unit of `e`. Times 1: -10 per unit of `p`. Times 1: -10 per unit of `u`, and also -10 per unit of `b`. Times 2: -20 per unit of `w`.
+
+So the gradient is -20 for `w` and -10 for `b`. Both are negative, so raising either knob lowers the loss, and `w` matters twice as much.
+
+## Try it
+
+Run the calculation forward, measure the slopes the slow way by nudging, then get them from one backward pass and compare. Numbers are rounded to four decimal places.
+
+<KnobLab />
+
+## Why backwards
+
+You could also walk the chain forwards from `w`, multiplying as you go. You'd get -20. Then you'd have to start again from `b`. One forward walk per knob.
+
+Walking backwards from the loss, the work is shared. The step "the loss moves -10 per unit of `p`" was computed once and used for both knobs. In a network with layers, nearly all of the chain is shared between nearly all of the knobs, and one backward sweep reaches every one of them. The survey gives the cost: the method "guarantees that the amount of arithmetic goes up by no more than a small constant factor" over running the calculation itself.
+
+There's a price, and you saw it in the lab: the backward pass needs the forward values. The slope of `loss = e × e` is `2e`, so you need `e`. A real system keeps every intermediate value from the forward run in memory until the backward pass has used it.
+
+Here are both methods as a program, followed by six steps of training.
+
+<CodeLab code={`x, y = 2, 7
+
+def loss(w, b):
+    p = w * x + b
+    e = p - y
+    return e * e
+
+def nudge(w, b, h):
+    slope_w = (loss(w + h, b) - loss(w - h, b)) / (2 * h)
+    slope_b = (loss(w, b + h) - loss(w, b - h)) / (2 * h)
+    return [slope_w, slope_b]
+
+def chain(w, b):
+    e = w * x + b - y
+    back_e = 2 * e          # loss = e * e
+    back_b = back_e * 1     # e moves one for one with b
+    back_w = back_e * x     # e moves x for each one of w
+    return [back_w, back_b]
+
+w, b = 1, 0
+print("nudging:", [round(s, 6) for s in nudge(w, b, 0.001)])
+print("chain rule:", chain(w, b))
+
+for step in range(6):
+    slopes = chain(w, b)
+    w = w - 0.05 * slopes[0]
+    b = b - 0.05 * slopes[1]
+    print(step + 1, round(w, 4), round(b, 4), round(loss(w, b), 4))
+`} />
+
+`nudge` calls `loss` four times for two knobs. `chain` does its arithmetic once. The first step moves `w` from 1 to 2 and `b` from 0 to 0.5, because each moves against its slope times the learning rate: `1 - 0.05 × -20` and `0 - 0.05 × -10`. The loss falls to a quarter of its value at every step.
+
+<Callout kind="trap">
+A backward pass with a mistake in it doesn't crash. It returns numbers, the knobs move, and the loss often still falls for a while, only worse than it should. Delete the `* x` from `back_w` in the program above and run it: training still makes progress. The standard defence is the one you did in the lab, called a **gradient check**: compute the slopes by nudging as well, and compare. The Stanford course notes in the sources give rules of thumb for the comparison, among them that a relative difference above 0.01 "usually means the gradient is probably wrong". They also say to nudge both ways, as `nudge` does, for the reason the derivatives lesson gave: the error is far smaller.
+</Callout>
+
+## The learning rate, in numbers
+
+Once you have the gradient, a step of **gradient descent** is: `new knob = old knob - learning rate × slope`.
+
+In this small model you can work out exactly what the rate does. Each step multiplies the miss `e` by `1 - 10 × rate`:
+
+| Learning rate | Each step multiplies the miss by | What you see |
+|---|---|---|
+| 0.05 | 0.5 | the miss halves, and the loss quarters |
+| 0.1 | 0 | lands on the answer in one step |
+| 0.2 | -1 | jumps to the far side of the valley, the same distance away, for ever |
+| 0.25 | -1.5 | overshoots by more each time: the loss grows |
+
+That's the behaviour [Learning is turning knobs](/learn/ml/what-is-learning/) described: too small creeps, too large overshoots. The figure of 10 in `1 - 10 × rate` is `2 × (x² + 1)`, so it belongs to this one example. A real model has no single safe rate you can read off a formula, which is why the rate is found by trying.
+
+## Valleys that aren't the lowest
+
+Gradient descent goes downhill from where it starts. It stops where the ground is flat. Nothing says that's the lowest point there is.
+
+<CodeLab code={`def f(x):
+    return x ** 4 - 3 * x ** 2 + x
+
+def slope(x):
+    return 4 * x ** 3 - 6 * x + 1
+
+for start in [-2, 2]:
+    x = start
+    for step in range(200):
+        x = x - 0.01 * slope(x)
+    print("from", start, "to", round(x, 3), "where f is", round(f(x), 2))
+`} />
+
+Same curve, same rule, same rate, and two different answers. From -2 it settles at -1.301, where the curve's value is -3.51. From 2 it settles at 1.131, where the value is only -1.07. Both are flat spots with the curve rising on either side. Each is a **local minimum**: lower than everything near it. Only the first is the **global minimum**, the lowest point of all. Standing in the second valley, gradient descent has no way to know the first exists.
+
+Some functions can't do this to you. A bowl-shaped one, called **convex**, has no separate valleys: anywhere flat is as low as the function goes, so downhill can't leave you stranded in a second-best valley. The loss in the Knob Lab is like that. Its bottom isn't a single point, though. Every `w` and `b` with `2w + b = 7` gives a loss of 0, a whole line of settings, and which of them you reach depends on where you start. The loss of a neural network isn't. The *Deep Learning* textbook is frank about what happens then: such functions "may have many local minima that are not optimal", and so "we therefore usually settle for finding a value of f that is very low but not necessarily minimal in any formal sense".
+
+<Callout kind="real">
+The Knob Lab has one example, two knobs and no layers. Real training differs in size and in a few details, and not in kind. With many examples, the loss is an average over them, and so is each slope. With layers, the chain is longer and has a bend in it at each layer, such as `tanh`, whose slope is one more link to multiply by. The network in this site's [neural playground](/learn/ml/what-is-learning/) is built that way, and its backward pass is tested against nudging every one of its knobs, the same check you did here. Nobody writes the backward pass for a large model themselves: libraries record the forward steps and generate it, which is called automatic differentiation. One point of vocabulary, from the *Deep Learning* textbook: backpropagation "refers only to the method for computing the gradient". Deciding what to do with the gradient is a separate algorithm, such as the gradient descent above.
+</Callout>
+
+<GoDeeper title="Notation, the general chain rule, reverse mode, and constraints">
+The partial derivative of `f` with respect to `a` is written `∂f/∂a`. The gradient is `∇f = (∂f/∂x₁, ..., ∂f/∂xₙ)`. The rate of change of `f` in the direction of a unit vector `u` is the dot product `∇f · u`, which is largest when `u` points along the gradient. That's the precise sense in which the gradient is the direction of steepest climb.
+
+The chain rule for one path is `dz/dx = dz/dy × dy/dx`. When a value feeds into the result along several paths, the contributions add: `∂z/∂x = Σ ∂z/∂yᵢ × ∂yᵢ/∂x`, summed over the intermediate values `yᵢ` that depend on `x`. In a network, a knob in an early layer affects the loss through every unit in the next layer, and the backward pass adds those paths up.
+
+Backpropagation is a special case of **reverse-mode automatic differentiation**: record the calculation as a graph, then visit the nodes in reverse, giving each one the slope of the final output with respect to it. For a function from `n` inputs to one output, reverse mode costs a small multiple of one evaluation, and forward mode costs `n` of them. For many outputs and one input it's the other way round. The survey traces the history: the reverse mode was understood in control theory by the early 1960s, Linnainmaa's work of 1970 "is often cited as the first published description", and Werbos set it out for discrete steps in 1974, all before the 1986 paper through which, the survey says, it "became popular" for training neural networks.
+
+A function is **convex** if the straight line between any two points on its graph never dips below the graph. For a function of one variable that's the same as its second derivative never being negative. A sum of squared misses for a model that's a straight-line formula in its knobs is convex, which is why fitting a line to data always finds the best line. With many knobs a flat spot can also be a **saddle point**: a minimum along some directions and a maximum along others.
+
+Sometimes the knobs aren't free: you want the lowest loss subject to a rule, such as the knobs adding up to 1. That's **constrained optimisation**. At the best allowed point, the gradient of the loss has no component along any direction the rule permits you to move in, so it's a multiple of the gradient of the constraint. That multiple is a **Lagrange multiplier**.
+
+The pair used in the neural playground has a neat chain. Its output is the sigmoid `s = 1 / (1 + e⁻ᶻ)` and its loss is the cross-entropy, `-(y ln s + (1 - y) ln(1 - s))`. Multiply the two links' slopes and nearly everything cancels, leaving `s - y`: the prediction minus the truth.
+</GoDeeper>
+
+<Quiz
+  id="math-knobs-1"
+  q="f = a² + 3ab. What is the slope of f for the knob b, with a held still?"
+  options={["2a + 3b", "3a", "3b"]}
+  answer={1}
+  explain="Holding a still makes a² a constant, which contributes nothing, and makes 3ab into b times the fixed number 3a. The slope of that for b is 3a. The first option is the slope for a."
+/>
+
+<Quiz
+  id="math-knobs-2"
+  q="In a chain, the loss moves by -10 for each 1 of u, and u moves by 2 for each 1 of w. How does the loss respond to w?"
+  options={["-8 per 1 of w: add them", "-20 per 1 of w: multiply the slopes along the chain", "-5 per 1 of w: divide them"]}
+  answer={1}
+  explain="The chain rule multiplies. Raise w by 1 and u rises by 2. Each of those 2 moves the loss by -10, so the loss moves by -20."
+/>
+
+<Quiz
+  id="math-knobs-3"
+  q="Why does training use a backward pass and not a nudge of each knob?"
+  options={["Nudging gives the wrong slopes", "Nudging costs two runs of the whole model for each knob, and the backward pass gets every knob's slope from about the work of one more run", "The backward pass doesn't need the forward run at all"]}
+  answer={1}
+  explain="Both give the same slopes, which is why nudging is used to check the backward pass. The difference is cost: two runs per knob against one sweep for all of them. The backward pass does need the forward run's values, and has to keep them in memory."
+/>
+
+## What to remember
+
+- With several knobs there's a slope for each: change that knob, hold the rest still. The list of all of them is the gradient.
+- The gradient points uphill. Step each knob against its own slope to go down.
+- A calculation is a chain of small steps, and slopes multiply along it. That's the chain rule.
+- Walking the chain backwards from the loss gives every knob's slope in one sweep. That's backpropagation, and it needs the forward values.
+- Check a backward pass by nudging. A wrong one still returns numbers.
+- Downhill leads to a valley, not to the lowest valley. Only bowl-shaped losses promise both.

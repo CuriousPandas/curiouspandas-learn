@@ -1,0 +1,150 @@
+---
+import '../styles/widgets.css';
+---
+<div class="widget card knoblab" data-knoblab>
+  <div class="widget-head">
+    <strong>Knob Lab</strong>
+    <span class="pill info">one input, two knobs, one example: the smallest model with a chain in it</span>
+  </div>
+  <div class="kl-grid">
+    <div class="kl-main">
+      <p class="kl-setup">The model predicts <code>p = w × x + b</code>. The one example is <code>x = 2</code> with the right answer <code>y = 7</code>. The loss is the miss, squared.</p>
+      <div class="stats">
+        <div class="stat"><b data-w></b>knob w</div>
+        <div class="stat"><b data-b></b>knob b</div>
+        <div class="stat"><b data-loss></b>loss</div>
+      </div>
+      <div class="controls">
+        <button class="btn small primary" type="button" data-forward>Run forward</button>
+        <button class="btn small" type="button" data-nudge="w">Nudge w</button>
+        <button class="btn small" type="button" data-nudge="b">Nudge b</button>
+        <button class="btn small" type="button" data-back>Back one link</button>
+      </div>
+      <table class="kl-table">
+        <caption>Forward fills the Value column from the top down. Backward fills the last column from the bottom up.</caption>
+        <thead><tr><th scope="col">Name</th><th scope="col">How it is made</th><th scope="col">Value</th><th scope="col">Loss moves by, per 1 of this</th></tr></thead>
+        <tbody>
+          <tr data-row="w"><th scope="row">w</th><td>a knob</td><td data-val="w"></td><td data-grad="w"></td></tr>
+          <tr data-row="b"><th scope="row">b</th><td>a knob</td><td data-val="b"></td><td data-grad="b"></td></tr>
+          <tr data-row="u"><th scope="row">u</th><td>w × x</td><td data-val="u"></td><td data-grad="u"></td></tr>
+          <tr data-row="p"><th scope="row">p</th><td>u + b</td><td data-val="p"></td><td data-grad="p"></td></tr>
+          <tr data-row="e"><th scope="row">e</th><td>p - y</td><td data-val="e"></td><td data-grad="e"></td></tr>
+          <tr data-row="loss"><th scope="row">loss</th><td>e × e</td><td data-val="loss"></td><td data-grad="loss"></td></tr>
+        </tbody>
+      </table>
+      <p class="kl-note" data-note role="status">Nothing has run yet. Press Run forward.</p>
+      <p class="kl-nudges" data-nudges></p>
+      <div class="controls">
+        <label>Learning rate <input type="number" min="0.01" max="1" step="0.01" value="0.05" data-rate /></label>
+        <button class="btn small" type="button" data-step>Step downhill</button>
+        <button class="btn small" type="button" data-reset>Reset knobs</button>
+      </div>
+      <p class="kl-history" data-history>No steps taken yet.</p>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { KNOB_MISSION } from '../lib/math/calculus-labs.ts';
+  import { NUDGE, lossOf } from '../lib/math/gradient.ts';
+  import { show, showSmall } from '../lib/math/calculus.ts';
+  import { mountMission } from '../lib/ui.ts';
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-knoblab]')) {
+    const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = KNOB_MISSION.setup(), lab = state.lab;
+    const refresh = mountMission(q('[data-mission-panel]'), KNOB_MISSION, () => state);
+    const note = q('[data-note]');
+    let nudgeText: Record<string, string> = {};
+
+    const paint = () => {
+      const { w, b } = lab.knobs, f = lab.values, back = lab.back;
+      q('[data-w]').textContent = show(w, 4); q('[data-b]').textContent = show(b, 4);
+      q('[data-loss]').textContent = showLoss(f.loss);
+      const vals: Record<string, number> = { w, b, u: f.u, p: f.p, e: f.e, loss: f.loss };
+      for (const [name, v] of Object.entries(vals)) {
+        const knob = name === 'w' || name === 'b';
+        q(`[data-val="${name}"]`).textContent = knob || lab.ranForward ? (name === 'loss' ? showLoss(v) : show(v, 4)) : 'not run yet';
+      }
+      back.forEach((s, i) => {
+        const cell = q(`[data-grad="${s.name}"]`), done = i < lab.backDone;
+        cell.textContent = done ? `${show(s.value, 4)}, because ${s.local}` : '';
+        q(`[data-row="${s.name}"]`).classList.toggle('kl-walked', done);
+        q(`[data-row="${s.name}"]`).classList.toggle('kl-next', lab.ranForward && i === lab.backDone);
+      });
+      q<HTMLButtonElement>('[data-back]').disabled = !lab.ranForward || lab.backDone >= back.length;
+      q('[data-nudges]').textContent = ['w', 'b'].filter((k) => nudgeText[k]).map((k) => nudgeText[k]).join(' ');
+      const h = lab.history;
+      q('[data-history]').textContent = h.length
+        ? `Loss after each step: ${(h.length > 9 ? ['...', ...h.slice(-8)] : h).map((x) => (typeof x === 'string' ? x : showLoss(x))).join(' → ')}`
+        : 'No steps taken yet.';
+      refresh();
+    };
+    // A loss can be 0.0061 or 25000: four places for the first, whole digits for the second, never 0 for something that isn't.
+    function showLoss(x: number) { return x !== 0 && Math.abs(x) < 0.001 ? showSmall(x) : show(x, 4); }
+
+    const guard = (fn: () => void) => () => {
+      try { fn(); paint(); }
+      catch (e) {
+        note.textContent = `This is a bug in this page's lab, not something you did. Details for a bug report: ${e instanceof Error ? e.message : String(e)}`;
+        console.error(`The knob lab failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    };
+    q('[data-forward]').addEventListener('click', guard(() => {
+      lab.runForward();
+      note.textContent = `Forward: every value is worked out from the ones above it, ending at a loss of ${showLoss(lab.values.loss)}. One run, top to bottom.`;
+    }));
+    root.querySelectorAll<HTMLButtonElement>('[data-nudge]').forEach((btn) => btn.addEventListener('click', guard(() => {
+      const knob = btn.dataset.nudge as 'w' | 'b';
+      const s = lab.nudge(knob), k = lab.knobs;
+      const up = lossOf({ ...k, [knob]: k[knob] + NUDGE }, lab.ex), down = lossOf({ ...k, [knob]: k[knob] - NUDGE }, lab.ex);
+      nudgeText[knob] = `Nudging ${knob}: the loss is ${show(up, 6)} with ${knob} raised by ${NUDGE}, and ${show(down, 6)} with it lowered by ${NUDGE}. The difference divided by ${show(2 * NUDGE, 6)} is ${show(s, 4)}.`;
+      note.textContent = `That took two more runs of the whole calculation, to learn one knob's slope: ${show(s, 4)}.`;
+    })));
+    q('[data-back]').addEventListener('click', guard(() => {
+      lab.backOne();
+      const s = lab.back[lab.backDone - 1];
+      note.textContent = lab.backDone >= 6
+        ? `Backward reached the knobs. The loss moves by ${show(lab.back[5].value, 4)} per 1 of w, and by ${show(lab.back[4].value, 4)} per 1 of b. No extra runs: only the values the forward run already had.`
+        : `Backward, link ${lab.backDone} of 6: the loss moves by ${show(s.value, 4)} per 1 of ${s.name}, because ${s.local}.`;
+    }));
+    q('[data-step]').addEventListener('click', guard(() => {
+      const box = q<HTMLInputElement>('[data-rate]'), rate = box.valueAsNumber;
+      if (!(rate > 0) || !Number.isFinite(rate)) { box.setAttribute('aria-invalid', 'true'); note.textContent = 'The learning rate has to be a number above zero.'; return; }
+      box.removeAttribute('aria-invalid');
+      const before = lab.values.loss, old = lab.knobs;
+      lab.stepDown(rate);
+      nudgeText = {};
+      const after = lab.values.loss;
+      note.textContent = `Step: each knob moved against its slope, times ${show(rate, 4)}. w went from ${show(old.w, 4)} to ${show(lab.knobs.w, 4)}, b from ${show(old.b, 4)} to ${show(lab.knobs.b, 4)}. The loss went from ${showLoss(before)} to ${showLoss(after)}${after > before ? ': it grew. The step overshot the bottom.' : after === before ? ': no change.' : '.'} The knobs are new, so the table needs a fresh forward run.`;
+    }));
+    q('[data-reset]').addEventListener('click', guard(() => {
+      lab.reset(); nudgeText = {};
+      note.textContent = 'Knobs back to w = 1 and b = 0. Press Run forward.';
+    }));
+    paint();
+  }
+</script>
+
+<style is:global>
+  .knoblab .kl-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  @media (min-width: 1000px) { .knoblab .kl-grid { grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.65fr); } }
+  .knoblab .kl-main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
+  .knoblab .kl-setup { margin: 0; font-size: 0.92rem; overflow-wrap: anywhere; }
+  .knoblab .stats { margin: 0; }
+  /* The lesson body makes every table display: block. Raised specificity keeps this one a table. */
+  .knoblab table.kl-table { display: table; width: 100%; border-collapse: collapse; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+  .knoblab caption { caption-side: top; text-align: left; font-size: 0.8rem; color: var(--muted); padding-bottom: 4px; }
+  .knoblab table.kl-table th, .knoblab table.kl-table td { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; vertical-align: top; overflow-wrap: anywhere; }
+  .knoblab table.kl-table thead th { font-weight: 600; font-size: 0.8rem; overflow-wrap: normal; }
+  /* Names and values stay whole: at phone width "loss" was breaking into "lo" and "ss". */
+  .knoblab table.kl-table th:first-child, .knoblab table.kl-table td:nth-child(3) { white-space: nowrap; overflow-wrap: normal; }
+  .knoblab table.kl-table tbody th, .knoblab table.kl-table td:nth-child(3) { font-family: var(--mono); font-weight: 600; }
+  .knoblab tr.kl-walked td:last-child { background: var(--bamboo-soft); }
+  .knoblab tr.kl-next td:last-child { outline: 2px dashed var(--sun); outline-offset: -3px; }
+  .knoblab input[type="number"] { width: 5.5em; }
+  .knoblab input[aria-invalid="true"] { border-color: var(--berry); border-style: dashed; }
+  .knoblab .kl-note { margin: 0; font-size: 0.9rem; overflow-wrap: anywhere; }
+  .knoblab .kl-nudges, .knoblab .kl-history { margin: 0; font-size: 0.85rem; color: var(--ink-2); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+</style>

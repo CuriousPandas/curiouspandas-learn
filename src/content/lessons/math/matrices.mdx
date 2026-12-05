@@ -1,0 +1,240 @@
+---
+title: Matrices move things
+summary: Turn a photo then mirror it, or mirror it then turn it, and you get two different pictures. A matrix is a small grid of numbers that moves every point at once. Learn to read one, combine two, see why order matters, and solve equations by row reduction.
+minutes: 24
+xp: 55
+tiers: [browser]
+builds_on: [math/vectors]
+sources:
+  - title: MDN - the CSS matrix() function
+    url: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/transform-function/matrix
+  - title: MDN - the CSS rotate() function
+    url: https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/transform-function/rotate
+  - title: Margalit and Rabinoff - Interactive Linear Algebra, Row Reduction (free textbook)
+    url: https://textbooks.math.gatech.edu/ila/row-reduction.html
+  - title: Margalit and Rabinoff - Interactive Linear Algebra, Matrix Multiplication
+    url: https://textbooks.math.gatech.edu/ila/matrix-multiplication.html
+  - title: Margalit and Rabinoff - Interactive Linear Algebra, Determinants and Volumes
+    url: https://textbooks.math.gatech.edu/ila/determinants-volumes.html
+---
+
+Open a photo in any editor. Turn it a quarter turn anticlockwise, then mirror it top to bottom. Remember what you see. Now undo both and do them the other way round: mirror first, then turn.
+
+The two results are different pictures. Each is the other turned half way round. Nothing went wrong: "turn, then mirror" and "mirror, then turn" are different things to do.
+
+Web pages have the same thing to get right. CSS, the language that styles them, lets a page tilt, stretch or turn an element with a list of six numbers, written `matrix(a, b, c, d, tx, ty)`. MDN's reference says the first four describe the linear transformation, and the last two describe "the translation to apply", which means sliding without turning or stretching. This lesson is about those first four numbers: what they mean, and what happens when you put two sets of them one after the other.
+
+## A matrix is a rule for moving points
+
+A **matrix** is a grid of numbers. This lesson mostly uses the smallest useful size, 2 by 2:
+
+```text
+[ 2  1 ]
+[ 0  3 ]
+```
+
+It **acts on** a vector, and gives back a new vector. The rule: each row of the matrix takes a [dot product](/learn/math/vectors/) with the vector.
+
+```text
+[ 2  1 ]   applied to (4, 5):   top row     2 × 4 + 1 × 5 = 13
+[ 0  3 ]                        bottom row  0 × 4 + 3 × 5 = 15
+```
+
+So this matrix moves the point `(4, 5)` to `(13, 15)`. It moves every other point too, each by the same rule. That's what a matrix is for: one small grid of numbers that says where everything goes.
+
+## Read the columns
+
+There's a much easier way to see what a matrix does than working through rows. Apply it to the two simplest vectors:
+
+```text
+(1, 0) goes to (2, 0)    the first column
+(0, 1) goes to (1, 3)    the second column
+```
+
+**The columns of a matrix are where `(1, 0)` and `(0, 1)` land.** Everything else follows from those two, because any point is some amount of one plus some amount of the other. `(4, 5)` is 4 of `(1, 0)` plus 5 of `(0, 1)`, so it lands on 4 of the first column plus 5 of the second: `4 × (2, 0) + 5 × (1, 3) = (13, 15)`. Same answer.
+
+This means you can write a matrix for a movement without any formula. Decide where `(1, 0)` and `(0, 1)` should end up, and write those down as the columns.
+
+| Movement | `(1, 0)` goes to | `(0, 1)` goes to | Matrix, row by row |
+|---|---|---|---|
+| Do nothing | `(1, 0)` | `(0, 1)` | `1 0` / `0 1` |
+| Double the size | `(2, 0)` | `(0, 2)` | `2 0` / `0 2` |
+| Mirror, top to bottom | `(1, 0)` | `(0, -1)` | `1 0` / `0 -1` |
+| Quarter turn, anticlockwise | `(0, 1)` | `(-1, 0)` | `0 -1` / `1 0` |
+| Shear: lean to the right | `(1, 0)` | `(1, 1)` | `1 1` / `0 1` |
+
+"Do nothing" has a name, the **identity matrix**.
+
+Two smaller operations work the way they do for vectors. To **add** two matrices of the same shape, add them place by place: `1 2` / `3 4` plus `5 6` / `7 8` is `6 8` / `10 12`. To multiply a matrix by a number, multiply every entry: 2 times the identity is `2 0` / `0 2`, the doubling matrix in the table. Multiplying one matrix by another is a different thing, and comes further down.
+
+## Try it
+
+The faint letter F is the shape before. The solid one is the shape after. Type numbers into matrix A, or load a ready-made one.
+
+<MatrixLab />
+
+## The determinant: what happened to area
+
+The lab shows one number for each matrix, the **determinant**. For a 2 by 2 matrix with top row `a b` and bottom row `c d`, it's `a × d - b × c`.
+
+It answers one question: **how much does the matrix multiply areas by?**
+
+- Doubling the size has determinant 4: twice as wide and twice as tall.
+- The quarter turn and the shear have determinant 1. The shear leans the F over, and its area doesn't change.
+- The mirror has determinant -1. The area is the same, and the minus sign says the shape was flipped over, like a page seen from the back.
+- A determinant of **0** means the shape was squashed flat onto a line, or onto a single point.
+
+That last case is the important one. A flattened shape can't be un-flattened: many different points landed on the same spot, and no rule can send them back to different places. So a matrix with determinant 0 has no **inverse**, which is the name for the matrix that undoes another. Every matrix with a determinant other than 0 has one.
+
+Look at the columns of a flattening matrix, such as `1 2` / `2 4`. Its columns are `(1, 2)` and `(2, 4)`: the second is twice the first. In the words of the last lesson, they're linearly dependent, and their span is a line. A matrix can only reach the span of its columns.
+
+## One after another
+
+To do one movement and then another, you could apply the first matrix to every point and then the second. But there's a single matrix that does both, and finding it is called **multiplying** the two.
+
+The columns rule gives it to you. To find "turn, then mirror", follow `(1, 0)` and `(0, 1)` through both steps:
+
+```text
+(1, 0)  turn ->  (0, 1)   mirror ->  (0, -1)     first column
+(0, 1)  turn ->  (-1, 0)  mirror ->  (-1, 0)     second column
+```
+
+So "turn, then mirror" is the matrix `0 -1` / `-1 0`. Do the same for "mirror, then turn" and you get `0 1` / `1 0`. They differ, as the photo did.
+
+One thing trips everyone up. The product is **written with the later step on the left**: turn-then-mirror is written `mirror × turn`. That's because the matrix nearest the vector acts first, the same way `f(g(x))` does `g` first.
+
+This program multiplies two matrices with the row-times-column rule and nothing else. Each entry of the result is a dot product of a row of the first with a column of the second.
+
+<CodeLab code={`def times(a, b):
+    out = []
+    for i in range(len(a)):
+        row = []
+        for j in range(len(b[0])):
+            total = 0
+            for k in range(len(b)):
+                total += a[i][k] * b[k][j]
+            row.append(total)
+        out.append(row)
+    return out
+
+turn = [[0, -1], [1, 0]]
+mirror = [[1, 0], [0, -1]]
+print("turn, then mirror:", times(mirror, turn))
+print("mirror, then turn:", times(turn, mirror))
+print(times([[1, 2], [3, 4]], [[5, 6], [7, 8]]))
+`} />
+
+<Callout kind="trap">
+With ordinary numbers, `3 × 5` and `5 × 3` are the same, and years of school make that feel like a law of nature. For matrices it's false in general: `A × B` and `B × A` are usually different, and for matrices that aren't square one of the two may not even be defined. Code that builds up a movement from several steps and gets them in the wrong order runs without any error. It draws the wrong picture. When a transform looks mirrored or spins around the wrong corner, check the order first.
+</Callout>
+
+Those three loops inside each other matter too. Multiplying two `n` by `n` matrices this way takes about `n³` multiplications, so doubling `n` makes eight times the work. [Count the steps, not the seconds](/learn/algorithms/counting-steps/) is about reading code that way.
+
+## Equations are a matrix question
+
+Here are two equations in two unknowns:
+
+```text
+2x +  y = 5
+ x + 3y = 10
+```
+
+Put the numbers in front of `x` and `y` into a matrix, and this says: the matrix `2 1` / `1 3`, applied to the unknown vector `(x, y)`, gives `(5, 10)`. In symbols it's `A x = b`. Solving it means finding the point that the matrix moves onto `(5, 10)`.
+
+The method is **row reduction**. Write the numbers in a grid with the right-hand sides as an extra column, and use three moves that never change the answers: swap two rows, multiply a row by a number other than 0, and add a multiple of one row to another. The aim is a 1 in each row with 0 above and below it.
+
+```text
+[ 2  1  |  5 ]    start
+[ 1  3  | 10 ]
+
+[ 1  1/2 | 5/2 ]    divide row 1 by 2
+[ 1  3   | 10  ]
+
+[ 1  1/2 | 5/2  ]    subtract row 1 from row 2
+[ 0  5/2 | 15/2 ]
+
+[ 1  1/2 | 5/2 ]    divide row 2 by 5/2
+[ 0  1   | 3   ]
+
+[ 1  0 | 1 ]    subtract 1/2 of row 2 from row 1
+[ 0  1 | 3 ]
+```
+
+The last grid reads `x = 1` and `y = 3`. Check it in the originals: `2 × 1 + 3 = 5` and `1 + 3 × 3 = 10`.
+
+Here it is as a program. It prints the grid after clearing each column, so you can match it to the steps above. It works in decimals, so `5/2` shows as `2.5`.
+
+<CodeLab code={`def solve(rows):
+    n = len(rows)
+    for c in range(n):
+        # Find a row with something in column c, and bring it up.
+        p = c
+        while p < n and rows[p][c] == 0:
+            p += 1
+        if p == n:
+            return None
+        rows[c], rows[p] = rows[p], rows[c]
+        lead = rows[c][c]
+        rows[c] = [v / lead for v in rows[c]]
+        for r in range(n):
+            if r != c:
+                k = rows[r][c]
+                rows[r] = [rows[r][j] - k * rows[c][j] for j in range(n + 1)]
+        print(rows)
+    return [row[n] for row in rows]
+
+print(solve([[2, 1, 5], [1, 3, 10]]))
+print(solve([[1, 2, 3], [2, 4, 6]]))
+`} />
+
+The second call gives `None`. Its matrix is `1 2` / `2 4`, the flattening one from before, with determinant 0. The second equation is the first one doubled, so there are really two unknowns and one equation, and a whole line of answers fits. Change the 6 to a 7 and no answer fits at all. Both cases come from a matrix that flattens: if the target is on the line it flattens everything onto, many points land there, and if it's off that line, none do. A matrix with a determinant other than 0 always gives exactly one answer.
+
+<Callout kind="real">
+The same method works for any number of unknowns, and the program above takes any size of grid. Two things need care when it's used for real. First, numbers are stored in floating point, so every step rounds a little, and which row you use at each step decides whether that stays small. You can watch it go wrong in the program above: `solve([[1e-20, 1, 1], [1, 1, 2]])` prints `[0.0, 1.0]`, and the true answer is very nearly `x = 1, y = 1`. Give it the same two equations in the other order and it prints `[1.0, 1.0]`. Dividing by the tiny `1e-20` made numbers so large that the others were rounded away. [Why 0.1 + 0.2 is not 0.3](/learn/computer/floating-point/) explains the rounding. Second, the program compares with `== 0`, which is fine for whole numbers and unsafe after rounding. As for where matrices turn up: each layer of the network in [Why hidden layers exist](/learn/ml/neural-networks/) applies a matrix of weights to a vector, adds an offset and bends the result, and multiplying matrices is the work that the accelerator chip in [Multicore, SIMD and why GPUs exist](/learn/computer/many-small-brains/) was built to do.
+</Callout>
+
+<Callout kind="real" title="On a web page">
+Two differences from this lesson's pictures. On a screen, `y` runs downwards, so the same four numbers turn the other way: MDN notes that for CSS `rotate()`, "a positive angle denotes a clockwise rotation" in left-to-right text. And a 2 by 2 matrix always leaves the origin where it is, so it can't slide a shape sideways. That's why CSS has the two extra numbers `tx` and `ty`. The Go deeper section shows the trick that folds them into a matrix as well.
+</Callout>
+
+<GoDeeper title="Linear maps, sliding with a third row, and determinants in general">
+A function `T` from vectors to vectors is **linear** if `T(u + v) = T(u) + T(v)` and `T(c u) = c T(u)` for all vectors `u`, `v` and numbers `c`. Every linear function between finite lists of numbers is "apply this matrix", and the matrix's columns are `T` applied to the basis vectors. Matrix multiplication is defined the way it is so that the product `AB` is the matrix of "apply B, then A": composition of functions. Composition is associative, so `(AB)C = A(BC)`, and it isn't commutative.
+
+Sliding (translation) isn't linear, because it moves the origin. The standard trick is **homogeneous coordinates**: write the point `(x, y)` as `(x, y, 1)` and use a 3 by 3 matrix whose top two rows are `a c tx` and `b d ty` and whose bottom row is `0 0 1`. Applying it gives `(ax + cy + tx, bx + dy + ty, 1)`: a linear part and a slide, in one matrix that still multiplies with others. This is the matrix MDN draws for CSS `matrix(a, b, c, d, tx, ty)`. Note the order of the letters: `a, b` is the first column.
+
+For an `n` by `n` matrix the determinant is the factor by which it multiplies `n`-dimensional volume, with a sign for orientation. `det(AB) = det(A) det(B)`, which is what you'd expect of scale factors, and `A` has an inverse exactly when `det(A) ≠ 0`. For 2 by 2, the inverse of `a b` / `c d` is `d -b` / `-c a`, all divided by the determinant. In practice nobody computes a large determinant from the formula. Row reduction gives it: reduce to a triangle using only row swaps and adding a multiple of one row to another, multiply the diagonal, and flip the sign once for each swap. (Dividing a row by a number, as the worked example does to make its leading 1s, divides the determinant by that number.)
+
+Row-reduce a matrix on its own, without the right-hand column of the equations, and the number of non-zero rows left is its **rank**: the dimension of the span of its columns. The form with leading 1s and zeros above and below them is **reduced row echelon form**, and it's unique for a given matrix. The reason row operations are safe is the one the textbook states with an exclamation mark: "The process of doing row operations to a matrix does not change the solution set of the corresponding linear equations!"
+</GoDeeper>
+
+<Quiz
+  id="math-matrices-1"
+  q="A matrix has first column (0, 2) and second column (3, 0). Where does it send the point (1, 1)?"
+  options={["(3, 2)", "(2, 3)", "(0, 0)"]}
+  answer={0}
+  explain="(1, 1) is one of (1, 0) plus one of (0, 1), so it lands on one of each column: (0, 2) + (3, 0) = (3, 2). By rows it's the same: the matrix is 0 3 / 2 0, giving 0 × 1 + 3 × 1 = 3 and 2 × 1 + 0 × 1 = 2."
+/>
+
+<Quiz
+  id="math-matrices-2"
+  q="A matrix has determinant 0. What does that tell you?"
+  options={["It leaves every point where it was", "It squashes the plane onto a line or a point, so different points land on the same spot and no matrix can undo it", "It makes every shape twice as large"]}
+  answer={1}
+  explain="The determinant is the factor areas are multiplied by. Zero area means flattened. Once two points share a spot, nothing can separate them again, so there's no inverse. The matrix that leaves everything alone is the identity, and its determinant is 1."
+/>
+
+<Quiz
+  id="math-matrices-3"
+  q="You apply matrix A to a shape, then matrix B. A colleague applies B, then A. When must the two results match?"
+  options={["Always: multiplication doesn't care about order", "Not in general. They match for some pairs, such as two plain scalings, and differ for most, such as a turn and a mirror", "Never"]}
+  answer={1}
+  explain="Matrix multiplication isn't commutative. A quarter turn then a mirror gave 0 -1 / -1 0, and the other order gave 0 1 / 1 0. Some pairs do agree: doing nothing, or scaling everything by the same amount, commutes with anything."
+/>
+
+## What to remember
+
+- A matrix moves every point by one rule: each row takes a dot product with the vector.
+- Its columns are where `(1, 0)` and `(0, 1)` land. That's the fastest way to read one, and to write one.
+- The determinant is what it does to area. Negative means flipped. Zero means flattened, and a flattened shape can't be restored: no inverse.
+- Multiplying two matrices gives the one that does both. The later step is written on the left, and the order matters.
+- A set of linear equations is `A x = b`. Row reduction solves it, and a determinant of 0 means no answer or a whole line of them.

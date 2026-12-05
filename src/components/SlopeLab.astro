@@ -1,0 +1,161 @@
+---
+import '../styles/widgets.css';
+import { CURVES } from '../lib/math/calculus.ts';
+---
+<div class="widget card slopelab" data-slopelab>
+  <div class="widget-head">
+    <strong>Slope Lab</strong>
+    <span class="pill info">the slope between two points, as the points close up</span>
+  </div>
+  <div class="sl-grid">
+    <div class="sl-main">
+      <div class="controls">
+        <label>Curve <select data-curve>{CURVES.map((c) => <option value={c.id}>{c.label}</option>)}</select></label>
+        <label>x <input type="number" step="0.25" value="3" data-x /></label>
+        <label>Points <select data-method>
+          <option value="forward">Two points, one side</option>
+          <option value="central">One point each side</option>
+        </select></label>
+      </div>
+      <div class="controls">
+        <label>Gap h <input type="range" min="0" max="15" step="1" value="0" data-h aria-describedby="sl-hout" /></label>
+        <output id="sl-hout" data-hout>1</output>
+      </div>
+      <svg class="sl-plot" viewBox="0 0 320 200" role="img" aria-labelledby="sl-desc">
+        <line class="sl-axis" data-xaxis x1="0" y1="0" x2="320" y2="0" />
+        <line class="sl-axis" data-yaxis x1="0" y1="0" x2="0" y2="200" />
+        <polyline class="sl-curve" data-line points="" />
+        <line class="sl-secant" data-secant x1="0" y1="0" x2="0" y2="0" />
+        <circle class="sl-p1" data-p1 r="4" />
+        <rect class="sl-p2" data-p2 width="7" height="7" />
+      </svg>
+      <p class="sl-desc" id="sl-desc" data-desc></p>
+      <table class="sl-table">
+        <tbody>
+          <tr><th scope="row">Two points</th><td data-out="points"></td></tr>
+          <tr><th scope="row">Slope between them</th><td data-out="estimate"></td></tr>
+          <tr><th scope="row">Exact slope, by the rule</th><td data-out="exact"></td></tr>
+          <tr><th scope="row">Off by</th><td data-out="error"></td></tr>
+        </tbody>
+      </table>
+      <p class="sl-note" data-note role="status"></p>
+      <details class="sl-all">
+        <summary>Every gap at once, at this x</summary>
+        <table class="sl-table sl-sweep">
+          <thead><tr><th scope="col">h</th><th scope="col">Slope between the points</th><th scope="col">Off by</th></tr></thead>
+          <tbody data-sweep></tbody>
+        </table>
+      </details>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { SLOPE_MISSION } from '../lib/math/calculus-labs.ts';
+  import { STEP_SIZES, curve, show, showSmall, slope, type Method } from '../lib/math/calculus.ts';
+  import { mountMission, el } from '../lib/ui.ts';
+
+  const W = 320, H = 200, PAD = 12;
+  // 0.001 rather than 1e-3, and a power of ten in words once the zeros stop being countable.
+  const showH = (i: number) => (i <= 6 ? (i === 0 ? '1' : `0.${'0'.repeat(i - 1)}1`) : `10^-${i}`);
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-slopelab]')) {
+    const q = <T extends Element = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const out = (k: string) => q(`[data-out="${k}"]`);
+    const state = SLOPE_MISSION.setup(), lab = state.lab;
+    const refresh = mountMission(q('[data-mission-panel]'), SLOPE_MISSION, () => state);
+    const sweep = STEP_SIZES.map((_, i) => {
+      const est = el('td'), err = el('td');
+      const tr = el('tr', {}, el('th', { scope: 'row' }, showH(i)), est, err);
+      q('[data-sweep]').append(tr);
+      return { tr, est, err };
+    });
+
+    const paint = () => {
+      const c = curve(lab.curveId), x = lab.x, h = lab.h;
+      // The window: the curve's home stretch with a margin, and tall enough for every sample in it.
+      const x0 = c.from - 0.5, x1 = c.to + 0.5;
+      const xs = Array.from({ length: 121 }, (_, i) => x0 + ((x1 - x0) * i) / 120).filter((v) => Number.isFinite(c.f(v)) && (c.id !== 'recip' || v > 0.2));
+      const ys = xs.map(c.f);
+      const y0 = Math.min(0, ...ys), y1 = Math.max(0, ...ys);
+      const sx = (v: number) => PAD + ((v - x0) / (x1 - x0)) * (W - 2 * PAD);
+      const sy = (v: number) => H - PAD - ((v - y0) / (y1 - y0 || 1)) * (H - 2 * PAD);
+      q('[data-line]').setAttribute('points', xs.map((v, i) => `${sx(v).toFixed(1)},${sy(ys[i]).toFixed(1)}`).join(' '));
+      for (const [sel, a] of [['[data-xaxis]', { x1: 0, x2: W, y1: sy(0), y2: sy(0) }], ['[data-yaxis]', { x1: sx(0), x2: sx(0), y1: 0, y2: H }]] as const) for (const [k, v] of Object.entries(a)) q(sel).setAttribute(k, String(v));
+      q('[data-hout]').textContent = showH(lab.hIndex);
+
+      const xa = lab.method === 'central' ? x - h : x, xb = x + h;
+      const defined = lab.defined;
+      const inView = x >= x0 && x <= x1 && defined;
+      for (const sel of ['[data-secant]', '[data-p1]', '[data-p2]']) q<SVGElement>(sel).style.visibility = inView ? 'visible' : 'hidden';
+      if (defined) {
+        const est = lab.estimate, ya = c.f(xa);
+        // The line through the two points, drawn right across the window.
+        const at = (v: number) => ya + est * (v - xa);
+        const sec = q('[data-secant]');
+        sec.setAttribute('x1', String(sx(x0))); sec.setAttribute('y1', String(sy(at(x0)))); sec.setAttribute('x2', String(sx(x1))); sec.setAttribute('y2', String(sy(at(x1))));
+        q('[data-p1]').setAttribute('cx', String(sx(xa))); q('[data-p1]').setAttribute('cy', String(sy(ya)));
+        q('[data-p2]').setAttribute('x', String(sx(xb) - 3.5)); q('[data-p2]').setAttribute('y', String(sy(c.f(xb)) - 3.5));
+        out('points').textContent = `x = ${show(xa, 6)} and x = ${show(xb, 6)}, heights ${show(ya, 6)} and ${show(c.f(xb), 6)}`;
+        out('estimate').textContent = show(est, 6);
+        out('exact').textContent = `${c.dLabel} = ${show(lab.exact, 6)}`;
+        out('error').textContent = showSmall(lab.error);
+        q('[data-note]').textContent = lab.error === 0
+          ? 'The two agree exactly here.'
+          : lab.hIndex >= 12 && lab.error > 1e-4
+            ? `The gap is now so small that the two heights agree in nearly all of their 16 or so digits. Subtracting them leaves only a few digits that mean anything, and dividing by ${showH(lab.hIndex)} blows those few up. This is the computer's rounding, not the mathematics.`
+            : lab.exact === 0
+              ? 'The exact slope is 0: the curve is flat at this point. Look at the picture to see which kind of flat spot it is: the top of a hill or the bottom of a valley.'
+              : `The slope between the two points is off by ${showSmall(lab.error)}.`;
+      } else {
+        for (const k of ['points', 'estimate', 'exact', 'error']) out(k).textContent = 'undefined';
+        q('[data-note]').textContent = `${c.label} has no value at one of these points, so there is no slope to compute. Move x.`;
+      }
+      sweep.forEach((r, i) => {
+        const ok = [x, x + STEP_SIZES[i], x - STEP_SIZES[i]].every((p) => Number.isFinite(c.f(p)));
+        const est = slope(c.f, x, STEP_SIZES[i], lab.method);
+        r.est.textContent = ok ? show(est, 6) : 'undefined';
+        r.err.textContent = ok ? showSmall(Math.abs(est - c.df(x))) : 'undefined';
+        r.tr.classList.toggle('sl-now', i === lab.hIndex);
+      });
+      q('[data-desc]').textContent = `Picture: the curve ${c.label} from x = ${show(x0, 2)} to ${show(x1, 2)}.${inView ? ` Two marked points on it, at x = ${show(xa, 4)} (round) and x = ${show(xb, 4)} (square), with a straight dashed line through both. ${h < 0.01 ? 'The two points are too close to tell apart by eye, and the line touches the curve at one spot.' : 'The line cuts through the curve at the two points.'}` : ' The point x is outside this stretch, so no line is drawn. The numbers below are still computed.'}`;
+      refresh();
+    };
+
+    q<HTMLSelectElement>('[data-curve]').addEventListener('change', (e) => { lab.setCurve((e.target as HTMLSelectElement).value); paint(); });
+    q<HTMLSelectElement>('[data-method]').addEventListener('change', (e) => { lab.setMethod((e.target as HTMLSelectElement).value as Method); paint(); });
+    q<HTMLInputElement>('[data-h]').addEventListener('input', (e) => { lab.setH(Number((e.target as HTMLInputElement).value)); paint(); });
+    q<HTMLInputElement>('[data-x]').addEventListener('input', (e) => {
+      const box = e.target as HTMLInputElement, v = box.valueAsNumber;
+      if (!Number.isFinite(v)) { box.setAttribute('aria-invalid', 'true'); return; }
+      box.removeAttribute('aria-invalid');
+      lab.setX(v); paint();
+    });
+    lab.observe();
+    paint();
+  }
+</script>
+
+<style is:global>
+  .slopelab .sl-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  @media (min-width: 1000px) { .slopelab .sl-grid { grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.65fr); } }
+  .slopelab .sl-main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
+  .slopelab .sl-plot { width: 100%; max-width: 520px; background: var(--bg-2); border: 1px solid var(--line); border-radius: 10px; }
+  .slopelab .sl-axis { stroke: var(--line-2); stroke-width: 1; }
+  .slopelab .sl-curve { fill: none; stroke: var(--bamboo); stroke-width: 2.5; stroke-linejoin: round; }
+  .slopelab .sl-secant { stroke: var(--berry); stroke-width: 1.5; stroke-dasharray: 6 4; }
+  .slopelab .sl-p1 { fill: var(--berry); }
+  .slopelab .sl-p2 { fill: var(--sky); }
+  .slopelab input[type="number"] { width: 5.5em; }
+  .slopelab input[aria-invalid="true"] { border-color: var(--berry); border-style: dashed; }
+  .slopelab output { font-family: var(--mono); font-weight: 600; overflow-wrap: anywhere; }
+  .slopelab .sl-desc { margin: 0; font-size: 0.8rem; color: var(--muted); overflow-wrap: anywhere; }
+  .slopelab table.sl-table { display: table; width: 100%; border-collapse: collapse; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+  .slopelab table.sl-table th, .slopelab table.sl-table td { padding: 3px 6px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; overflow-wrap: anywhere; }
+  .slopelab table.sl-table td { font-family: var(--mono); }
+  .slopelab table.sl-table thead th { font-weight: 600; }
+  .slopelab tr.sl-now th, .slopelab tr.sl-now td { background: var(--sun-soft); font-weight: 600; }
+  .slopelab .sl-note { margin: 0; font-size: 0.9rem; overflow-wrap: anywhere; }
+  .slopelab .sl-all summary { cursor: pointer; font-size: 0.9rem; font-weight: 600; }
+</style>

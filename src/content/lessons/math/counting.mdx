@@ -1,0 +1,208 @@
+---
+title: Counting without counting
+summary: In 2011 the internet's central pool of addresses ran out, and the size of that pool had been fixed by one line in the protocol's specification about thirty years before. Learn to count choices by multiplying, tell arrangements from selections, subtract what you counted twice, and use the pigeonhole principle to prove a clash must exist.
+minutes: 22
+xp: 55
+tiers: [browser]
+builds_on: [math/sets-and-functions]
+sources:
+  - title: RFC 791 - Internet Protocol (September 1981), section 2.3 on addresses
+    url: https://www.rfc-editor.org/rfc/rfc791.txt
+  - title: RFC 760 - DoD Standard Internet Protocol (January 1980), the earlier version with the same sentence on addresses
+    url: https://www.rfc-editor.org/rfc/rfc760.txt
+  - title: Number Resource Organization - Free Pool of IPv4 Address Space Depleted (3 February 2011)
+    url: https://www.nro.net/ipv4-free-pool-depleted/
+  - title: RFC 4291 - IP Version 6 Addressing Architecture (February 2006)
+    url: https://www.rfc-editor.org/rfc/rfc4291.txt
+  - title: Oscar Levin - Discrete Mathematics, An Open Introduction, 4th edition, section 3.4 Combinations and Permutations (free)
+    url: https://discrete.openmathbooks.org/dmoi4/sec_counting-combperm.html
+  - title: Oscar Levin - Discrete Mathematics, An Open Introduction, section 3.3 Non-Disjoint Outcomes (free)
+    url: https://discrete.openmathbooks.org/dmoi4/sec_counting-non-disjoint.html
+  - title: Wikipedia - Pigeonhole principle (the statement, its appearance in 1622, the name from Dirichlet's 1834 treatment, and the London example)
+    url: https://en.wikipedia.org/wiki/Pigeonhole_principle
+---
+
+The specification of the Internet Protocol that defined the internet's addresses, RFC 791, was published in September 1981. One sentence in it, carried over word for word from the January 1980 version, RFC 760, set a limit that would take about thirty years to reach: "Addresses are fixed length of four octets (32 bits)."
+
+An octet is eight bits, and a bit is one of two values. Nobody has to list the addresses to know how many there are. Each of the 32 bits is a separate two-way choice, so the count is 2 multiplied by itself 32 times: **4,294,967,296**.
+
+On 3 February 2011, the Number Resource Organization announced "that the free pool of available IPv4 addresses is now fully depleted." That was the central pool, from which regional registries are supplied. The registries still had addresses of their own to hand out, which the announcement expected to last each of them "anywhere from a few weeks to many months".
+
+The replacement, IPv6, was already defined. Its addresses "are 128-bit identifiers", in the words of RFC 4291. By the same sum that's 2 multiplied by itself 128 times:
+
+```text
+340,282,366,920,938,463,463,374,607,431,768,211,456
+```
+
+Both numbers come from one rule, and neither was found by counting. Working out how many without listing them is called **combinatorics**, and it decides how many passwords an attacker has to try, how many test cases cover a form, and how long a search will run.
+
+## Multiply for "and then", add for "or"
+
+**The product rule.** If a choice is made in stages, and the number of options at each stage doesn't depend on what was picked before, multiply the stages. A meal of one of 3 starters and then one of 4 mains can be chosen in 3 × 4 = 12 ways. It's the size of a Cartesian product from [the last lesson](/learn/math/sets-and-functions/): every pair of one from each set.
+
+An address is 32 stages of 2 options each. A 4-digit PIN is 4 stages of 10: 10 × 10 × 10 × 10 = 10,000.
+
+**The sum rule.** If the options fall into separate groups with nothing in common, add the groups. A menu with 3 soups and 4 salads has 7 ways to pick one dish. In set terms: the size of a union of two sets that don't overlap is the sum of their sizes. When they do overlap, it isn't, which a later section sorts out.
+
+Most counting mistakes are one of two kinds: multiplying when the number of options at a stage depends on what was picked earlier, or adding when the groups overlap.
+
+## Two questions
+
+A great many counting problems are "pick `k` things from `n`". The answer depends on two questions:
+
+1. **Does the order matter?** Is picking A then B different from picking B then A?
+2. **May a thing repeat?** Once picked, can it be picked again?
+
+**Order matters, repeats allowed.** Every stage has all `n` options, so it's `n × n × ... × n` for `k` stages: `nᵏ`. That's the PIN, and the address.
+
+**Order matters, no repeats.** The first pick has `n` options, the second has `n − 1` because one is used up, the third `n − 2`, and so on for `k` picks. Gold, silver and bronze among 8 runners: 8 × 7 × 6 = 336. These are called **permutations**. Arranging all `n` things is the special case `n × (n − 1) × ... × 2 × 1`, written `n!` and read "n factorial".
+
+**Order doesn't matter, no repeats.** Now a team of 3 from the same 8 runners, with no medals. Start from the 336 podiums. Each team of three people appears among them several times, once for each order they could stand in, and 3 people can be ordered in 3 × 2 × 1 = 6 ways. So every team has been counted 6 times, and there are 336 ÷ 6 = 56 teams. These are called **combinations**, and the count is written "n choose k". The method, count something easier and divide by how many times each answer was counted, turns up all over the subject.
+
+## Try it
+
+Set `n` and `k`, answer the two questions, and the lab gives the count and the formula. When the count is small enough it also lists every pick, so you can see the list is as long as the formula says.
+
+<CountingLab />
+
+Here are the same podiums and teams, made by listing instead of by formula. The program builds every ordered triple of different runners, counts them, then throws the order away by sorting each triple and keeps one copy of each:
+
+<CodeLab code={`runners = ["A", "B", "C", "D", "E"]
+
+podiums = [g + s + b for g in runners for s in runners for b in runners if g != s and g != b and s != b]
+print(len(podiums), 5 * 4 * 3)
+print(podiums[:8])
+
+teams = {"".join(sorted(p)) for p in podiums}
+print(len(teams), 5 * 4 * 3 // (3 * 2 * 1))
+print(sorted(teams))
+`} />
+
+Listing works for five runners. It stops working fast. The orders a pack of 52 cards can be in number 52!, and this prints it, along with the number of 5-card hands:
+
+<CodeLab code={`def factorial(n):
+    result = 1
+    for i in range(2, n + 1):
+        result = result * i
+    return result
+
+def choose(n, k):
+    return factorial(n) // (factorial(k) * factorial(n - k))
+
+print(factorial(52))
+print(choose(52, 5))
+print(choose(8, 3), choose(8, 5))
+print(sum([choose(10, k) for k in range(11)]), 2 ** 10)
+`} />
+
+The first number has 68 digits. No computer will ever list the orders of a pack of cards, and the formula took a few dozen multiplications.
+
+The third line shows that choosing 3 from 8 and choosing 5 from 8 give the same count. Picking the 3 who are in the team is the same decision as picking the 5 who aren't. The fourth adds up the subsets of a 10-element set by size, 0 elements, 1 element, up to 10, and gets 2¹⁰, the count of all subsets from the last lesson. Two different ways of counting one thing have to agree, and checking that they do is a good way to catch a wrong formula.
+
+<Callout kind="trap">
+The words don't tell you which case you're in. A "combination lock" is not a combination: 1-2-3 and 3-2-1 are different codes, and a digit can repeat, so it's the first case, `nᵏ`. Ask the two questions about the thing itself. And check the product rule's condition before multiplying. If a PIN can't start with 0, the first stage has 9 options and the rest have 10: 9 × 10 × 10 × 10 = 9,000. If no digit may repeat, the stages shrink: 10 × 9 × 8 × 7 = 5,040.
+</Callout>
+
+## When the groups overlap
+
+How many of the numbers from 1 to 100 divide exactly by 2, by 3 or by 5?
+
+There are 50 multiples of 2, 33 of 3 and 20 of 5. Adding gives 103, which is more numbers than there are. The sum rule needed groups with nothing in common, and these share plenty: 6 is a multiple of 2 and of 3, and was counted twice. 30 was counted three times.
+
+The fix is **inclusion-exclusion**. For two sets, Levin's textbook states it as `|A ∪ B| = |A| + |B| − |A ∩ B|`, where `|A|` is the size of A: add both, then subtract the overlap, which was counted twice. For three sets, subtract each pairwise overlap, and then add back what all three share, because it was added three times and subtracted three times and is now missing:
+
+```text
+50 + 33 + 20                     the three sets
+− 16 − 10 − 6                    multiples of 6, of 10, of 15
++ 3                              multiples of 30
+= 74
+```
+
+This builds the three sets and counts the union directly, so you can check the formula against it:
+
+<CodeLab code={`numbers = range(1, 101)
+twos = {n for n in numbers if n % 2 == 0}
+threes = {n for n in numbers if n % 3 == 0}
+fives = {n for n in numbers if n % 5 == 0}
+
+print(len(twos), len(threes), len(fives))
+print(len(twos) + len(threes) + len(fives))
+print(len(twos & threes), len(twos & fives), len(threes & fives))
+print(len(twos & threes & fives))
+print(len(twos.union(threes).union(fives)))
+print(50 + 33 + 20 - 16 - 10 - 6 + 3)
+`} />
+
+## The pigeonhole principle
+
+The last tool counts nothing precisely, and proves a great deal. Wikipedia's article states it this way: "if n items are put into m containers, with n > m, then at least one container must contain more than one item." The article finds it in print "as early as 1622", and says its other name, Dirichlet's box principle, comes from "an 1834 treatment of the principle by Peter Gustav Lejeune Dirichlet".
+
+It sounds too obvious to be useful. Its use is that it proves something exists without finding it:
+
+- Among 367 people, two share a birthday. There are only 366 possible birthdays, counting 29 February.
+- Among any 13 people, two were born in the same month.
+- The article's own example: assume nobody has more than a million hairs on their head. London has far more than a million people. So two Londoners have exactly the same number of hairs. Nobody has to find them.
+
+The stronger form says how crowded the fullest container must be: with `n` items in `m` containers, some container holds at least `n ÷ m`, rounded up. The article uses a London population of 9.002 million and concludes that "at least ten Londoners have the same number of hairs".
+
+In computing this is the reason some things are impossible, however clever the code:
+
+- A function with more possible inputs than outputs can't be one-to-one. You built that in the last lesson's lab: three inputs, two outputs. So any [hash function](/learn/algorithms/hash-tables/) that turns arbitrary text into a fixed-size number must send some two texts to the same number.
+- If more devices than 4,294,967,296 each need an address of their own at the same moment, 32 bits can't give them one. No scheme of handing them out avoids it.
+- No program can make *every* file shorter and still be able to restore each one. There are fewer short files than long ones, so two long files would have to shrink to the same short one.
+
+<Callout kind="real">
+The lab counts picks where every option is available at every stage, or is used up. Real problems add conditions: a password needs a digit, two guests won't sit together, a plate can't start with a zero. Those are handled by splitting into cases, subtracting the forbidden ones, or changing the size of a stage, and they're where the mistakes are made. The lab also only lists up to 120 picks, and only when there are at most 26 things to pick from, because it names them with digits or letters. That limit is the lesson: past the smallest sizes nothing can be listed, and the formulas are the only way to know. The count says how many possibilities there are. It doesn't say they're equally likely, which is the subject of [the lessons on chance](/learn/math/chance/) that follow in this trail.
+</Callout>
+
+<GoDeeper title="Binomial coefficients, Pascal's triangle and picking with repeats">
+"n choose k" is written `C(n, k)` or as n over k in tall brackets, and is called a **binomial coefficient**. Levin's Theorem 3.4.10 gives the formula: `C(n, k) = n! / ((n − k)! k!)`. The count of ordered picks without repeats is `P(n, k) = n! / (n − k)!`, which is the falling product from the main text written with factorials.
+
+**Pascal's rule:** `C(n, k) = C(n − 1, k − 1) + C(n − 1, k)`. To choose k things from n, either you take the last thing and choose k − 1 from the rest, or you leave it and choose k from the rest. Those cases don't overlap, so the sum rule applies. Writing the values out row by row gives Pascal's triangle, where each entry is the sum of the two above it.
+
+The **binomial theorem** is where the name comes from: `(x + y)ⁿ` expands to the sum of `C(n, k) xᵏ yⁿ⁻ᵏ` over k from 0 to n. Each term of the expansion picks x from k of the n brackets. Putting x = y = 1 gives `2ⁿ` as the sum of a row of the triangle, which the code above checked for n = 10.
+
+**The fourth corner: order doesn't matter, repeats allowed.** Three scoops from 5 flavours, where two scoops of the same is fine and the order doesn't matter. The count is `C(n + k − 1, k)`, here `C(7, 3) = 35`. The standard argument is called stars and bars: write the scoops as stars and separate the flavours with 4 bars, so every choice is an arrangement of 3 stars and 4 bars in a row, and you choose which 3 of the 7 positions are stars. The lab handles this corner too.
+
+**Inclusion-exclusion in general:** for any number of sets, add the sizes of the single sets, subtract the sizes of all pairwise intersections, add all triple intersections, and keep alternating. An element in exactly m of the sets ends up counted exactly once.
+</GoDeeper>
+
+<Quiz
+  id="math-counting-1"
+  q="A site requires a code of 6 characters, each a lowercase letter from a to z. How many possible codes are there?"
+  options={["26 × 6 = 156", "26⁶ = 308,915,776, because each of the 6 positions is a separate choice of 26", "26 × 25 × 24 × 23 × 22 × 21 = 165,765,600"]}
+  answer={1}
+  explain="Order matters and letters may repeat, so every position has all 26 options and the stages multiply. The first option adds where it should multiply. The third is the count if no letter could be used twice, which the question didn't say."
+/>
+
+<Quiz
+  id="math-counting-2"
+  q="There are 336 ways to award gold, silver and bronze among 8 runners. How many ways are there to choose 3 of the 8 runners for a relay team?"
+  options={["336, the same", "56, because each team of 3 shows up 6 times among the podiums, once for each order", "112, because order no longer matters so the count halves"]}
+  answer={1}
+  explain="Three people can be put in order 3 × 2 × 1 = 6 ways, so the 336 podiums count each team 6 times, and 336 ÷ 6 = 56. Halving would be right for pairs, where there are only 2 orders."
+/>
+
+<Quiz
+  id="math-counting-3"
+  q="In a class of 30, 18 students study French and 15 study Spanish. Everyone studies at least one. How many study both?"
+  options={["3, because 18 + 15 counts the students who do both twice, and it overshoots 30 by 3", "33, the two groups added", "It can't be worked out from this"]}
+  answer={0}
+  explain="Inclusion-exclusion for two sets: the size of the union is the two sizes added, minus the overlap. So 30 = 18 + 15 − both, and both = 3."
+/>
+
+<Quiz
+  id="math-counting-4"
+  q="A checksum turns any file into one of 65,536 possible values. You have 70,000 different files. What does the pigeonhole principle tell you?"
+  options={["At least two of the files have the same checksum, whatever the checksum function is", "Most of the files have the same checksum", "Nothing, unless you know how the checksum is calculated"]}
+  answer={0}
+  explain="More items than containers means some container holds at least two. It needs no knowledge of the function, which is what makes it useful. It doesn't say which files clash or that there are many clashes, only that a clash exists."
+/>
+
+## What to remember
+
+- Stages multiply when each has the same number of options whatever was picked before. Separate groups add. Overlapping groups add and then subtract the overlap.
+- For "pick k from n", ask whether order matters and whether a thing may repeat. With order and repeats it's `nᵏ`. With order and no repeats it's a falling product.
+- Combinations are the ordered count divided by `k!`, because each selection was counted once per order.
+- Pigeonhole: more items than containers means some container has at least two. It proves a clash exists without finding it.
+- Formulas count what can never be listed. When two ways of counting the same thing disagree, one of them is wrong.

@@ -1,0 +1,105 @@
+---
+import '../styles/widgets.css';
+import '../styles/math-stats.css';
+---
+<div class="widget card mb dtl" data-datalab>
+  <div class="widget-head">
+    <strong>Data Lab</strong>
+    <span class="pill info">invented data: 11 salaries, and 200 load times drawn once from a fixed seed</span>
+  </div>
+  <div class="mb-grid">
+    <div class="mb-main">
+      <div class="controls">
+        <label>Data
+          <select data-set>
+            <option value="salaries" selected>Salaries at a small firm</option>
+            <option value="loads">Page load times (ms)</option>
+          </select>
+        </label>
+      </div>
+      <div class="controls">
+        <label>Add a value <input type="number" data-value value="1000000" step="any" /></label>
+        <button class="btn small primary" type="button" data-add>Add</button>
+        <button class="btn small" type="button" data-undo>Remove last added</button>
+        <button class="btn small" type="button" data-reset>Remove all added</button>
+      </div>
+      <p class="mb-note" data-added></p>
+      <div class="mb-scroll">
+        <table class="mb-table">
+          <thead><tr><th scope="col">Summary</th><th scope="col" class="num">Original data</th><th scope="col" class="num">With your values</th></tr></thead>
+          <tbody data-rows></tbody>
+        </table>
+      </div>
+      <div>
+        <div class="mb-bars" data-bars aria-hidden="true"></div>
+        <div class="mb-axis" aria-hidden="true"><span data-lo></span><span>10 equal bins from smallest to largest</span><span data-hi></span></div>
+      </div>
+      <p class="mb-note" data-hist></p>
+      <p class="mb-note" data-status role="status"></p>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { DATA_MISSION } from '../lib/math/prob-missions.ts';
+  import { histogram, type DatasetId, type Summary } from '../lib/math/stats.ts';
+  import { mountMission, el } from '../lib/ui.ts';
+
+  const f = (x: number) => x.toLocaleString('en-GB', { maximumFractionDigits: 1 });
+  const ROWS: [string, (s: Summary) => string][] = [
+    ['How many values', (s) => String(s.n)],
+    ['Mean', (s) => f(s.mean)],
+    ['Median', (s) => f(s.median)],
+    ['Lower quartile (25%)', (s) => f(s.q1)],
+    ['Upper quartile (75%)', (s) => f(s.q3)],
+    ['Interquartile range', (s) => f(s.iqr)],
+    ['Standard deviation', (s) => f(s.sd)],
+    ['Smallest', (s) => f(s.min)],
+    ['Largest', (s) => f(s.max)],
+    ['Values below the mean', (s) => `${s.belowMean} of ${s.n} (${(s.belowMean / s.n * 100).toFixed(0)}%)`],
+  ];
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-datalab]')) {
+    const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = DATA_MISSION.setup();
+    const lab = state.lab;
+    const refresh = mountMission(q('[data-mission-panel]'), DATA_MISSION, () => state);
+    const cells = ROWS.map(([name]) => {
+      const base = el('td', { class: 'num' }), now = el('td', { class: 'num' });
+      q('[data-rows]').append(el('tr', { 'data-row': name }, el('th', { scope: 'row' }, name), base, now));
+      return { base, now };
+    });
+    // Ten bars, made once and resized in place.
+    const bars = Array.from({ length: 10 }, () => { const i = el('i'); q('[data-bars]').append(el('div', {}, i)); return i; });
+
+    const paint = (said = '') => {
+      const base = lab.base(), now = lab.now();
+      ROWS.forEach(([, get], i) => { cells[i].base.textContent = get(base); cells[i].now.textContent = get(now); });
+      const h = histogram(lab.values(), 10), top = Math.max(...h.map((b) => b.count));
+      h.forEach((b, i) => { bars[i].style.height = `${(b.count / top) * 100}%`; });
+      q('[data-lo]').textContent = f(now.min); q('[data-hi]').textContent = f(now.max);
+      q('[data-hist]').textContent = `Histogram counts, left to right: ${h.map((b) => b.count).join(', ')}. Each bin is ${f((now.max - now.min) / 10)} wide.`;
+      q('[data-added]').textContent = lab.added.length ? `Added: ${lab.added.map(f).join(', ')}` : 'Nothing added yet.';
+      const pct = (a: number, b: number) => `${a >= b ? '+' : '-'}${(Math.abs(a - b) / b * 100).toFixed(1)}%`;
+      q('[data-status]').textContent = said || (lab.added.length
+        ? `Against the original: mean ${pct(now.mean, base.mean)}, median ${pct(now.median, base.median)}, standard deviation ${pct(now.sd, base.sd)}, interquartile range ${pct(now.iqr, base.iqr)}.`
+        : 'This is the original data. Add a value and watch which summaries move.');
+      refresh();
+    };
+    const guard = (fn: () => void) => () => {
+      try { fn(); paint(); }
+      catch (e) {
+        // Refusals the lab makes on purpose (not a number, too many values) are for the learner. Anything else is a bug.
+        const msg = e instanceof Error ? e.message : String(e);
+        if (/^(not a number|too large)$|limit/.test(msg)) paint(msg === 'not a number' ? 'Type a number to add, such as 1000000.' : msg === 'too large' ? 'This lab takes values up to a million million (1000000000000) either side of zero. Nothing was added.' : 'That is 50 added values, which is this lab\'s limit. Remove some to add more.');
+        else { q('[data-status]').textContent = `This is a bug in this page's lab, not something you did. Details for a bug report: ${msg}`; console.error(`The data lab failed: ${msg}`); }
+      }
+    };
+    q<HTMLSelectElement>('[data-set]').addEventListener('change', guard(() => lab.choose(q<HTMLSelectElement>('[data-set]').value as DatasetId)));
+    q('[data-add]').addEventListener('click', guard(() => { const raw = q<HTMLInputElement>('[data-value]').value.trim(); lab.add(raw === '' ? NaN : Number(raw)); }));
+    q('[data-undo]').addEventListener('click', guard(() => lab.undo()));
+    q('[data-reset]').addEventListener('click', guard(() => lab.reset()));
+    paint();
+  }
+</script>
