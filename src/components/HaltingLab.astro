@@ -1,0 +1,169 @@
+---
+import '../styles/widgets.css';
+import '../styles/limits-b.css';
+import { CHECKERS, SAMPLES } from '../lib/limits/halting.ts';
+---
+<div class="widget card lb haltlab" data-haltlab>
+  <div class="widget-head">
+    <strong>Halting Lab</strong>
+    <span class="pill info">small programs, run step by step in this page</span>
+  </div>
+  <div class="lb-grid">
+    <div class="lb-main">
+      <p class="lb-h">1. Run a program and watch for the end</p>
+      <div class="controls">
+        <label>Program
+          <select data-program>{SAMPLES.map((s) => <option value={s.id} selected={s.id === 'collatz'}>{s.label}</option>)}</select>
+        </label>
+        <label>Input <select data-input></select></label>
+        <label>Limit
+          <select data-limit>
+            <option value="1000" selected>1,000 steps</option>
+            <option value="2000000">2,000,000 steps</option>
+          </select>
+        </label>
+        <button class="btn small primary" type="button" data-run>Run</button>
+      </div>
+      <pre class="lb-code" data-source></pre>
+      <p class="lb-note" data-ran role="status">Nothing run yet. A step is one trip round the program's loop.</p>
+
+      <p class="lb-h">2. A checker: a procedure that claims to know</p>
+      <div class="controls">
+        <label>Checker
+          <select data-checker>{CHECKERS.map((c) => <option value={c.id}>{c.label}</option>)}</select>
+        </label>
+      </div>
+      <p class="lb-note" data-how></p>
+      <div class="lb-scroll">
+        <table class="lb-table">
+          <caption class="sr-only">What the chosen checker says about each sample program and input, beside what is true.</caption>
+          <thead><tr><th scope="col">Program and input</th><th scope="col">Checker says</th><th scope="col">What is true</th><th scope="col">Checker is</th></tr></thead>
+          <tbody data-cases></tbody>
+        </table>
+      </div>
+      <p class="lb-note" data-score role="status"></p>
+
+      <p class="lb-h">3. The program built to contradict it</p>
+      <pre class="lb-code" data-contrary></pre>
+      <div class="controls">
+        <button class="btn small" type="button" data-ask>Ask the checker</button>
+        <button class="btn small primary" type="button" data-duel>Run contrary(contrary)</button>
+      </div>
+      <p class="lb-note" data-asked role="status">The checker has not been asked yet.</p>
+      <p class="lb-note" data-result role="status"></p>
+
+      <p class="lb-h">4. Every checker against every contrary program</p>
+      <ol class="lb-note hl-legend" aria-label="The checkers, numbered as in the table below">{CHECKERS.map((c) => <li>{c.label}</li>)}</ol>
+      <div class="controls"><button class="btn small" type="button" data-fill>Fill in the whole table</button></div>
+      <div class="lb-scroll">
+        <table class="lb-table hl-grid">
+          <caption class="sr-only">Rows are checkers. Columns are the contrary programs, numbered by the checker each was built against. A cell says whether the row's checker was right about the column's program run on itself.</caption>
+          <thead><tr><th scope="col">Checker</th>{CHECKERS.map((_, i) => <th scope="col" class="num"><span class="sr-only">contrary program </span>c{i + 1}</th>)}</tr></thead>
+          <tbody data-grid></tbody>
+        </table>
+      </div>
+      <p class="lb-note">Rows are the checkers by number. Column c1 is the contrary program built against checker 1, and so on. The cells from top left to bottom right are each checker meeting its own.</p>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { HALTING_MISSION } from '../lib/limits/b-missions.ts';
+  import { CHECKERS, RUN_LIMIT, SAMPLES, checkerById, contrary, judge, sampleById, type Truth } from '../lib/limits/halting.ts';
+  import { mountMission, el } from '../lib/ui.ts';
+
+  const n = (x: number) => x.toLocaleString('en-GB');
+  const truthText = (t: Truth) => (t.halts === true ? `halts after ${n(t.steps)} steps` : t.halts === false ? `never halts: ${t.why}` : `not known: ${t.why}`);
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-haltlab]')) {
+    const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = HALTING_MISSION.setup();
+    const lab = state.lab;
+    const refresh = mountMission(q('[data-mission-panel]'), HALTING_MISSION, () => state);
+    const program = q<HTMLSelectElement>('[data-program]'), input = q<HTMLSelectElement>('[data-input]'), limit = q<HTMLSelectElement>('[data-limit]'), checker = q<HTMLSelectElement>('[data-checker]');
+
+    // Built once and updated in place: rebuilding rows on every change drops focus and clicks in WebKit.
+    const caseRows = SAMPLES.flatMap((s) => s.inputs.map((i) => {
+      const says = el('td'), truth = el('td', {}, truthText(s.truth(i))), right = el('td');
+      q('[data-cases]').append(el('tr', { 'data-case': `${s.id}:${i}` }, el('th', { scope: 'row' }, `${s.label}, n = ${n(i)}`), says, truth, right));
+      return { says, right };
+    }));
+    const cells = CHECKERS.map((c, r) => {
+      const tds = CHECKERS.map(() => el('td', { class: 'num' }, '·'));
+      q('[data-grid]').append(el('tr', {}, el('th', { scope: 'row', title: c.label }, String(r + 1)), ...tds));
+      return tds;
+    });
+    const setCell = (r: number, c: number) => {
+      const d = judge(CHECKERS[r], CHECKERS[c]);
+      cells[r][c].textContent = d.right ? 'right' : 'wrong';
+      cells[r][c].className = `num ${d.right ? 'lb-right' : 'lb-wrong'}`;
+    };
+
+    const guard = (fn: () => void) => () => {
+      try { fn(); refresh(); }
+      catch (e) {
+        const stack = e instanceof RangeError ? ' The simulation nested too deeply for this browser.' : '';
+        q('[data-result]').textContent = `This is a bug in this page's lab, not something you did.${stack} Details for a bug report: ${e instanceof Error ? e.message : String(e)}`;
+        console.error(`The halting lab failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    };
+
+    const showProgram = () => {
+      const s = sampleById(program.value);
+      input.replaceChildren(...s.inputs.map((i) => el('option', { value: String(i) }, n(i))));
+      if (s.id === 'collatz') input.value = '27';
+      q('[data-source]').textContent = s.source.join('\n');
+    };
+    const showChecker = () => {
+      const c = checkerById(checker.value);
+      const cases = lab.view(c.id);
+      q('[data-how]').textContent = c.how;
+      cases.forEach((k, i) => {
+        caseRows[i].says.textContent = k.verdict;
+        caseRows[i].right.textContent = k.right ? 'right' : 'wrong';
+        caseRows[i].right.className = k.right ? 'lb-right' : 'lb-wrong';
+      });
+      const wrong = cases.filter((k) => k.right === false).length;
+      q('[data-score]').textContent = wrong ? `Wrong on ${wrong} of these ${cases.length}.` : `Right on all ${cases.length} of these. That is ${cases.length} cases, not every program there is.`;
+      q('[data-contrary]').textContent = contrary(c).source.join('\n');
+      const asked = lab.asked.get(c.id), d = lab.duels.get(c.id);
+      q('[data-asked]').textContent = asked ? askedText(asked) : 'The checker has not been asked yet.';
+      q('[data-result]').textContent = d ? duelText() : '';
+    };
+    const askedText = (v: string) => `Asked "what does contrary do when it is given contrary?", the checker says: ${v}.`;
+    const duelText = () => {
+      const d = lab.duels.get(checker.value)!;
+      const did = d.behaviour === 'halted'
+        ? `it halted after ${n(d.steps)} steps`
+        : `it was still running after ${n(RUN_LIMIT)} steps, sitting in "while True: pass". That loop has no exit, so here the page can say more than "still running": it never halts`;
+      return `The checker said "${d.verdict}". Then the page ran contrary(contrary): ${did}. The checker was ${d.right ? 'right' : 'wrong'}.`;
+    };
+
+    program.addEventListener('change', guard(showProgram));
+    q('[data-run]').addEventListener('click', guard(() => {
+      const s = sampleById(program.value), i = Number(input.value), lim = Number(limit.value);
+      const r = lab.run(s.id, i, lim);
+      q('[data-ran]').textContent = r.halted
+        ? `Halted after ${n(r.steps)} steps.`
+        : `Still running after ${n(r.steps)} steps, and the page stopped watching. Either it needs more than ${n(r.steps)} steps or it never stops. A run cannot tell you which.`;
+    }));
+    checker.addEventListener('change', guard(showChecker));
+    q('[data-ask]').addEventListener('click', guard(() => { q('[data-asked]').textContent = askedText(lab.ask(checker.value)); }));
+    q('[data-duel]').addEventListener('click', guard(() => {
+      if (!lab.asked.has(checker.value)) { q('[data-result]').textContent = 'Ask the checker first, so its answer is on record before the run.'; return; }
+      lab.runContrary(checker.value);
+      q('[data-result]').textContent = duelText();
+      const i = CHECKERS.findIndex((c) => c.id === checker.value);
+      setCell(i, i);
+    }));
+    q('[data-fill]').addEventListener('click', guard(() => { CHECKERS.forEach((_, r) => CHECKERS.forEach((__, c) => setCell(r, c))); }));
+    showProgram(); showChecker(); refresh();
+  }
+</script>
+
+<style is:global>
+  /* Whole words only: "anywhere" broke "wrong" into "wron g" in a narrow cell. The table scrolls sideways if it must. */
+  .haltlab table.hl-grid td, .haltlab table.hl-grid thead th.num { text-align: center; min-width: 3.4em; overflow-wrap: normal; white-space: nowrap; }
+  .haltlab .hl-legend { padding-left: 1.6em; display: grid; gap: 2px; }
+</style>

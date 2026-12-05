@@ -1,0 +1,260 @@
+---
+title: Reductions, and what you do instead of giving up
+summary: The shortest route through 85,900 points was found and proved shortest, for a problem that is NP-hard. Learn how one problem is turned into another, why that proves hardness only in one direction, and the working answers to a hard problem - prune the search, settle for a good answer, or get a guarantee - by running each of them on the same towns.
+minutes: 26
+xp: 60
+tiers: [browser]
+builds_on: [limits/p-vs-np]
+sources:
+  - title: William Cook, University of Waterloo - Optimal 85,900-Point Tour
+    url: https://www.math.uwaterloo.ca/tsp/pla85900/index.html
+  - title: William Cook, University of Waterloo - Solving the pla85900 TSP (the branch-and-cut runs)
+    url: https://www.math.uwaterloo.ca/tsp/pla85900/compute/compute.htm
+  - title: William Cook, University of Waterloo - Milestones in the Solution of TSP Instances
+    url: https://www.math.uwaterloo.ca/tsp/history/milestone.html
+  - title: Jeff Erickson - Algorithms, chapter 12, NP-Hardness (free book)
+    url: https://jeffe.cs.illinois.edu/teaching/algorithms/book/12-nphard.pdf
+  - title: Jeff Erickson - Algorithms, chapter 2, Backtracking (free book)
+    url: https://jeffe.cs.illinois.edu/teaching/algorithms/book/02-backtracking.pdf
+  - title: Jeff Erickson - Algorithms, lecture notes J, Approximation Algorithms (free)
+    url: https://jeffe.cs.illinois.edu/teaching/algorithms/notes/J-approx.pdf
+---
+
+A salesman has a list of towns. He wants the shortest round trip that visits each one once and comes home. This is the **travelling salesman problem**, and Jeff Erickson's notes give its standing in one line: "the traveling salesman problem is NP-hard".
+
+Now read this, from the University of Waterloo's pages on the problem: "The largest solved instance of the traveling salesman problem consists of a tour through 85,900 cities in a VLSI application that arose in Bell Laboratories in the late 1980s." VLSI is the making of computer chips. "The computation with Concorde was carried out in 2005/06", and the result was not a good route but the best one: "the shortest possible tour for the problem has length 142,382,641 units."
+
+Trying every route was never an option. The number of different round trips through 85,900 points has 386,522 digits. Yet somebody found the shortest one and proved that nothing beats it.
+
+Both statements are true together, and seeing why is the point of this lesson. "NP-hard" says no method is known that is fast on *every* input. It says nothing about *this* input. The same site lists the record sizes solved exactly, "moving from Dantzig, Fulkerson, and Johnson's solution of a 49-city problem in 1954 up through the solution of a 85,900-point problem 52 years later."
+
+## Turning one problem into another
+
+Start with the tool used to show that problems are hard in the first place. Erickson: "Reducing problem A to another problem B means describing an algorithm to solve problem A under the assumption that an algorithm for problem B already exists." You have done this whenever you solved something by calling a function somebody else wrote.
+
+Here is one, small enough to hold in your head. A different question about towns: a map shows which pairs of towns have a road between them, and you want to know whether there is a round trip that visits every town once **using only roads**. Call it the road-trip problem. It is a yes or no question, and it is NP-complete.
+
+To reduce it to the salesman's problem, build a distance table from the map:
+
+- two towns with a road between them: distance 1
+- two towns with no road: distance 2
+
+Then ask for the shortest round trip. With `n` towns a trip has `n` legs, so it costs at least `n`, and it costs exactly `n` only if every leg is a road. So:
+
+```text
+the map has a round trip on its roads   exactly when   the shortest trip in the table costs n
+```
+
+Any program that solves the salesman's problem now answers the road-trip question. Here is the whole reduction, run on two maps of five towns. `shortest_trip` is the plainest salesman solver there is. `has_road_trip` does nothing but build the table and ask it.
+
+<CodeLab code={`def table(n, roads):
+    dist = [[2] * n for i in range(n)]
+    for a, b in roads:
+        dist[a][b] = 1
+        dist[b][a] = 1
+    return dist
+
+def extend(dist, trip, cost, best):
+    if len(trip) == len(dist):
+        total = cost + dist[trip[-1]][0]
+        if best[0] is None or total < best[0]:
+            best[0] = total
+        return
+    for town in range(1, len(dist)):
+        if town not in trip:
+            extend(dist, trip + [town], cost + dist[trip[-1]][town], best)
+
+def shortest_trip(dist):
+    best = [None]
+    extend(dist, [0], 0, best)
+    return best[0]
+
+def has_road_trip(n, roads):
+    return shortest_trip(table(n, roads)) == n
+
+ring = [(0, 1), (1, 2), (2, 3), (3, 4), (4, 0)]
+star = [(0, 1), (0, 2), (0, 3), (0, 4), (1, 2)]
+print(shortest_trip(table(5, ring)), has_road_trip(5, ring))
+print(shortest_trip(table(5, star)), has_road_trip(5, star))
+`} rows={28} />
+
+The ring comes out at 5, the number of towns, so it has a round trip on its roads. The second map comes out at 7: every trip through it needs at least two legs that are not roads. The lab below has two bigger road maps disguised the same way.
+
+<Callout kind="trap" title="Which way round?">
+A reduction from A to B shows that **B is at least as hard as A**: anything that solves B solves A. So to show your problem is hard, you reduce a known hard problem *to yours*, not yours to it. Erickson suggests tattooing the rule on the back of your hand: "To prove that problem A is NP-hard, reduce a known NP-hard problem to A."
+
+The other direction proves nothing about hardness. Sorting can be reduced to the salesman's problem: place the numbers as towns along one straight road, and the shortest round trip visits them in order. That does not make sorting hard. It is only a very slow way to sort.
+
+The translation has to be cheap as well. The table above has `n²` entries, each filled in by one look at the map, so building it takes polynomial time. A translation that took exponential time would hide the difficulty inside itself.
+</Callout>
+
+That table is the whole argument that the salesman's problem is NP-hard, given that the road-trip problem is. Erickson's notes use exactly this construction, and note that it works "even if all the edge lengths are 1 and 2."
+
+Reductions are also how hard problems get solved in practice. If someone has built an excellent solver for one NP-complete problem, every other problem in NP can be translated into it and handed over.
+
+## One problem, five answers
+
+The lab has towns on a plane and five methods. Each row of its table says what the method found, how much work it counted, and **what it promises** about the answer. The promise is the column to watch.
+
+<TourLab />
+
+### 1. Try everything
+
+Fix the starting town and try every order of the rest. With `n` towns that is `(n - 1)!` orderings. It is exact, and it stops being possible almost at once:
+
+| Towns | Orderings | At a billion a second |
+|---|---|---|
+| 8 | 5,040 | instant |
+| 10 | 362,880 | instant |
+| 14 | 6,227,020,800 | 6 seconds |
+| 20 | 121,645,100,408,832,000 | 3.9 years |
+| 25 | about 6.2 × 10²³ | 20 million years |
+
+### 2. Search, but stop early: backtracking and branch and bound
+
+Erickson describes **backtracking** as an algorithm that "tries to construct a solution to a computational problem incrementally, one small piece at a time", trying each choice for the next piece in turn. The saving comes from giving up on a half-built answer as soon as it can't lead anywhere, which throws away every way of finishing it in one go.
+
+The last lesson's lab tried all 177,147 three-colourings of its 11 exams to find that none worked. Here is the same question answered by backtracking. It colours the exams in order and abandons a partial colouring at the first clash.
+
+<CodeLab code={`names = "ABCDEFGHIJK"
+lines = [("A", "B"), ("B", "C"), ("C", "D"), ("D", "E"), ("E", "A"),
+         ("F", "B"), ("G", "C"), ("H", "D"), ("I", "E"), ("J", "A"),
+         ("F", "E"), ("G", "A"), ("H", "B"), ("I", "C"), ("J", "D"),
+         ("K", "F"), ("K", "G"), ("K", "H"), ("K", "I"), ("K", "J")]
+tried = [0]
+
+def clashes(name, c, colour):
+    for a, b in lines:
+        if a == name and b in colour and colour[b] == c:
+            return True
+        if b == name and a in colour and colour[a] == c:
+            return True
+    return False
+
+def extend(i, colour, k):
+    if i == len(names):
+        return True
+    for c in range(k):
+        tried[0] += 1
+        if clashes(names[i], c, colour):
+            continue
+        colour[names[i]] = c
+        if extend(i + 1, colour, k):
+            return True
+        del colour[names[i]]
+    return False
+
+for k in [3, 4]:
+    tried[0] = 0
+    print(k, "colours:", extend(0, {}, k), "after", tried[0], "tries, out of", k ** len(names), "colourings")
+`} rows={30} />
+
+The same "no", after 1,416 single colour choices where the plain search checked 177,147 whole colourings. The answer is exact: nothing was skipped that could have worked.
+
+When the goal is the *best* answer, where the colouring only needed one that works, the same idea is called **branch and bound**. Build a trip town by town. Before going further, work out an optimistic estimate of the best this partial trip could possibly finish at. If even the optimistic figure is no better than a complete trip you already hold, abandon it. The lab's estimate is simple: every town still to be left has to be left along some link, so add up each one's cheapest usable link. The estimate never overstates, so a trip that could have won is never thrown away.
+
+On the 14 towns, branch and bound proves the best trip is 390 after looking at 2,572 partial trips, where trying everything would mean over six billion. The 85,900-point result came from the same family: the Waterloo page on the computation lists its "Branch-and-Cut Runs", each a search tree. It also lists what they cost. One run alone is down for 7,748.9 CPU days.
+
+It is still exponential in the worst case. There are inputs on which almost nothing can be abandoned. What it gives up is the promise of speed, and it keeps the promise of the right answer.
+
+### 3. Do something sensible and fast: heuristics
+
+A **heuristic** is a rule that usually does well and promises nothing. **Nearest neighbour** is the obvious one: from wherever you are, go to the closest town you have not visited. It takes about `n²` comparisons. On the lab's 8 towns it finds the best trip, 276, from five of the eight starting towns, and from town G it produces 390, which is 41% longer.
+
+**2-opt** is a repair rule. Look for two legs of the trip that can be swapped for two shorter ones by reversing the stretch between them, do it, and repeat until no swap helps. This is **local search**: keep making small improvements until you are stuck. On the 14 towns it takes nearest neighbour's 503 down to 404. The best is 390. Being stuck is not the same as being best, and local search has no way to tell you which you are.
+
+A common fix is to run the heuristic many times from different or random starts and keep the best. That improves the odds and still promises nothing.
+
+### 4. Fast, with a promise: approximation
+
+An **approximation algorithm** is fast and comes with a proved bound on how far from best its answer can be. The lab's is called tree-doubling here. It has three steps:
+
+1. Find the cheapest set of links that joins all the towns with no loops. That is a **minimum spanning tree**, and [the greedy lesson](/learn/algorithms/greedy/) shows a fast, provably correct way to build one: keep adding the cheapest link that reaches a new town.
+2. Walk all the way round the tree, along each link once in each direction.
+3. Turn the walk into a trip by skipping any town already visited.
+
+Why this can never be more than twice the best trip:
+
+- Take the best trip and delete one leg. What is left joins all the towns with no loop, so it is a spanning tree. The *cheapest* spanning tree costs no more than that. So **tree ≤ best trip**.
+- The walk in step 2 uses every link twice, so it costs **2 × tree**.
+- Skipping a town replaces two legs with one direct leg. If going direct is never longer than going via somewhere else, the skips can only shorten it. So **our trip ≤ 2 × tree ≤ 2 × best**.
+
+The "if" in the last step is the **triangle rule**, and the promise depends on it. Straight-line distances obey it. On the 14 towns the tree weighs 332, so before anyone knows the best trip we know it is at least 332 and that tree-doubling's trip is at most 664. The trip it finds is 535, which is 37% over the true best of 390.
+
+Without the triangle rule there is no such method unless P = NP. Erickson proves it: "there is no polynomial-time f(n)-approximation algorithm for the traveling salesman problem on general weighted graphs, unless P=NP." With it, better promises than a factor of two are known, and his notes go on to one by Nicos Christofides.
+
+### 5. Change the question
+
+Sometimes the hard problem isn't the one you have.
+
+- **Your inputs may be a special case.** Three-colouring a graph is NP-complete and two-colouring is easy. Shortest trips are hard in general, and easy if the towns lie along one road.
+- **Exponential, but less so.** [Dynamic programming](/learn/algorithms/dynamic-programming/) over sets of visited towns solves the salesman's problem exactly in about `n² × 2ⁿ` steps. For 20 towns that is about 420 million, against the 1.2 × 10¹⁷ orderings in the table. It needs memory to match. This site's tests use it as a third, independent check on the lab's two exact methods.
+- **Ask for less.** A trip within a few percent of best, found in a second, is often worth more than the best trip found next week.
+
+## Putting them side by side
+
+| Method | Right answer guaranteed? | Fast on every input? | What you get |
+|---|---|---|---|
+| Try everything | yes | no | the best, on tiny inputs |
+| Branch and bound | yes | no | the best, often on large inputs, with no promise about time |
+| Heuristic or local search | no | yes | usually a good answer, and no way to know how good |
+| Approximation | within a proved factor | yes | a bound you can state in advance |
+| Special case | yes | yes | the best, if your inputs really are that case |
+
+If P ≠ NP, no row can say "yes, yes" for an NP-hard problem on all inputs. Every working answer gives up one of the two, or narrows the problem.
+
+<Callout kind="trap" title="A guarantee is about the worst case, not about today">
+On the 14 towns, the method with a proof (tree-doubling, 535) lost to the method without one (nearest neighbour and 2-opt, 404). That is normal. A guarantee is a floor under the worst case, and a heuristic's good result is an observation about one input. Which you want depends on what happens to you when the answer is bad.
+
+In practice people combine them: a heuristic for a good first trip, branch and bound to prove how good it is. The lab's branch and bound does exactly that, starting from the nearest-neighbour trip improved by 2-opt.
+</Callout>
+
+<Callout kind="real" title="What the lab does and doesn't show">
+The lab's largest layout has 14 towns, and its distances are straight lines rounded up to whole numbers so that every sum is exact. Its branch and bound uses a crude estimate. Programs written for this problem use far stronger ones, and years of computer time: that is the distance between 14 towns and 85,900.
+
+The "work" column counts different things in different rows: orderings, partial trips, comparisons. It is fair to compare a method with itself as the towns grow, and rough to compare one row with another.
+
+The Waterloo page calls 85,900 the largest instance solved. That is the page's own statement, and this lesson has not checked whether a larger one has been solved since.
+</Callout>
+
+<GoDeeper title="Decision and optimisation, hardness of approximation, and what was left out">
+**Yes/no and best.** NP is a class of yes/no questions, and "find the shortest trip" is not one. The matching decision problem is "is there a trip of length at most L?". A yes has an easy certificate, the trip, so it is in NP, and the reduction above shows it is NP-hard, so it is NP-complete. The optimisation problem is called NP-hard and not NP-complete, because nobody knows a short certificate that a trip is the *shortest*. If you could answer the yes/no version quickly you could find the best length quickly too, by halving the range of L as in [binary search](/learn/algorithms/searching/).
+
+**Why general distances can't be approximated.** Repeat the road-map reduction, but give a missing road the distance `n + 1` in place of 2. Now the shortest trip costs exactly `n` if the map has a round trip on its roads, and at least `2n` if not. A method promising to get within a factor of two would tell the two cases apart, and so would solve an NP-complete problem. Erickson's notes push the same idea to any factor. Distances of `n + 1` and 1 break the triangle rule, which is why the rule is needed.
+
+**The lab's road maps obey the triangle rule.** With distances of only 1 and 2, going direct costs at most 2 and going via a third town costs at least 2. So tree-doubling's promise holds on them as well.
+
+**Left out.** Searches that use an estimate to decide *which* partial answer to extend next, of which the best known is A*, belong with the lessons on search. Methods that make random choices as they go, and the careful analysis of how often they succeed, are a subject of their own. So are methods that are exponential only in some small feature of the input and polynomial in the rest.
+</GoDeeper>
+
+<Quiz
+  id="limits-coping-1"
+  q="You want to prove that your new problem X is NP-hard. Which reduction does it?"
+  options={["Translate X into a known NP-hard problem", "Translate a known NP-hard problem into X, in polynomial time", "Either direction works"]}
+  answer={1}
+  explain="A reduction from A to B shows B is at least as hard as A. So the known hard problem must be the one translated, and X the one it is translated into: then a fast method for X would give a fast method for the hard one. Translating X into a hard problem only shows X is no harder than it."
+/>
+
+<Quiz
+  id="limits-coping-2"
+  q="Branch and bound and nearest neighbour both gave a trip of length 276 on the same towns. What is the difference between the two results?"
+  options={["None: the same length means the same result", "Branch and bound's 276 is proved to be the shortest. Nearest neighbour's 276 is a trip that happens to be that long, with no proof that nothing is shorter", "Nearest neighbour's is more reliable because it is faster"]}
+  answer={1}
+  explain="An exact method tells you the answer and that nothing beats it. A heuristic gives you an answer. From another starting town the same heuristic gave 390 on those towns, and nothing in its output marked that trip as worse."
+/>
+
+<Quiz
+  id="limits-coping-3"
+  q="An approximation algorithm promises a trip at most twice the best. On your data it returns a trip of length 1,000. What do you know about the best trip?"
+  options={["It is exactly 500", "It is somewhere from 500 to 1,000", "Nothing"]}
+  answer={1}
+  explain="The promise is 1,000 ≤ 2 × best, so the best is at least 500, and it can't be longer than a trip you already hold. The promise is a bound on the worst case. On the lab's 14 towns the method was 37% over the best, not 100%."
+/>
+
+## What to remember
+
+- A reduction turns one problem into another. Reducing a known hard problem *to yours* shows yours is hard. The other direction shows nothing about hardness.
+- NP-hard means no method is known that is exact and fast on every input. It does not mean your input can't be solved.
+- Backtracking and branch and bound stay exact and give up the promise of speed.
+- Heuristics and local search stay fast and give up any promise about the answer.
+- An approximation algorithm stays fast and promises a bound, under stated conditions such as the triangle rule.

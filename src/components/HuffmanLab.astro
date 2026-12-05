@@ -1,0 +1,178 @@
+---
+import '../styles/widgets.css';
+import '../styles/limits-b.css';
+import { FILE_BITS, MAX_TEXT, TEXTS } from '../lib/limits/huffman.ts';
+---
+<div class="widget card lb hufflab" data-hufflab>
+  <div class="widget-head">
+    <strong>Code Bench</strong>
+    <span class="pill info">built, encoded and decoded in this page</span>
+  </div>
+  <div class="lb-grid">
+    <div class="lb-main">
+      <p class="lb-h">1. Build a code by merging</p>
+      <div class="controls">
+        <label>Text
+          <select data-preset>
+            {TEXTS.map((t) => <option value={t.id}>{t.label}</option>)}
+            <option value="own">Your own text</option>
+          </select>
+        </label>
+        <label data-own-wrap hidden>Yours <input type="text" data-own maxlength={MAX_TEXT} value="a banana bandana" aria-label="Your own text" /></label>
+        <button class="btn small" type="button" data-load hidden>Load</button>
+      </div>
+      <p class="lb-note" data-text></p>
+      <p class="lb-note">Each box is a node: what it stands for, and how many times that occurs. Select two nodes, then merge them.</p>
+      <div class="hf-forest" data-forest role="group" aria-label="Nodes on the bench"></div>
+      <div class="controls">
+        <button class="btn small primary" type="button" data-merge>Merge the two selected</button>
+        <button class="btn small" type="button" data-undo>Undo</button>
+        <button class="btn small" type="button" data-reset>Start again</button>
+      </div>
+      <p class="lb-note" data-said role="status">Nothing merged yet.</p>
+      <div class="lb-scroll">
+        <table class="lb-table" data-codes-table hidden>
+          <caption class="sr-only">The finished code: each character, how often it occurs, its code, and the bits it accounts for.</caption>
+          <thead><tr><th scope="col">Character</th><th scope="col" class="num">Count</th><th scope="col">Code</th><th scope="col" class="num">Count × length</th></tr></thead>
+          <tbody data-codes></tbody>
+        </table>
+      </div>
+      <p class="lb-bits" data-encoded></p>
+      <div class="lb-scroll">
+        <table class="lb-table">
+          <caption class="sr-only">Bits needed for this text, by method.</caption>
+          <thead><tr><th scope="col">Way of writing the text</th><th scope="col" class="num">Bits</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Your code</th><td class="num" data-out="yours"></td></tr>
+            <tr><th scope="row">The best any such code can do</th><td class="num" data-out="best"></td></tr>
+            <tr><th scope="row" data-out="fixed-label">The same number of bits for every character</th><td class="num" data-out="fixed"></td></tr>
+            <tr><th scope="row">One byte per character</th><td class="num" data-out="bytes"></td></tr>
+            <tr><th scope="row">The entropy floor</th><td class="num" data-out="floor"></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="lb-note">These rows count the text only. A real file must also carry the code table, or the counts to rebuild it, and on a text this short that would cost more than the code saves.</p>
+
+      <p class="lb-h">2. A squeezer, and every file it could meet</p>
+      <p class="lb-note">This squeezer writes the first bit, then the length of each run of equal bits in a 3-bit field. It is reversible: the page undoes it every time and checks.</p>
+      <div class="controls">
+        <label>A {FILE_BITS}-bit file <input type="text" data-file maxlength={FILE_BITS} value="000000111111" inputmode="numeric" aria-label={`A file of ${FILE_BITS} bits, 0s and 1s`} /></label>
+        <button class="btn small primary" type="button" data-squeeze>Squeeze</button>
+        <button class="btn small" type="button" data-all>Squeeze all 4,096 files</button>
+      </div>
+      <p class="lb-note" data-squeezed role="status">Nothing squeezed yet.</p>
+      <p class="lb-note" data-tally role="status"></p>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { COMPRESSION_MISSION } from '../lib/limits/b-missions.ts';
+  import { FILE_BITS, TEXTS, decode, fixedBits, shorterFiles, showSymbol, unsqueeze, type Tree } from '../lib/limits/huffman.ts';
+  import { mountMission, el } from '../lib/ui.ts';
+
+  const n = (x: number) => x.toLocaleString('en-GB');
+  const name = (t: Tree): string => (t.symbol !== undefined ? showSymbol(t.symbol) : `(${name(t.left!)} ${name(t.right!)})`);
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-hufflab]')) {
+    const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = COMPRESSION_MISSION.setup();
+    const lab = state.lab;
+    const refresh = mountMission(q('[data-mission-panel]'), COMPRESSION_MISSION, () => state);
+    const preset = q<HTMLSelectElement>('[data-preset]'), own = q<HTMLInputElement>('[data-own]');
+    let picked: number[] = [];
+    const say = (t: string) => { q('[data-said]').textContent = t; };
+    const out = (k: string, t: string) => { q(`[data-out="${k}"]`).textContent = t; };
+
+    // Selecting a node only changes its look, in place. The nodes themselves are rebuilt when the
+    // learner merges, undoes or loads, because then they really are different nodes. Nothing here
+    // runs on a timer, so no click can land on a node that is being replaced.
+    let drawn = '';
+    const mark = () => {
+      for (const btn of root.querySelectorAll<HTMLElement>('[data-id]')) {
+        const on = picked.includes(Number(btn.dataset.id));
+        btn.classList.toggle('on', on);
+        btn.setAttribute('aria-pressed', String(on));
+      }
+      q<HTMLButtonElement>('[data-merge]').disabled = picked.length !== 2;
+    };
+    const paint = () => {
+      const b = lab.bench;
+      q('[data-text]').textContent = `The text: "${b.text}" (${[...b.text].length} characters; ␣ stands for a space).`;
+      const shape = `${b.text}|${b.forest.map((t) => t.id).join(',')}`;
+      if (shape !== drawn) {
+        drawn = shape;
+        q('[data-forest]').replaceChildren(...b.forest.map((t) => {
+          const btn = el('button', { type: 'button', class: 'hf-node', 'data-id': String(t.id), 'aria-pressed': 'false' }, el('span', { class: 'hf-name' }, name(t)), el('span', { class: 'hf-w' }, `×${t.weight}`));
+          btn.addEventListener('click', () => { picked = picked.includes(t.id) ? picked.filter((x) => x !== t.id) : [...picked, t.id].slice(-2); mark(); });
+          return btn;
+        }));
+      }
+      mark();
+      const s = b.summary();
+      out('yours', s.yours === null ? 'not finished' : n(s.yours));
+      out('best', n(s.best));
+      out('fixed-label', `The same number of bits for every character (${fixedBits(s.symbols)} each)`);
+      out('fixed', n(s.fixed)); out('bytes', n(s.bytes)); out('floor', s.floor.toFixed(1));
+      const table = q('[data-codes-table]');
+      table.hidden = !b.finished;
+      if (b.finished) {
+        q('[data-codes]').replaceChildren(...b.codes().map((c) => el('tr', {}, el('th', { scope: 'row' }, showSymbol(c.symbol)), el('td', { class: 'num' }, String(c.count)), el('td', {}, c.bits), el('td', { class: 'num' }, String(c.count * c.bits.length)))));
+        const bits = b.encoded(), back = decode(bits, b.forest[0]);
+        q('[data-encoded]').textContent = `${bits} decodes, with no separators, back to "${back}"${back === b.text ? '' : ' WHICH IS NOT THE TEXT: a bug in this lab'}.`;
+      } else q('[data-encoded]').textContent = '';
+      refresh();
+    };
+    const guard = (where: string, fn: () => void) => () => {
+      try { fn(); }
+      catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        const theirs = /keep the text|at least two different|different characters, and the bench|pick two|nothing to undo|0s and 1s|type exactly/.test(msg);
+        q(where).textContent = theirs ? `${msg[0].toUpperCase()}${msg.slice(1)}.` : `This is a bug in this page's lab, not something you did. Details for a bug report: ${msg}`;
+        if (!theirs) console.error(`The code bench failed: ${msg}`);
+      }
+      paint();
+    };
+    q('[data-merge]').addEventListener('click', guard('[data-said]', () => {
+      const [a, b] = picked, bench = lab.bench;
+      const wa = bench.forest.find((t) => t.id === a)!.weight, wb = bench.forest.find((t) => t.id === b)!.weight;
+      const lightest = bench.isLightestPair(a, b);
+      lab.merge(a, b); picked = [];
+      const s = bench.summary();
+      say(`Merged weights ${wa} and ${wb} into ${wa + wb}. ${lightest ? 'They were the two lightest on the bench.' : 'They were not the two lightest: something lighter was left waiting.'}${bench.finished ? ` The tree is finished: ${s.yours} bits, and the best possible is ${s.best}.${s.yours === s.best ? ' No code of this kind can beat yours.' : ''}` : ''}`);
+    }));
+    q('[data-undo]').addEventListener('click', guard('[data-said]', () => { lab.bench.undo(); picked = []; say('Undid the last merge.'); }));
+    q('[data-reset]').addEventListener('click', guard('[data-said]', () => { lab.bench.reset(); picked = []; say('Back to one node per character.'); }));
+    const loadPreset = () => {
+      const ownText = preset.value === 'own';
+      q('[data-own-wrap]').hidden = !ownText; q('[data-load]').hidden = !ownText;
+      if (ownText) return;
+      lab.load(TEXTS.find((t) => t.id === preset.value)!.text, preset.value); picked = []; say('Nothing merged yet.');
+    };
+    preset.addEventListener('change', guard('[data-said]', loadPreset));
+    q('[data-load]').addEventListener('click', guard('[data-said]', () => { lab.load(own.value); picked = []; say('Loaded your text. Nothing merged yet.'); }));
+    q('[data-squeeze]').addEventListener('click', guard('[data-squeezed]', () => {
+      const file = q<HTMLInputElement>('[data-file]').value.trim(), packed = lab.squeeze(file), d = packed.length - file.length;
+      q('[data-squeezed]').textContent = `${file} (${file.length} bits) became ${packed} (${packed.length} bits): ${d < 0 ? `${-d} bits shorter` : d > 0 ? `${d} bits longer` : 'the same length'}. Undone, it gives back ${unsqueeze(packed)}.`;
+    }));
+    q('[data-all]').addEventListener('click', guard('[data-tally]', () => {
+      const t = lab.squeezeAll();
+      q('[data-tally]').textContent = `All ${n(t.files)} files of ${FILE_BITS} bits: ${n(t.shorter)} came out shorter, ${n(t.same)} the same length, ${n(t.longer)} longer. The shortest output was ${t.shortest} bits, the longest ${t.longest}, and the average ${t.averageOut.toFixed(1)}. There are only ${n(shorterFiles(FILE_BITS))} files shorter than ${FILE_BITS} bits in existence, so no reversible squeezer could have shortened all ${n(t.files)}.`;
+    }));
+    paint();
+  }
+</script>
+
+<style is:global>
+  .hufflab .hf-forest { display: flex; flex-wrap: wrap; gap: 6px; }
+  .hufflab .hf-node { display: inline-flex; gap: 6px; align-items: baseline; max-width: 100%; padding: 6px 10px; border-radius: 10px; border: 2px solid var(--line-2); background: var(--panel); color: var(--ink); font: 600 0.9rem var(--mono); cursor: pointer; overflow-wrap: anywhere; text-align: left; }
+  .hufflab .hf-node .hf-w { color: var(--ink-2); font-weight: 400; }
+  .hufflab .hf-node.on { border-color: var(--bamboo); background: var(--bamboo-soft); }
+  /* Selected is a tick as well as a colour. */
+  .hufflab .hf-node.on::before { content: "✓"; color: var(--bamboo); }
+  .hufflab .hf-node:focus-visible { outline: 3px solid var(--sky); outline-offset: 2px; }
+  .hufflab [data-own-wrap][hidden], .hufflab [data-load][hidden], .hufflab [data-codes-table][hidden] { display: none; }
+  .hufflab input[data-own] { width: 14em; }
+  .hufflab input[data-file] { width: 9em; font-family: var(--mono); }
+</style>
