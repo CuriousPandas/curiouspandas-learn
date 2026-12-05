@@ -5438,6 +5438,9 @@ for (const deck of Object.values(DECKS).filter((d) => d.id.startsWith('tool-')))
     await batch(/53 came out "significant" \(5\.3%\)\. The pages are identical, so every one of those is a false alarm\.\s*exact\s*In the long run this setup gives "significant" 5\.0% of the time/);
     // Peeking: the same pages, 19.4% in the long run.
     await pick(page, `${r} [data-peek]`, 'peek');
+    // The one-experiment line was run with other settings now, and has to say so:
+    // it used to sit unmarked under settings it contradicted.
+    await expectText(page, `${r} [data-single]`, /^earlier settings\s*one random run/);
     await batch(/checked after every 100 visitors per page.*231 came out "significant".*19\.4% of the time, not the 5% the threshold promises/);
     // A real difference the test mostly misses, then one it mostly finds. Peeking must not pass for power.
     await pick(page, `${r} [data-rate]`, '0.12');
@@ -5457,6 +5460,8 @@ for (const deck of Object.values(DECKS).filter((d) => d.id.startsWith('tool-')))
     if (!await page.locator(`${r} [data-svg]`).isVisible()) throw new Error('the interval picture is not shown');
     // The picture agrees with the sentence: as many dashed bars as misses.
     if (await page.locator(`${r} [data-svg] line.abl-miss`).count() !== 100 - covered) throw new Error('the dashed bars do not match the count of misses');
+    // A fresh run under the current settings carries no such mark.
+    if (await page.locator(`${r} [data-strip-text] .abl-old`).count()) throw new Error('a result just run is marked as from earlier settings');
     await done(page, r, 5);
   });
 

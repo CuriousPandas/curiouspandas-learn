@@ -71,6 +71,21 @@ import '../styles/math-stats.css';
     };
     const tag = (kind: 'exact' | 'random', text: string) => el('span', { class: `mb-kind ${kind}` }, text);
 
+    // A result stays on screen after the settings above it change, and then it
+    // contradicts them: the first full run of this lab showed "the two pages are
+    // identical" directly under "B converts at 12%". Each line remembers the
+    // settings it was run with, and says so once they no longer match.
+    const ran = new Map<string, string>();
+    const key = () => JSON.stringify(settings());
+    const mark = () => {
+      for (const [where, was] of ran) {
+        const note = q(where), old = note.querySelector('.abl-old');
+        if (was === key()) old?.remove();
+        else if (!old) note.prepend(el('span', { class: 'mb-kind random abl-old' }, 'earlier settings'));
+      }
+    };
+    for (const c of root.querySelectorAll('select, [data-seed]')) c.addEventListener('change', mark);
+
     // 100 bars and the truth line, made once. Later draws only move them.
     const svg = q<SVGSVGElement>('[data-svg]');
     const truth = document.createElementNS(SVG, 'line');
@@ -84,7 +99,7 @@ import '../styles/math-stats.css';
     svg.append(truth);
 
     const guard = (where: string, fn: () => void) => () => {
-      try { fn(); refresh(); }
+      try { fn(); ran.set(where, key()); refresh(); }
       catch (e) {
         q(where).textContent = `This is a bug in this page's lab, not something you did. Details for a bug report: ${e instanceof Error ? e.message : String(e)}`;
         console.error(`The A/B lab failed: ${e instanceof Error ? e.message : String(e)}`);
