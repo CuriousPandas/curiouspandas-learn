@@ -1,0 +1,227 @@
+---
+title: Mean, median, spread, and the average that lies
+summary: In 1973 a university's admission figures showed men admitted far more often than women, and department by department the gap mostly ran the other way. Learn to summarise data with means, medians, quartiles and standard deviations, see which summaries one wild value can wreck, and why you look at the data before you trust any of them.
+minutes: 22
+xp: 55
+tiers: [browser]
+builds_on: [math/random-variables]
+sources:
+  - title: R documentation - UCBAdmissions (Student Admissions at UC Berkeley), with the data file it describes
+    url: https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/UCBAdmissions.html
+  - title: R source - the UCBAdmissions counts
+    url: https://raw.githubusercontent.com/wch/r-source/trunk/src/library/datasets/data/UCBAdmissions.R
+  - title: Bickel, Hammel and O'Connell - Sex Bias in Graduate Admissions, Data from Berkeley (Science, 1975), abstract via PubMed
+    url: https://pubmed.ncbi.nlm.nih.gov/17835295/
+  - title: Stanford Encyclopedia of Philosophy - Simpson's Paradox
+    url: https://plato.stanford.edu/entries/paradox-simpson/
+  - title: NIST/SEMATECH e-Handbook of Statistical Methods - What is EDA?
+    url: https://www.itl.nist.gov/div898/handbook/eda/section1/eda11.htm
+  - title: NIST/SEMATECH e-Handbook - Measures of Location
+    url: https://www.itl.nist.gov/div898/handbook/eda/section3/eda351.htm
+  - title: NIST/SEMATECH e-Handbook - Measures of Scale
+    url: https://www.itl.nist.gov/div898/handbook/eda/section3/eda356.htm
+  - title: NIST/SEMATECH e-Handbook - Histogram
+    url: https://www.itl.nist.gov/div898/handbook/eda/section3/histogra.htm
+  - title: Python documentation - statistics (variance, pvariance, quantiles)
+    url: https://docs.python.org/3/library/statistics.html
+  - title: R documentation - quantile (nine definitions of a sample quantile)
+    url: https://stat.ethz.ch/R-manual/R-devel/library/stats/html/quantile.html
+  - title: IBM - CRISP-DM Help Overview (the data mining life cycle)
+    url: https://www.ibm.com/docs/en/spss-modeler/saas?topic=dm-crisp-help-overview
+  - title: ACM, IEEE-CS and AAAI - Computer Science Curricula 2023, Body of Knowledge (Data Analytics unit)
+    url: https://csed.acm.org/wp-content/uploads/2024/04/3.1-Body-of-Knowledge-1.pdf
+---
+
+For autumn 1973, the six largest graduate departments at the University of California, Berkeley, had 4,526 applicants between them. Of the 2,691 men, 44.5% were admitted. Of the 1,835 women, 30.4% were. Those figures are from the dataset that ships with the R statistics language, and its documentation states the question they raise: "whether the data show evidence of sex bias in admission practices."
+
+Here are the same applicants, department by department.
+
+| Department | Men applied | Men admitted | Women applied | Women admitted |
+|---|---|---|---|---|
+| A | 825 | 62% | 108 | 82% |
+| B | 560 | 63% | 25 | 68% |
+| C | 325 | 37% | 593 | 34% |
+| D | 417 | 33% | 375 | 35% |
+| E | 191 | 28% | 393 | 24% |
+| F | 373 | 6% | 341 | 7% |
+| **All six** | **2,691** | **44.5%** | **1,835** | **30.4%** |
+
+In four of the six departments, women were admitted at a higher rate than men. In the other two the gap is three or four points. Nowhere is there anything like the 14 points in the bottom row.
+
+Both sets of numbers are correct. Look at where people applied. Departments A and B admitted nearly two thirds of their applicants, and 51% of the men applied to them, against 7% of the women. Departments C to F were much harder to get into, and that is where most women applied. The bottom row is an average of the rows above it, but each sex's average is weighted by its own choice of departments.
+
+The study this data comes from, by Bickel, Hammel and O'Connell, covered the whole campus, and its abstract says the aggregate figures show "a clear but misleading pattern of bias against female applicants", which goes away when you allow for "the tendency of women to apply to graduate departments that are more difficult for applicants of either sex to enter".
+
+A reversal like this is called **Simpson's paradox**: in the Stanford Encyclopedia's words, "a statistical phenomenon where an association between two variables in a population emerges, disappears or reverses when the population is divided into subpopulations." The name comes from a 1951 paper by Simpson, though the encyclopedia notes that Pearson (1899) and Yule (1903) had pointed it out earlier.
+
+You can check the table yourself from the raw counts.
+
+<CodeLab code={`# (department, men admitted, men rejected, women admitted, women rejected)
+rows = [
+    ("A", 512, 313, 89, 19),
+    ("B", 353, 207, 17, 8),
+    ("C", 120, 205, 202, 391),
+    ("D", 138, 279, 131, 244),
+    ("E", 53, 138, 94, 299),
+    ("F", 22, 351, 24, 317),
+]
+
+men_in = men_all = women_in = women_all = 0
+for dept, ma, mr, wa, wr in rows:
+    print(dept, round(100 * ma / (ma + mr)), round(100 * wa / (wa + wr)))
+    men_in += ma
+    men_all += ma + mr
+    women_in += wa
+    women_all += wa + wr
+
+print(men_all, round(100 * men_in / men_all, 1))
+print(women_all, round(100 * women_in / women_all, 1))
+`} />
+
+One number summarising a group is always hiding something. The rest of this lesson is about the common summaries, what each one hides, and the habit that protects you: look at the data first.
+
+## Look first
+
+A **population** is everything you want to know about: every request your service will ever handle. A **sample** is the part you have: last Tuesday's requests. The summaries below describe the sample. Whether they say anything about the population is the [next lesson's](/learn/math/samples-and-tests/) question.
+
+Looking before modelling has a name, **exploratory data analysis**. The NIST handbook calls it "an approach/philosophy for data analysis that employs a variety of techniques (mostly graphical)" to, among other things, "maximize insight into a data set", "uncover underlying structure" and "detect outliers and anomalies", and names Tukey's 1977 book *Exploratory Data Analysis* as its seminal work.
+
+The two most basic tools:
+
+- A **frequency table** lists each value, or each group, with how many times it occurs. The Berkeley table is one.
+- A **histogram** is the picture of a frequency table for numbers. NIST's description: "obtained by splitting the range of the data into equal-sized bins", and then "for each bin, the number of points from the data set that fall into each bin are counted." The choice of bins is yours, and a bad choice can hide the shape, as the lab will show.
+
+## The middle
+
+Take eleven yearly salaries at a small, invented firm:
+
+```text
+24,000  26,000  27,000  28,000  30,000  31,000  33,000  35,000  38,000  42,000  46,000
+```
+
+- The **mean** is "the sum of the data points divided by the number of data points" (NIST). Here 360,000 / 11, about 32,727. It is the sample's version of the [expected value](/learn/math/random-variables/).
+- The **median** is the middle value once they're sorted: 31,000. With an even number of values it's the average of the two middle ones.
+- The **mode** is the commonest value. Here every value occurs once, so it says nothing. It matters for categories ("the commonest browser") more than for measurements.
+
+Now the owner's salary of 1,000,000 is added to the list. The mean jumps to about 113,333, and eleven of the twelve people earn less than "the average salary". The median moves to 32,000.
+
+NIST puts the reason in two sentences: "Extreme values in the tails distort the mean. However, these extreme values do not distort the median since the median is based on ranks." The mean uses how big each value is. The median only uses the order.
+
+## The spread
+
+Two teams can share a mean and be nothing alike. Summaries of spread say how far the values sit from the middle.
+
+- The **range** is largest minus smallest. One wild value sets it.
+- The **variance** is the average squared distance from the mean, and the **standard deviation** is its square root, back in the data's own units. For the eleven salaries the standard deviation is about 6,944.
+- The **quartiles** cut the sorted data into four equal parts: a quarter of the values lie below the lower quartile, and a quarter above the upper one. The **interquartile range** (IQR) is, in NIST's words, "the value of the 75th percentile minus the value of the 25th percentile": the width of the middle half. For the salaries it's 36,500 - 27,500 = 9,000.
+
+More generally the **p-th percentile** (or quantile) is the value with p% of the data below it. The median is the 50th. For response times people quote high ones: the lab's 200 invented page loads have a mean of 307 ms and a median of 241 ms, while the 95th percentile is 665 ms and the 99th is 1,084 ms. The [observability lesson](/learn/sre/three-signals/) uses percentiles for exactly this reason: the slow tail is where the unhappy users are.
+
+<Callout kind="trap" title="Two places where tools disagree, and both are right">
+**Divide by n or by n - 1?** If your data is the whole population, the variance divides by n. If it's a sample and you want to estimate the population's variance, you divide by n - 1. Python has both: `statistics.pvariance` for a population, and `statistics.variance`, which its documentation describes as "the sample variance s² with Bessel's correction, also known as variance with N-1 degrees of freedom." For the salaries the two standard deviations are 6,621 and 6,944. This lesson and the lab use n - 1.
+
+**Which quartile?** With 11 values there is no value with exactly a quarter of the data below it, so software interpolates, and not all in the same way. R's documentation offers "nine quantile algorithms". This lesson uses R's default, type 7, which gives the same answers as Python's `method="inclusive"`. Python's own default is `"exclusive"`, and for the salaries it gives quartiles of 27,000 and 38,000 where type 7 gives 27,500 and 36,500. If two tools report different quartiles for the same data, this is usually why.
+</Callout>
+
+The code below computes each summary from its definition. The site's Python has no `import`, so there is no statistics module to call. That's useful here: nothing is hidden.
+
+<CodeLab code={`salaries = [24000, 26000, 27000, 28000, 30000, 31000, 33000, 35000, 38000, 42000, 46000]
+
+def mean(xs):
+    return sum(xs) / len(xs)
+
+def median(xs):
+    s = sorted(xs)
+    mid = len(s) // 2
+    if len(s) % 2 == 1:
+        return s[mid]
+    return (s[mid - 1] + s[mid]) / 2
+
+def quantile(xs, p):
+    # R's type 7: position (n - 1) * p in the sorted list, sliding between neighbours.
+    s = sorted(xs)
+    h = (len(s) - 1) * p
+    low = int(h)
+    if low == len(s) - 1:
+        return s[low]
+    return s[low] + (h - low) * (s[low + 1] - s[low])
+
+def stdev(xs):
+    m = mean(xs)
+    return (sum([(x - m) ** 2 for x in xs]) / (len(xs) - 1)) ** 0.5
+
+for data in [salaries, salaries + [1000000]]:
+    print(len(data), "values")
+    print(" mean", round(mean(data)), "median", median(data))
+    print(" quartiles", quantile(data, 0.25), quantile(data, 0.75))
+    print(" standard deviation", round(stdev(data)))
+`} />
+
+## Try it
+
+The lab holds the salaries and the 200 page-load times. Add values of your own and watch which summaries move.
+
+<DataLab />
+
+Add 1000000 to the salaries and look at the histogram as well as the table. With ten equal bins stretched from 24,000 to 1,000,000, all eleven real salaries fall into the first bar. The picture has become a summary of one outlier. A real analysis would zoom in, or use bins that aren't equal: either way, someone had to look.
+
+## Which summary, then?
+
+Neither the mean nor the median is the honest one. They answer different questions.
+
+- The mean answers "what's the total, shared out equally?". A payroll budget needs the mean: 12 people at a mean of 113,333 really do cost 1,360,000.
+- The median answers "what does the person in the middle get?". A job advert that says "average salary 113,333" is using the first answer where readers hear the second.
+- Report spread with the middle. "Median 241 ms" and "median 241 ms, 99th percentile 1,084 ms" describe different services.
+- And when the data is made of groups, check the groups. Berkeley's lesson is that a comparison can reverse when you do.
+
+## Where this sits in a data project
+
+Summarising and plotting comes near the start of any analysis. The ACM's computing curriculum lists the stages of a data science project as "business understanding, data understanding, data preparation, modeling, evaluation, deployment, and user acceptance". This lesson is the second stage. IBM's guide to CRISP-DM, a widely used outline of a data mining project in six phases, adds the warning that matters: "The sequence of the phases is not strict. In fact, most projects move back and forth between phases as necessary." What you find while looking usually sends you back to ask a better question.
+
+<Callout kind="real" title="What these examples are and aren't">
+The salaries and load times are invented. The load times were drawn once from a fixed seed, with a lopsided shape typical of response times, and no real system produced them.
+
+The Berkeley table is real, and it is six departments, not the university. Its lesson is narrower than it's often made to sound. It shows that the aggregate gap came from where people applied, not from how committees decided. It doesn't show that nothing was wrong. The authors' abstract goes on to say the pattern came "apparently from prior screening at earlier levels of the educational system", with women "shunted by their socialization and education toward fields of graduate study that are generally more crowded, less productive of completed degrees, and less well funded". Splitting data into groups can remove an apparent bias, and it can also reveal one that a pooled figure hides. Which split is the right one is a question about how the world works, and the numbers alone can't answer it.
+</Callout>
+
+<GoDeeper title="Why n - 1, weighted averages, and smoothing">
+**Why n - 1.** The distances in a variance are measured from the sample's own mean, and the sample mean is by construction the point closest to the sample. So those distances come out a little too small, and dividing by n underestimates the population's variance. You can verify the fix exactly in a small case. Roll two dice and treat them as a sample of 2 from "a fair die", whose true variance is 35/12. Averaged over all 36 outcomes, the divide-by-n variance of the pair is 35/24: half the truth. Dividing by n - 1 = 1 instead gives exactly 35/12. An estimate whose average over all samples equals the true value is called **unbiased**.
+
+**Simpson's paradox is a weighted average.** Each sex's overall admission rate is the average of the six department rates, weighted by the share of that sex applying to each department. Change the weights and you can move the overall figure without changing a single department's rate. That's all that happened, and it's also why "the average went up" can be true of a mix while every group in it went down.
+
+**Smoothing.** A time series, such as load times through a day, is often shown smoothed, so the trend is visible through the noise. A **moving average** replaces each point with the mean of the points in a window around it. It inherits the mean's weakness: one spike raises the whole window. A **moving median** replaces each point with the window's median and shrugs a single spike off. Wider windows smooth more and blur real changes more. Whichever you use, the smoothed line is a summary, and the same rule applies: look at the raw points too.
+
+**Summaries can't tell shapes apart.** Very different datasets can share a mean and a standard deviation exactly. The lesson on [correlation and regression](/learn/math/correlation-and-regression/) opens with four that do.
+</GoDeeper>
+
+<Quiz
+  id="math-data-1"
+  q="A company says its average salary is 80,000. Most of the staff say they earn well under that. Can both be true?"
+  options={["No: an average is by definition what most people earn", "Yes: if a few people earn far more than the rest, the mean sits above most salaries. The median would describe a typical employee better", "Only if the company made an arithmetic mistake"]}
+  answer={1}
+  explain="The mean is the total divided by the headcount, so a few very large salaries pull it above most people. In the lesson's example one salary of a million puts 11 people out of 12 below the mean. The median, the middle salary, barely moves."
+/>
+
+<Quiz
+  id="math-data-2"
+  q="A new checkout page converts better than the old one on phones, and better on laptops. Overall, the old page has the higher conversion rate. What is the most likely explanation?"
+  options={["One of the three figures must have been calculated wrongly", "The two pages were shown to different mixes of phones and laptops, and one kind of device converts much better than the other", "The new page is worse, and the per-device figures are noise"]}
+  answer={1}
+  explain="It's Simpson's paradox. Each overall rate is an average of the per-device rates, weighted by that page's own mix of devices. If the old page happened to get mostly laptop visitors and laptops convert far better, it can win overall while losing on every device."
+/>
+
+<Quiz
+  id="math-data-3"
+  q="Your service's response times have a mean of 300 ms. One request hangs for 60 seconds. Which pair of summaries will barely notice?"
+  options={["The mean and the standard deviation", "The median and the interquartile range", "The maximum and the range"]}
+  answer={1}
+  explain="The median and IQR depend on the order of the values, so one extreme request shifts them by at most one place. In the lab, adding a 60,000 ms request to the 200 load times nearly doubles the mean (307 to 604) and multiplies the standard deviation by more than 19, while the median goes from 241 to 242."
+/>
+
+## What to remember
+
+- Look at the data before summarising it: a table of counts and a histogram first.
+- The mean uses every value's size, so one extreme value can drag it anywhere. The median uses only the order.
+- Report a spread with every middle: a standard deviation with a mean, quartiles or percentiles with a median.
+- Software disagrees on quartiles and on n against n - 1. Know which your tool uses.
+- A comparison between groups can reverse when you split the data further. Check how the groups are made up.

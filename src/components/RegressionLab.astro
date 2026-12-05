@@ -1,0 +1,159 @@
+---
+import '../styles/widgets.css';
+import '../styles/math-stats.css';
+import { DEGREES, SETS } from '../lib/math/regression.ts';
+---
+<div class="widget card mb rgl" data-reglab>
+  <div class="widget-head">
+    <strong>Regression Lab</strong>
+    <span class="pill info">Anscombe's four published datasets, and one invented noisy curve from a fixed seed</span>
+  </div>
+  <div class="mb-grid">
+    <div class="mb-main">
+      <div class="controls">
+        <label>Data
+          <select data-set>{Object.entries(SETS).map(([id, s]) => <option value={id}>{s.label}</option>)}</select>
+        </label>
+        <label><input type="checkbox" data-show /> Show the least-squares line</label>
+      </div>
+      <svg data-svg viewBox="0 0 420 280" role="img" aria-labelledby="rgl-title"><title id="rgl-title">A scatter plot of the chosen data with your line drawn dashed. The text under the picture gives the same facts in words.</title></svg>
+      <div class="controls">
+        <label>Slope <input type="range" data-slope min="-1" max="2" step="0.01" value="0" /> <output data-slope-out>0.00</output></label>
+        <label>Intercept <input type="range" data-intercept min="-2" max="12" step="0.05" value="7.5" /> <output data-intercept-out>7.50</output></label>
+      </div>
+      <p class="mb-note" data-mine role="status"></p>
+      <div class="mb-scroll">
+        <table class="mb-table">
+          <thead><tr><th scope="col">Of this data (exact)</th><th scope="col" class="num">Value</th></tr></thead>
+          <tbody data-facts></tbody>
+        </table>
+      </div>
+      <p class="mb-note" data-shape></p>
+      <div data-curve-box hidden>
+        <div class="controls">
+          <label>Fit a curve of degree
+            <select data-degree>{DEGREES.map((d) => <option value={d}>{d}{d === 1 ? ' (a straight line)' : ''}</option>)}</select>
+          </label>
+          <button class="btn small primary" type="button" data-commit>Use this degree</button>
+        </div>
+        <div class="mb-scroll">
+          <table class="mb-table">
+            <thead><tr><th scope="col">Degree</th><th scope="col" class="num">Fitted points</th><th scope="col" class="num">Held-back points</th></tr></thead>
+            <tbody data-degrees></tbody>
+          </table>
+        </div>
+        <p class="mb-note" data-chosen role="status">Both columns are mean squared errors: on the points the curve was fitted to, and on points held back from it. "Held-back" is 5-fold cross-validation: fit on four fifths of the points, measure on the fifth left out, and average over the five ways to do that. Rows fill in as you try each degree.</p>
+      </div>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { REGRESSION_MISSION } from '../lib/math/prob-missions.ts';
+  import { DEGREES, degreeTable, facts, polyFit, sse, type SetId } from '../lib/math/regression.ts';
+  import { mountMission, el } from '../lib/ui.ts';
+
+  const SVG = 'http://www.w3.org/2000/svg';
+  // One fixed window for every dataset, so switching between the four Anscombe sets moves the
+  // points and not the axes.
+  const X0 = 0, X1 = 20, Y0 = 0, Y1 = 14, L = 34, R = 410, T = 10, B = 250;
+  const sx = (x: number) => L + ((x - X0) / (X1 - X0)) * (R - L), sy = (y: number) => B - ((y - Y0) / (Y1 - Y0)) * (B - T);
+  const clampY = (y: number) => Math.max(Y0 - 3, Math.min(Y1 + 3, y));
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-reglab]')) {
+    const q = <T extends Element = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = REGRESSION_MISSION.setup();
+    const lab = state.lab;
+    const refresh = mountMission(q<HTMLElement>('[data-mission-panel]'), REGRESSION_MISSION, () => state);
+    const svg = q<SVGSVGElement>('[data-svg]');
+    const mk = (tag: string, attrs: Record<string, string | number>) => { const n = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v)); svg.append(n); return n; };
+    // Axes and ticks once.
+    mk('line', { x1: L, y1: B, x2: R, y2: B, class: 'rgl-axis' }); mk('line', { x1: L, y1: T, x2: L, y2: B, class: 'rgl-axis' });
+    for (const x of [0, 5, 10, 15, 20]) mk('text', { x: sx(x), y: B + 14, 'text-anchor': 'middle' }).textContent = String(x);
+    for (const y of [0, 5, 10]) mk('text', { x: L - 6, y: sy(y) + 4, 'text-anchor': 'end' }).textContent = String(y);
+    mk('text', { x: R, y: B + 26, 'text-anchor': 'end' }).textContent = 'x';
+    mk('text', { x: L - 22, y: T + 8 }).textContent = 'y';
+    const fitted = mk('path', { class: 'rgl-fit', d: '' });
+    const mine = mk('line', { class: 'rgl-mine' });
+    // 24 dots, made once; unused ones are parked with no radius.
+    const dots = Array.from({ length: 24 }, () => mk('circle', { r: 0, class: 'rgl-dot' }));
+
+    const FACTS = ['Correlation r', 'Least-squares slope', 'Least-squares intercept', 'R squared', 'Smallest possible squared error'];
+    const factCells = FACTS.map((name) => { const td = el('td', { class: 'num' }); q('[data-facts]').append(el('tr', { 'data-row': name }, el('th', { scope: 'row' }, name), td)); return td; });
+    const degreeCells = DEGREES.map((d) => {
+      const tr = el('tr', { 'data-degree-row': String(d) }), a = el('td', { class: 'num' }, 'not tried'), b = el('td', { class: 'num' }, 'not tried');
+      tr.append(el('th', { scope: 'row' }, String(d)), a, b);
+      q('[data-degrees]').append(tr);
+      return { a, b };
+    });
+    const show = q<HTMLInputElement>('[data-show]'), degreeSel = q<HTMLSelectElement>('[data-degree]');
+
+    const paint = () => {
+      const p = lab.points(), f = facts(p), curve = lab.set === 'curve';
+      dots.forEach((c, i) => { if (i < p.xs.length) { c.setAttribute('cx', sx(p.xs[i]).toFixed(1)); c.setAttribute('cy', sy(p.ys[i]).toFixed(1)); c.setAttribute('r', '4'); } else c.setAttribute('r', '0'); });
+      const at = (x: number) => lab.mine.intercept + lab.mine.slope * x;
+      mine.setAttribute('x1', String(sx(X0))); mine.setAttribute('y1', sy(clampY(at(X0))).toFixed(1)); mine.setAttribute('x2', String(sx(X1))); mine.setAttribute('y2', sy(clampY(at(X1))).toFixed(1));
+      // The fitted curve: the chosen degree on the noisy curve, the least-squares line elsewhere (when asked for).
+      let d = '';
+      if (curve || show.checked) {
+        const fit = curve ? polyFit(p, lab.degree).predict : (x: number) => f.line.intercept + f.line.slope * x;
+        const from = curve ? Math.min(...p.xs) : X0, to = curve ? Math.max(...p.xs) : X1;
+        for (let i = 0; i <= 120; i++) { const x = from + ((to - from) * i) / 120; d += `${i ? 'L' : 'M'}${sx(x).toFixed(1)} ${sy(clampY(fit(x))).toFixed(1)} `; }
+      }
+      fitted.setAttribute('d', d);
+      [f.r.toFixed(3), f.line.slope.toFixed(3), f.line.intercept.toFixed(3), f.r2.toFixed(3), f.sse.toFixed(2)].forEach((v, i) => { factCells[i].textContent = v; });
+      const my = sse(p, lab.mine);
+      q('[data-mine]').textContent = `Your line: y = ${lab.mine.intercept.toFixed(2)} + ${lab.mine.slope.toFixed(2)} x. Its squared error is ${my.toFixed(2)}, which is ${(my / f.sse).toFixed(2)} times the smallest possible.`;
+      // The picture in words: the point the straight line misses by most.
+      const res = p.ys.map((y, i) => y - (f.line.intercept + f.line.slope * p.xs[i]));
+      const worst = res.reduce((a, r, i) => (Math.abs(r) > Math.abs(res[a]) ? i : a), 0);
+      const distinctX = new Set(p.xs).size;
+      q('[data-shape]').textContent = `${p.xs.length} points, with ${distinctX} different x values. The point the least-squares line misses by most is (${p.xs[worst]}, ${p.ys[worst]}): it is ${Math.abs(res[worst]).toFixed(2)} ${res[worst] > 0 ? 'above' : 'below'} the line. The typical miss is ${Math.sqrt(f.sse / p.xs.length).toFixed(2)}.`;
+      q<HTMLElement>('[data-curve-box]').hidden = !curve;
+      if (curve) {
+        const rows = degreeTable(p);
+        rows.forEach((r, i) => {
+          const seen = lab.degreesSeen.has(r.degree);
+          degreeCells[i].a.textContent = seen ? r.train.toFixed(2) : 'not tried';
+          degreeCells[i].b.textContent = seen ? r.held.toFixed(2) : 'not tried';
+        });
+      }
+      refresh();
+    };
+    const guard = (fn: () => void) => () => {
+      try { fn(); paint(); }
+      catch (e) {
+        q('[data-mine]').textContent = `This is a bug in this page's lab, not something you did. Details for a bug report: ${e instanceof Error ? e.message : String(e)}`;
+        console.error(`The regression lab failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    };
+    const slope = q<HTMLInputElement>('[data-slope]'), intercept = q<HTMLInputElement>('[data-intercept]');
+    const moved = guard(() => {
+      lab.move({ slope: Number(slope.value), intercept: Number(intercept.value) });
+      q('[data-slope-out]').textContent = Number(slope.value).toFixed(2); q('[data-intercept-out]').textContent = Number(intercept.value).toFixed(2);
+    });
+    slope.addEventListener('input', moved); intercept.addEventListener('input', moved);
+    show.addEventListener('change', guard(() => {}));
+    q<HTMLSelectElement>('[data-set]').addEventListener('change', guard(() => {
+      lab.choose(q<HTMLSelectElement>('[data-set]').value as SetId);
+      // The degree menu only exists on the curve; arriving there counts as looking at the degree it shows.
+      if (lab.set === 'curve') lab.setDegree(Number(degreeSel.value));
+    }));
+    degreeSel.addEventListener('change', guard(() => lab.setDegree(Number(degreeSel.value))));
+    q('[data-commit]').addEventListener('click', guard(() => {
+      lab.commit();
+      q('[data-chosen]').textContent = `You chose degree ${lab.chosen}. The mission panel says whether that is the one that does best on points it wasn't fitted to.`;
+    }));
+    paint();
+  }
+</script>
+
+<style is:global>
+  .rgl svg .rgl-axis { stroke: var(--line-2); stroke-width: 1; }
+  .rgl svg .rgl-dot { fill: var(--sky); stroke: var(--panel); stroke-width: 1; }
+  .rgl svg .rgl-mine { stroke: var(--ink); stroke-width: 2; stroke-dasharray: 6 4; }
+  .rgl svg .rgl-fit { stroke: var(--bamboo); stroke-width: 2.5; fill: none; }
+  .rgl input[type="range"] { width: 9em; }
+  .rgl output { font-variant-numeric: tabular-nums; min-width: 3.2em; display: inline-block; }
+</style>
