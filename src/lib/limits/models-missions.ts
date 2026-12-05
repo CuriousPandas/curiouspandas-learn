@@ -5,6 +5,7 @@
 
 import type { Mission } from '../missions.ts';
 import { AutomatonLab, explainCheck, lastCheck } from './automata.ts';
+import { GrammarLab } from './grammar.ts';
 import { RegexLab, sawBlowUp, sawFooled, sawFooledExact, sawMatch } from './regex.ts';
 
 export type AutomatonState = { lab: AutomatonLab };
@@ -39,4 +40,19 @@ export const REGEX_MISSION: Mission<RegexState> = {
     { text: 'Try to beat it: a pattern that is right about every string of a\'s and b\'s up to six characters. Then press the button again', hint: 'ab|aabb|aaabbb is right on all 127 of them', done: (s) => sawFooledExact(s.lab) },
   ],
   debrief: 'The first engine you met backs up and tries again. The second moves a set of fingers along the pattern and never backs up, so its work for each character of the text is bounded by the pattern\'s size. On most patterns you would not notice a difference. On the wrong pattern it is the difference between a thousand steps and millions. Then the limit that no engine can fix. A pattern is a finite machine, and "exactly as many b\'s as there were a\'s" needs a count that can grow without bound. Whatever you wrote, some two different counts of a\'s left it in the same condition, and from there it had to treat a balanced string and a lopsided one alike. Listing more cases only moved the failure further out.',
+};
+
+export type GrammarState = { lab: GrammarLab };
+
+export const GRAMMAR_MISSION: Mission<GrammarState> = {
+  id: 'limits-grammar-lab', title: 'One string, two meanings, and a stack', xp: 70,
+  setup: () => ({ lab: new GrammarLab() }),
+  steps: [
+    { text: 'With the brackets grammar, parse a balanced string of six or more brackets that nests at least two deep. Read its one tree', hint: 'Choose "Balanced brackets", type (()()) and press Parse', done: (s) => s.lab.seen.has('one-tree-brackets') },
+    { text: 'Choose "Subtraction, as first written" and parse a subtraction of three numbers. Find two trees that give different answers', hint: '8-3-2', done: (s) => s.lab.seen.has('two-values') },
+    { text: 'Rewrite that grammar so every subtraction has exactly one tree, and 8-3-2 comes to 3. Press Check my subtraction grammar', hint: 'Let only the left side repeat: E -> E - digit | digit', done: (s) => s.lab.seen.has('repaired'), why: (s) => (s.lab.repair && !s.lab.repair.ok ? s.lab.repair.why : '') },
+    { text: 'Choose "Some a\'s, then as many b\'s" and run the stack machine on a string of six or more symbols that it accepts. Watch the stack remember the a\'s', hint: 'aaabbb, then press Run the stack machine', done: (s) => s.lab.seen.has('stack-accepted') },
+    { text: 'Now give the stack machine your repaired subtraction grammar, and read why it cannot start', hint: 'Put E -> E - digit | digit in the grammar box, 8-3-2 in the text box, and press Run the stack machine', done: (s) => s.lab.seen.has('conflict') },
+  ],
+  debrief: 'A grammar builds a tree, and the tree is the meaning. The first subtraction grammar gave 8-3-2 two trees, one worth 3 and one worth 7, so a program reading with it would have had to pick. You repaired it by letting only one side repeat, which is how real language definitions settle the question. The stack machine then did what no finite automaton could: each a it read left a b waiting on the stack, so the stack was the count. And your repaired grammar, correct as it is, stopped that machine before it began, because a rule that starts with its own name gives a machine that looks one symbol ahead nothing to choose by. That is why the parser in the tiny compiler lesson used a loop for its minus signs.',
 };

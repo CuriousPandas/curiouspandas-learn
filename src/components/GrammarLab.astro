@@ -1,0 +1,148 @@
+---
+// The lab for limits/grammars: type a grammar and a text, count and read the parse trees,
+// and run the stack machine that parses with one symbol of lookahead. All the logic is in
+// src/lib/limits/grammar.ts. The grammar is read as rules, never run as code.
+import '../styles/widgets.css';
+import { PRESETS } from '../lib/limits/grammar.ts';
+---
+<div class="widget card grlab" data-grlab>
+  <div class="widget-head">
+    <strong>Grammar Lab</strong>
+    <span class="pill info">rules in, trees out</span>
+  </div>
+  <div class="gr-grid">
+    <div class="gr-main">
+      <div class="controls">
+        <label>Start from
+          <select data-preset>
+            {PRESETS.map((p) => <option value={p.id}>{p.title}</option>)}
+          </select>
+        </label>
+      </div>
+      <div class="gr-inputs">
+        <label><span>Grammar</span> <textarea data-grammar rows="4" spellcheck="false" autocapitalize="off" autocomplete="off">{PRESETS[0].text}</textarea></label>
+        <label><span>Text to parse</span> <input type="text" data-text value={PRESETS[0].sample} autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+      </div>
+      <p class="gr-help">One rule per line: a name, an arrow <code>-&gt;</code>, and what it can become, with <code>|</code> between choices and spaces between symbols. A name is whatever stands on the left of an arrow. Anything else is one character of the text, except <code>digit</code>, which is any of 0 to 9, and <code>ε</code> (or the word <code>empty</code>), which is nothing at all. The first rule's name is where every tree starts.</p>
+      <div class="controls">
+        <button class="btn small primary" type="button" data-parse>Parse</button>
+        <button class="btn small" type="button" data-stack>Run the stack machine</button>
+        <button class="btn small" type="button" data-check>Check my subtraction grammar</button>
+      </div>
+      <p class="gr-error" data-error role="alert" hidden></p>
+      <p class="gr-status" data-status role="status">Press Parse.</p>
+      <div class="gr-trees" data-trees hidden></div>
+      <div class="gr-scroll" tabindex="0" role="region" aria-label="The stack machine's moves" data-trace hidden>
+        <table class="gr-table">
+          <thead><tr><th scope="col">Step</th><th scope="col">Stack, top first</th><th scope="col">Text left</th><th scope="col">What it does</th></tr></thead>
+          <tbody data-moves></tbody>
+        </table>
+      </div>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { GRAMMAR_MISSION } from '../lib/limits/models-missions.ts';
+  import { outline, PRESETS } from '../lib/limits/grammar.ts';
+  import { mountMission, el } from '../lib/ui.ts';
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-grlab]')) {
+    const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = GRAMMAR_MISSION.setup();
+    const lab = state.lab;
+    const refresh = mountMission(q('[data-mission-panel]'), GRAMMAR_MISSION, () => state);
+    const grammar = q<HTMLTextAreaElement>('[data-grammar]'), text = q<HTMLInputElement>('[data-text]');
+    const status = q('[data-status]'), error = q('[data-error]'), trees = q('[data-trees]'), trace = q('[data-trace]');
+
+    // Whatever was on show belongs to the last press. Each press starts from nothing, so an
+    // old tree or trace can never be read as the answer to what is typed now.
+    const clear = () => { error.hidden = true; trees.hidden = true; trace.hidden = true; trees.replaceChildren(); };
+    const refuse = (msg: string, what: string) => { error.textContent = msg; error.hidden = false; status.textContent = `Nothing ${what}: the grammar or the text could not be read.`; };
+    const shown = (t: string) => (t === '' ? 'The empty text' : t);
+
+    q('[data-parse]').addEventListener('click', () => {
+      clear();
+      const r = lab.parse(grammar.value, text.value);
+      if ('error' in r) { refuse(r.error, 'parsed'); return; }
+      const n = r.count;
+      status.textContent = n === 0n ? `${shown(text.value)} has no tree under this grammar: the grammar cannot make it.`
+        : n === 1n ? `${shown(text.value)} has exactly one tree under this grammar.`
+        : `${shown(text.value)} has ${n.toLocaleString('en-GB')} different trees under this grammar. The grammar is ambiguous.${n > 2n ? ' The first two are shown.' : ''}`;
+      trees.replaceChildren(...r.trees.map((t, i) => {
+        const v = r.values[i];
+        const head = `${r.trees.length > 1 ? `Tree ${i + 1}` : 'The tree'}${v !== null ? `, read as arithmetic: ${v}` : ''}`;
+        return el('figure', {}, el('figcaption', {}, head), el('pre', { tabindex: '0' }, outline(t).join('\n')));
+      }));
+      trees.hidden = r.trees.length === 0;
+      refresh();
+    });
+
+    q('[data-stack]').addEventListener('click', () => {
+      clear();
+      const r = lab.stack(grammar.value, text.value);
+      if ('error' in r) { refuse(r.error, 'run'); return; }
+      if ('conflict' in r) {
+        status.textContent = `The stack machine cannot be built for this grammar. ${r.conflict}`;
+        refresh();
+        return;
+      }
+      status.textContent = `${shown(text.value)}: ${r.accepted ? 'accepted' : 'rejected'} in ${r.moves.length - 1} moves. The stack was at most ${r.deepest} deep.`;
+      q('[data-moves]').replaceChildren(...r.moves.map((m, i) => el('tr', {},
+        el('td', {}, String(i)), el('td', { class: 'gr-mono' }, m.stack.join(' ') || '(empty)'), el('td', { class: 'gr-mono' }, m.rest || '(none)'), el('td', {}, m.does))));
+      trace.hidden = false;
+      refresh();
+    });
+
+    q('[data-check]').addEventListener('click', () => {
+      clear();
+      const r = lab.check(grammar.value);
+      if ('error' in r) { refuse(r.error, 'checked'); return; }
+      status.textContent = r.ok ? `Repaired. ${r.why} That is a check of every string up to that length, not a proof for every length.` : `Not yet. ${r.why}`;
+      refresh();
+    });
+
+    const load = () => {
+      const p = PRESETS.find((x) => x.id === q<HTMLSelectElement>('[data-preset]').value) ?? PRESETS[0];
+      grammar.value = p.text;
+      text.value = p.sample;
+      clear();
+      status.textContent = 'Press Parse.';
+    };
+    q<HTMLSelectElement>('[data-preset]').addEventListener('change', load);
+    text.addEventListener('keydown', (e) => { if (e.key === 'Enter') q('[data-parse]').click(); });
+    // A browser can restore an old choice into the select on reload; the boxes start from what it shows.
+    load();
+    refresh();
+  }
+</script>
+
+<style is:global>
+  .grlab .gr-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  @media (min-width: 1000px) { .grlab .gr-grid { grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr); } }
+  .grlab .gr-main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
+  .grlab .gr-inputs { display: grid; gap: 8px; }
+  .grlab .gr-inputs label { display: grid; gap: 4px; font-size: 0.88rem; color: var(--ink-2); min-width: 0; }
+  .grlab .gr-inputs input, .grlab .gr-inputs textarea { width: 100%; min-width: 0; box-sizing: border-box; font: 0.95rem var(--mono); padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel); color: var(--ink); }
+  .grlab .gr-inputs textarea { resize: vertical; }
+  /* Some coding fonts draw - and > as one arrow. The learner has to type two characters, so show two. */
+  .grlab .gr-inputs textarea, .grlab .gr-help code, .grlab .gr-trees pre, .grlab table.gr-table { font-variant-ligatures: none; }
+  .grlab .controls label { min-width: 0; }
+  .grlab input:focus-visible, .grlab textarea:focus-visible, .grlab button:focus-visible, .grlab select:focus-visible, .grlab pre:focus-visible, .grlab .gr-scroll:focus-visible { outline: 3px solid var(--sky); outline-offset: 2px; }
+  .grlab .gr-help, .grlab .gr-status, .grlab .gr-error { margin: 0; font-size: 0.88rem; overflow-wrap: anywhere; }
+  .grlab .gr-status { font-weight: 600; }
+  .grlab .gr-error { color: var(--berry); font-weight: 600; }
+  /* A display rule beats the hidden attribute. */
+  .grlab [hidden] { display: none; }
+  .grlab .gr-trees { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .grlab .gr-trees figure { margin: 0; min-width: 0; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: var(--bg); }
+  .grlab .gr-trees figcaption { font-size: 0.85rem; font-weight: 650; margin-bottom: 4px; }
+  .grlab .gr-trees pre { margin: 0; font: 0.9rem/1.35 var(--mono); overflow-x: auto; max-height: 420px; background: none; padding: 0; color: var(--ink); }
+  .grlab .gr-scroll { overflow: auto; max-width: 100%; max-height: 420px; border: 1px solid var(--line); border-radius: 8px; }
+  /* The lesson body makes every table display: block. Raised specificity keeps this one a table. */
+  .grlab table.gr-table { display: table; border-collapse: collapse; font-size: 0.85rem; margin: 0; width: 100%; }
+  .grlab table.gr-table th, .grlab table.gr-table td { padding: 4px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  .grlab table.gr-table td.gr-mono { font-family: var(--mono); white-space: nowrap; }
+  .grlab table.gr-table td:last-child { min-width: 14em; }
+</style>

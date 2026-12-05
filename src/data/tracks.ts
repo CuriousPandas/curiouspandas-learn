@@ -361,7 +361,7 @@ export const TRACKS: Track[] = [
     lessons: [
       { slug: 'finite-automata', title: 'Machines that only remember a state', status: 'ready' },
       { slug: 'regex-engine', title: 'Build a regex engine, and meet what it cannot match', status: 'ready' },
-      { slug: 'grammars', title: 'Grammars and the stack that parses them', status: 'soon' },
+      { slug: 'grammars', title: 'Grammars and the stack that parses them', status: 'ready' },
       { slug: 'turing-machines', title: 'The simplest machine that can do anything', status: 'soon' },
       { slug: 'lambda-calculus', title: 'Computing with nothing but functions', status: 'soon' },
       { slug: 'halting', title: 'The program no one can write', status: 'soon' },

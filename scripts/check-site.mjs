@@ -5975,6 +5975,73 @@ for (const deck of Object.values(DECKS).filter((d) => d.id.startsWith('tool-')))
     await debriefShows(page, r);
     await ticked(page, r, 4);
   });
+
+  await scenario('limits-a-grammars', '/learn/limits/grammars/', async (page) => {
+    const r = '[data-grlab]';
+    await runCode(page, 0, /aSb\naaSbb\naaaSbbb\naaabbb/);
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const press = (what) => page.click(`${r} [data-${what}]`);
+    const set = async (grammar, text) => { if (grammar !== null) await page.fill(`${r} [data-grammar]`, grammar); await page.fill(`${r} [data-text]`, text); };
+    // Brackets: one tree, drawn as an outline.
+    await press('parse');
+    await expectText(page, `${r} [data-status]`, /^\(\(\)\(\)\) has exactly one tree under this grammar\.$/);
+    await expectText(page, `${r} [data-trees] pre`, /^S\n {3}\(\n {3}S\n/);
+    await ticked(page, r, 1);
+    // A string the grammar cannot make says so, and shows no tree.
+    await set(null, '(()');
+    await press('parse');
+    await expectText(page, `${r} [data-status]`, /has no tree under this grammar/);
+    if (await page.locator(`${r} [data-trees]`).isVisible()) throw new Error('a tree stayed on show for a string with none');
+    // Subtraction as first written: two trees, 3 and 7.
+    await page.selectOption(`${r} [data-preset]`, 'minus');
+    if (await page.locator(`${r} [data-grammar]`).inputValue() !== 'E -> E - E | digit') throw new Error('the preset did not load its grammar');
+    await press('parse');
+    await expectText(page, `${r} [data-status]`, /8-3-2 has 2 different trees under this grammar\. The grammar is ambiguous\./);
+    const captions = (await page.locator(`${r} [data-trees] figcaption`).allInnerTexts()).sort().join(' | ');
+    if (captions !== 'Tree 1, read as arithmetic: 3 | Tree 2, read as arithmetic: 7' && captions !== 'Tree 1, read as arithmetic: 7 | Tree 2, read as arithmetic: 3') throw new Error(`the two trees were captioned: ${captions}`);
+    await ticked(page, r, 2);
+    // Untouched, it fails the check. The right-grouping repair has one tree each and is refused for its answer.
+    await press('check');
+    await expectText(page, `${r} [data-status]`, /Not yet\. 5-5-5 still has 2 trees\./);
+    if (await page.locator(`${r} [data-trees]`).isVisible()) throw new Error('the old trees stayed on show after a check');
+    await set('E -> digit - E | digit', '8-3-2');
+    await press('check');
+    await expectText(page, `${r} [data-status]`, /Not yet\. 8-3-2 has exactly one tree now, and that tree gives 7\.[\s\S]*Your grammar groups from the right\./);
+    await expectText(page, `${r} .m-steps li.current .m-why`, /groups from the right/);
+    await ticked(page, r, 2);
+    // A misspelt name is refused in words, and nothing is checked.
+    await set('E -> E - Digit | digit', '8-3-2');
+    await press('check');
+    await expectText(page, `${r} [data-error]`, /"Digit" in a rule for E is not a name defined by any rule here/);
+    await expectText(page, `${r} [data-status]`, /Nothing checked/);
+    await set('E -> E - digit | digit', '8-3-2');
+    await press('check');
+    await expectText(page, `${r} [data-status]`, /Repaired\. On all 255 strings of digits and minus signs up to 7 symbols[\s\S]*not a proof for every length\./);
+    if (await page.locator(`${r} [data-error]`).isVisible()) throw new Error('the error stayed up after a good grammar');
+    await ticked(page, r, 3);
+    await press('parse');
+    await expectText(page, `${r} [data-trees] figcaption`, /^The tree, read as arithmetic: 3$/);
+    // The stack machine on a^n b^n: the trace is a table, and the stack holds the count.
+    await page.selectOption(`${r} [data-preset]`, 'anbn');
+    await press('stack');
+    await expectText(page, `${r} [data-status]`, /aaabbb: accepted in 11 moves\. The stack was at most 5 deep\./);
+    const rows = await page.locator(`${r} [data-moves] tr`).count();
+    if (rows !== 12) throw new Error(`the trace has ${rows} rows, expected 12`);
+    await expectText(page, `${r} [data-moves] tr >> nth=6`, /S b b b\s+bbb/);
+    await ticked(page, r, 4);
+    await set(null, 'aabbb');
+    await press('stack');
+    await expectText(page, `${r} [data-status]`, /aabbb: rejected/);
+    await debriefHidden(page, r);
+    // The repaired grammar stops the machine before it starts.
+    await set('E -> E - digit | digit', '8-3-2');
+    await press('stack');
+    await expectText(page, `${r} [data-status]`, /cannot be built for this grammar\.[\s\S]*two rules fit: E -> E - digit and E -> digit\.[\s\S]*left recursion/);
+    if (await page.locator(`${r} [data-trace]`).isVisible()) throw new Error('the old trace stayed on show for a grammar the machine cannot use');
+    await debriefShows(page, r);
+    await ticked(page, r, 5);
+    await runCode(page, 1, /\{ \{\n\[ \{\[\n\( \{\[\(\n\) \{\[\n\] \{\n\} \nTrue\n\( \(\n\[ \(\[\nFalse/);
+  });
 }
 
 await browser.close();
