@@ -1,0 +1,206 @@
+---
+title: How many bits is a surprise?
+summary: A letter of English could be any of 26, which should take 4.7 bits to say, yet Claude Shannon measured readers guessing the next letter and put it nearer 1. Learn to measure surprise in bits, why entropy is the average surprise, and why no scheme of yes/no questions can beat it, with a guessing game that scores every question you ask.
+minutes: 24
+xp: 55
+tiers: [browser]
+builds_on: [math/chance]
+sources:
+  - title: Claude Shannon - A Mathematical Theory of Communication (1948), Harvard copy
+    url: https://people.math.harvard.edu/~ctm/home/text/others/shannon/entropy/entropy.pdf
+  - title: Claude Shannon - Prediction and Entropy of Printed English (1951), Princeton copy
+    url: https://www.princeton.edu/~wbialek/rome/refs/shannon_51.pdf
+  - title: David MacKay - Information Theory, Inference, and Learning Algorithms (2003, free to read on screen), chapters 2, 4 and 5
+    url: https://www.inference.org.uk/itprnn/book.pdf
+  - title: NIST Special Publication 800-63B - Digital Identity Guidelines, Authentication (2017), section 5.1.4.1 and appendix A
+    url: https://pages.nist.gov/800-63-3/sp800-63b.html
+---
+
+Read this: `TH_ C_T S_T _N TH_ M_T`. You filled the gaps without effort. So what were those letters for? If you could have guessed them, they told you nothing you did not already know.
+
+In 1951 Claude Shannon published an experiment built on that thought. A reader was shown ordinary English text and had to guess it one letter at a time, to find out, in his words, "how well can the next letter of a text be predicted when the preceding N letters are known". Then he worked out what the guessing implied.
+
+A letter is one of 26. If all 26 were equally likely, each would be worth, as his paper puts it, "4.7 bits per letter". Counting how often each letter really turns up brings that down to "4.14 bits per letter". And with a reader who can see the last hundred letters, he estimated that the figure falls "to something of the order of one bit per letter, with a corresponding redundancy of roughly 75%".
+
+So about three quarters of what is on this page is, in a sense you are about to make exact, not news. This lesson is about the unit he was measuring in.
+
+## A bit is one fair yes or no
+
+Shannon's 1948 paper names the unit: "binary digits, or more briefly bits, a word suggested by J. W. Tukey."
+
+Start with the simplest case. I am thinking of a whole number from 1 to 16, each equally likely. You may ask questions with a yes or no answer. How many do you need?
+
+Asking "is it 1?", then "is it 2?", might take fifteen questions. Asking "is it 8 or less?" cuts sixteen possibilities to eight whatever the answer is. Do that again and there are four, then two, then one. Four questions, every time. David MacKay's textbook says the same of a 64-number version: "the best questions successively divide the 64 possibilities into equal sized sets. Six questions suffice."
+
+That is what a bit is: **the amount you learn from the answer to a yes/no question when both answers were equally likely.** One number out of 16 holds 4 bits, because it takes four halvings to get from 16 down to 1. One out of 64 holds 6.
+
+<CodeLab code={`def halving(secret):
+    lo = 1
+    hi = 16
+    asked = 0
+    while lo < hi:
+        mid = (lo + hi) // 2
+        asked += 1
+        if secret <= mid:
+            hi = mid
+        else:
+            lo = mid + 1
+    return asked
+
+def one_by_one(secret):
+    lo = 1
+    hi = 16
+    asked = 0
+    while lo < hi:
+        asked += 1
+        if secret <= lo:
+            hi = lo
+        else:
+            lo = lo + 1
+    return asked
+
+for strategy in [halving, one_by_one]:
+    counts = [strategy(secret) for secret in range(1, 17)]
+    print(min(counts), max(counts), sum(counts) / 16)
+`} rows={26} />
+
+Halving takes 4 questions for every secret. Asking one by one takes anything from 1 to 15, and 8.4375 on average. (Halving is the idea behind [binary search](/learn/algorithms/searching/).)
+
+## Surprise
+
+Now let the outcomes be unequally likely. An outcome that had probability `p` carries a **surprise** of
+
+```text
+surprise = log₂(1 / p) bits
+```
+
+`log₂` asks "2 to what power?". `log₂(8)` is 3 because 2³ = 8. So an outcome with probability 1/8 carries 3 bits: you would have to halve the possibilities three times to pin it down.
+
+| Probability of what happened | Surprise |
+|---|---|
+| 1 (it was certain) | 0 bits |
+| 1/2 | 1 bit |
+| 1/4 | 2 bits |
+| 1/16 | 4 bits |
+| 1/1000 | 9.97 bits |
+| 9/10 | 0.15 bits |
+
+Rare things are big news and expected things are small news. The scale also adds up the way it should. From [the chance lesson](/learn/math/chance/): for independent events, probabilities multiply. A six on one die has probability 1/6, a surprise of 2.585 bits. A double six has probability 1/36, and its surprise is 5.17 bits, exactly twice as much. Two independent pieces of news carry the sum of their surprises, and the logarithm is what turns multiplying into adding. Shannon gave this as a reason for choosing it: "two punched cards should have twice the capacity of one for information storage".
+
+## Entropy: the average surprise
+
+A single outcome has a surprise. A *source* of outcomes, like a coin, a die or a writer of English, has an average surprise, and that average is called its **entropy**. To get it, weight each outcome's surprise by how often that outcome happens, and add up:
+
+```text
+entropy = p₁ × surprise₁ + p₂ × surprise₂ + ...
+```
+
+A fair coin: two outcomes of 1 bit each, half the time each, so 1 bit. A coin that lands heads nine times in ten: 0.9 × 0.152 + 0.1 × 3.322 = 0.469 bits. Most tosses are heads and tell you almost nothing. The rare tail tells you a lot, and there aren't enough tails to bring the average up. That's the sense in which a predictable source carries little information.
+
+This program works it out for a source with four outcomes whose probabilities are 1/2, 1/4, 1/8 and 1/8. The code lab has no logarithm, so `bits` counts halvings, which is the same thing when the probability is a power of 1/2.
+
+<CodeLab code={`def bits(count, total):
+    halvings = 0
+    while count * 2 ** halvings < total:
+        halvings += 1
+    return halvings
+
+weights = {"A": 8, "B": 4, "C": 2, "D": 2}
+total = sum(weights.values())
+entropy = 0
+for name in weights:
+    b = bits(weights[name], total)
+    print(name, "probability", weights[name], "/", total, "surprise", b, "bits")
+    entropy += weights[name] / total * b
+print("entropy", entropy, "bits")
+`} />
+
+Two facts about entropy are worth holding on to. It is **0** when one outcome is certain. And for a given number of outcomes it is **largest when they are all equally likely**: 1 bit for two, 2 bits for four, `log₂(n)` for `n`. Any lopsidedness lowers it.
+
+## Try it
+
+The first half of the lab is the guessing game, with every question scored: how many bits the answer gave you, and how many the question was worth on average before you knew the answer. The second half is a bench where you set the probabilities of up to four outcomes.
+
+<SurpriseLab />
+
+## Entropy is a floor under any questions
+
+On the bench, with probabilities 1/2, 1/4, 1/8 and 1/8, asking "is it A?" and then "is it B?" and then "is it C?" took 1.75 questions on average, and the entropy was 1.75 bits. With four equally likely outcomes, the best you could do was 2 questions, and the entropy was 2 bits. That's not a coincidence.
+
+**No strategy of yes/no questions can identify the outcome in fewer questions, on average, than the entropy. And some strategy always gets within one question of it.**
+
+This is the **source coding theorem**, and Shannon proved a form of it in the 1948 paper. MacKay states the version above for codes, where a "code" is a list of the yes and no answers written as 1s and 0s: there is a code whose average length is at least the entropy and less than the entropy plus 1, and "The average length is equal to the entropy H(X) only if the codelength for each outcome is equal to its Shannon information content", which is his name for surprise.
+
+Here is the idea of why nothing can beat it. One yes/no answer is itself a little source with two outcomes, so it can carry at most 1 bit, and it carries the full bit only when yes and no are equally likely. To learn which outcome happened you must collect, on average, the outcome's whole entropy. At no more than 1 bit per answer, that takes at least that many answers.
+
+So Shannon's "one bit per letter" is a claim about storage. In principle, English text could be written with about one yes/no answer per letter, if the writer and reader shared a good enough model of the language. [The next lesson](/learn/limits/compression/) builds the best set of questions for any probabilities, and finds where the floor stops everyone.
+
+<Callout kind="trap" title="Three things entropy is not">
+**It is not meaning.** A string of fair coin tosses has the highest entropy a string of 0s and 1s can have, and says nothing. Information in this sense measures how much you could not have predicted. It is silent on whether any of it matters.
+
+**It belongs to the source, not to one message.** "How many bits of entropy does this password have?" has no answer until you say how it was chosen. `k7Qm2xLpw` made by a generator that could as easily have made any of a billion billion others has about 60 bits. The same nine characters typed in by someone copying them off a page of example passwords have close to none.
+
+**It depends on what the guesser knows.** Shannon's three figures for English, 4.7, 4.14 and about 1, are the same text measured against three guessers: one who knows nothing, one who knows letter frequencies, and one who can read. Better models find less surprise.
+</Callout>
+
+## Where you meet it
+
+**Passwords and keys.** A secret picked uniformly at random from `N` possibilities has `log₂(N)` bits, and an attacker who must guess needs about `2` to that power tries at worst. A 6-digit code has a million possibilities. NIST's guidelines call that "approximately 20 bits of entropy". Eight random lower-case letters come to 37.6 bits. The catch is the word *random*. The same document says that "estimating the entropy for user-chosen passwords is difficult and past efforts to do so have not been particularly accurate", which is why [the passwords lesson](/learn/security/passwords-and-hashing/) has attackers start with lists of passwords people really use.
+
+**Compression.** A file from a source with low entropy can be stored in fewer bits than it seems to need. That is the next lesson.
+
+**Machine learning.** The usual loss for training a classifier or a language model is the model's average surprise at the right answers, called cross-entropy. [The chain rule lesson](/learn/math/many-knobs/) uses it. Lowering the loss means the model is less surprised by the data.
+
+**The cost of forgetting.** [The energy lesson](/learn/computer/energy/) says the output of an AND gate "has an entropy of about 0.811 bits" when its two inputs are equally likely. You can check that on the bench: the output is 1 a quarter of the time, so set the weights to 1 and 3.
+
+<Callout kind="real" title="What the lab does and doesn't show">
+The game's sixteen numbers are equally likely, and the hidden one comes from a small seeded generator in this page, so a round can be replayed. The bench holds at most four outcomes with whole-number weights. Real sources have thousands of outcomes and probabilities nobody hands you: for real data the hard part is estimating them, and an entropy worked out from a short sample is only an estimate.
+
+The bench's two questioning strategies are simple ones, shown to make the floor visible. They are not the best possible for most settings. The best is the subject of the next lesson.
+
+Shannon's figures for English are estimates from one kind of text, with 26 letters and no punctuation, and his "one bit" is a rough figure with a range around it.
+</Callout>
+
+<GoDeeper title="The definitions, why the floor holds, and entropy's relatives">
+**Formally.** For a source that produces outcome `i` with probability `pᵢ`, the entropy is `H = Σ pᵢ log₂(1/pᵢ)`, with the convention that an outcome of probability 0 contributes 0. MacKay gives it as "the average Shannon information content of an outcome". With the natural logarithm in place of `log₂` the unit is the nat, and 1 nat is about 1.443 bits.
+
+**Why log, and nothing else.** Shannon's Theorem 2 shows that if a measure of uncertainty is continuous in the probabilities, grows with the number of equally likely outcomes, and adds up correctly when a choice is made in two stages, then it must be this formula, up to the choice of unit.
+
+**Why the floor holds, more carefully.** A questioning strategy gives each outcome a string of answers, of length `lᵢ`. For the strings to be told apart without separators, no string can be the start of another, and that forces `Σ 2^(-lᵢ) ≤ 1`, the **Kraft inequality**. Among all lengths obeying it, the average `Σ pᵢ lᵢ` is smallest when `lᵢ = log₂(1/pᵢ)`, each outcome's surprise, and that smallest value is `H`. Lengths have to be whole numbers, so round each surprise up: the inequality still holds and the average grows by less than 1. That gives both halves of the theorem.
+
+**Two outcomes at once.** For two sources together there is a joint entropy `H(X, Y)`. If they are independent, `H(X, Y) = H(X) + H(Y)`. If they aren't, it is less, and the shortfall, `H(X) + H(Y) - H(X, Y)`, is their **mutual information**: how many bits knowing one saves you about the other. The **conditional entropy** `H(Y given X)` is what is left to learn about `Y` once you know `X`, and Shannon's guessing experiment is an estimate of the conditional entropy of a letter given the letters before it.
+
+**Cross-entropy.** If outcomes really have probabilities `p` and you ask questions designed for probabilities `q`, the average cost is `Σ pᵢ log₂(1/qᵢ)`, the cross-entropy. It is never below `H(p)`, and the excess is called the Kullback-Leibler divergence. A model's training loss is this quantity with the data as `p` and the model as `q`.
+</GoDeeper>
+
+<Quiz
+  id="limits-info-1"
+  q="A weather station reports 'no snow' on 255 days out of 256 and 'snow' on the other one. How surprising is each report?"
+  options={["Both are 1 bit, since each is one of two outcomes", "'Snow' is 8 bits and 'no snow' is close to 0 bits", "'Snow' is 256 bits"]}
+  answer={1}
+  explain="Surprise is log₂(1/p). For snow, p is 1/256 and 2⁸ = 256, so 8 bits. For no snow, p is nearly 1, so the surprise is nearly 0 (about 0.006 bits). Two outcomes are worth 1 bit each only when they are equally likely."
+/>
+
+<Quiz
+  id="limits-info-2"
+  q="A source has four outcomes with probabilities 1/2, 1/4, 1/8 and 1/8. What is the smallest average number of yes/no questions that can identify the outcome?"
+  options={["2, because four outcomes always need two questions", "1.75, the entropy: ask about the likeliest first", "1, because the likeliest outcome has probability 1/2"]}
+  answer={1}
+  explain="The entropy is 0.5 × 1 + 0.25 × 2 + 0.125 × 3 + 0.125 × 3 = 1.75 bits, and no strategy can average fewer questions than that. Asking 'is it the first?', then 'the second?', then 'the third?' takes 1, 2, 3 and 3 questions, which averages exactly 1.75. Two questions each is what halving by count costs, and it wastes the lopsidedness."
+/>
+
+<Quiz
+  id="limits-info-3"
+  q="Someone says their password 'has 60 bits of entropy' because it is 10 characters long and there are about 64 possible characters. When is that true?"
+  options={["Always: 10 characters from 64 is 60 bits", "Only if every character was chosen at random, independently and evenly. Entropy describes how the password was chosen, not how it looks", "Never: passwords have no entropy"]}
+  answer={1}
+  explain="log₂(64) is 6 bits per character, and 10 independent characters add up to 60. That is the entropy of the choosing process. A 10-character password a person made up comes from a far smaller, far more predictable set, and NIST's guidelines say plainly that estimating that is difficult."
+/>
+
+## What to remember
+
+- A bit is what one yes/no answer tells you when both answers were equally likely.
+- The surprise of an outcome with probability `p` is `log₂(1/p)` bits. Independent surprises add.
+- Entropy is a source's average surprise. It is 0 for a certain outcome and largest when all outcomes are equally likely.
+- No scheme of yes/no questions averages fewer than the entropy, and one always exists within 1 of it.
+- Entropy measures unpredictability, not meaning, and it belongs to how something was chosen.

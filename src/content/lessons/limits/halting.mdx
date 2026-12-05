@@ -1,0 +1,235 @@
+---
+title: The program no one can write
+summary: For 65 years nobody knew whether one short loop would ever stop, and it took 1.3 million hours of computing to find out. Learn why running a program can only ever answer "it stopped", follow the proof that no program can decide the question for every program, and see why every bug-finder and type checker has to approximate.
+minutes: 26
+xp: 60
+tiers: [browser]
+builds_on: [limits/turing-machines]
+sources:
+  - title: Anders Møller and Michael Schwartzbach - Static Program Analysis (free book), chapter 1
+    url: https://cs.au.dk/~amoeller/spa/spa.pdf
+  - title: Wikipedia - Sums of three cubes (the 2019 solution for 42, and the rule about remainders on dividing by 9)
+    url: https://en.wikipedia.org/wiki/Sums_of_three_cubes
+  - title: Wikipedia - Collatz conjecture (how far it has been checked)
+    url: https://en.wikipedia.org/wiki/Collatz_conjecture
+  - title: Alan Turing - On Computable Numbers, with an Application to the Entscheidungsproblem (1936), university copy
+    url: https://www.cs.virginia.edu/~robins/Turing_Paper_1936.pdf
+  - title: Wikipedia - Halting problem (the history of the name)
+    url: https://en.wikipedia.org/wiki/Halting_problem
+---
+
+Here is a program. It looks for three whole numbers, negative ones allowed, whose cubes add up to a target. It tries every combination in a small box of numbers, and if nothing fits it makes the box bigger and tries again.
+
+<CodeLab code={`def search(target, size):
+    for x in range(-size, size + 1):
+        for y in range(x, size + 1):
+            for z in range(y, size + 1):
+                if x**3 + y**3 + z**3 == target:
+                    return (x, y, z)
+    return None
+
+def find(target):
+    size = 1
+    while True:
+        answer = search(target, size)
+        if answer is not None:
+            return answer
+        size = size + 1
+
+print(find(29))
+print(find(6))
+
+x = -80538738812075974
+y = 80435758145817515
+z = 12602123297335631
+print(x**3 + y**3 + z**3)
+`} rows={24} />
+
+`find(29)` stops almost at once, with 1, 1 and 3. Now ask the question this lesson is about: **does `find(42)` ever stop?**
+
+You can't answer by reading the code, and you can't answer by running it either. A textbook on program analysis by Møller and Schwartzbach uses this very puzzle and reports how it ended: "This was an open problem since 1954 until 2019 when the answer was found after over a million hours of computing". Wikipedia's article has the details: in September 2019 Andrew Booker and Andrew Sutherland settled 42 "using 1.3 million hours of computing on the Charity Engine global grid". The three numbers they found are the ones on the last lines of the lab, and the page has checked for you that their cubes add up to 42. So `find(42)` does stop. It would not stop in your lifetime on this page, because the lab's search is the plainest one there is and the numbers have 17 digits.
+
+Change the last line of the first part to `print(find(4))` and run it. This one never stops, and we know that without running anything. The same article gives the reason: a sum of three cubes "cannot equal 4 or 5 modulo 9", because a cube leaves a remainder of 0, 1 or 8 when divided by 9, and no three of those add up to a remainder of 4 or 5. The lab stops you after a few million steps with the message "Either this is slow, or it would never finish, and from out here those two look the same." For `find(4)` an argument settles it. For `find(42)`, for 65 years, nothing did.
+
+## Three different things you can know
+
+Here is a second loop, even shorter. Take a number. If it is even, halve it. If it is odd, triple it and add 1. Stop when you reach 1. Starting from 6 it goes 3, 10, 5, 16, 8, 4, 2, 1 and stops after 8 steps. Wikipedia's article says Lothar Collatz introduced the idea in 1937. The conjecture named after him is that the loop stops for every starting number, and the article records that it "has been checked by computer for all starting values up to" 2 to the power 71, and that every one of them reached 1. Nobody has proved that it always does. As [the proof lesson](/learn/math/proof/) put it, a long run of passes is evidence and not a proof.
+
+That gives three kinds of knowledge about a program and an input, and they are easy to blur:
+
+- **"It halted after k steps."** You can get this by running it. When you have it, it is certain.
+- **"It is still running after k steps."** You can get this by running it too, and it tells you almost nothing. A program that needs k + 1 steps and a program that never stops look identical at step k.
+- **"It never halts."** No amount of running gives you this. You get it only from an argument, like the remainders on dividing by 9.
+
+(From [the Turing machine lesson](/learn/limits/turing-machines/): a machine **halts** when it reaches a state with nothing more to do. Everything here is said about programs, because a program is easier to read than a transition table, and by the Church-Turing thesis from that lesson anything a program can compute, a Turing machine can.)
+
+The first part of the lab below lets you feel the difference. It runs small programs one loop at a time, up to a limit you choose.
+
+## A checker would have to do better than running
+
+What we would like is a **halting checker**: one program that takes any program and any input, and tells us whether that program would halt on that input. To be worth the name it must keep two promises:
+
+1. **It always answers.** It never runs forever itself.
+2. **It is always right.** "Halts" when the program would halt, "loops" when it would run forever.
+
+Running the program and waiting keeps promise 2 and breaks promise 1. Running it for a million steps and then giving up keeps promise 1 and breaks promise 2. The lab has six checkers that each keep promise 1. Find out how they do on promise 2.
+
+<HaltingLab />
+
+Every checker lost to one program in particular: the one built to ask that checker about itself and then do the opposite. That is not a weakness of those six checkers. The same construction beats any checker that could ever be written, and the argument is short enough to follow line by line.
+
+## The proof
+
+It is a proof by contradiction, the third of the four shapes in [the proof lesson](/learn/math/proof/): assume the thing exists, follow that honestly, and arrive somewhere impossible.
+
+**Step 1. Assume a perfect checker exists.** Call it `halts`. For every program `p` and every input `x`, `halts(p, x)` finishes and returns `True` if `p` run on `x` would halt, and `False` if it would run forever. Both promises, with no exceptions.
+
+**Step 2. A program can be an input.** A program is text, and text is data. Your editor takes programs as input, and so does the code lab above. Nothing stops us handing a program its own text.
+
+**Step 3. Build one new program out of `halts`.**
+
+```text
+def contrary(p):
+    if halts(p, p):
+        loop forever
+    else:
+        stop
+```
+
+In words: ask the checker what `p` would do when given its own text, then do the opposite. If `halts` is a real program then so is `contrary`, because it is `halts` plus four lines.
+
+**Step 4. Run `contrary` on its own text**, and watch the first thing it does. It calls `halts(contrary, contrary)`. By promise 1 that call finishes and returns either `True` or `False`.
+
+- **Suppose it returns `True`.** That is the checker saying "`contrary`, given `contrary`, halts". But on `True`, the program takes the first branch and loops forever. The checker was wrong.
+- **Suppose it returns `False`.** That is the checker saying "`contrary`, given `contrary`, runs forever". But on `False`, the program takes the second branch and stops. The checker was wrong.
+
+**Step 5. Conclude.** Whichever answer `halts` gives about this one program and input, the answer is false. That breaks promise 2. Steps 2 to 4 used nothing but the assumption in step 1, so the assumption is what has to go: **no program keeps both promises for every program and every input.**
+
+The question "does this program halt on this input?" is called the **halting problem**, and a problem that no program can answer correctly for every case is called **undecidable**. By the Church-Turing thesis the same goes for any step-by-step method whatever, not only for programs in today's languages.
+
+### Why it is called a diagonal argument
+
+Picture a table with a row for every program and a column for every program's text used as input. Each cell says "halts" or "loops". This corner of it is made up, to show the pattern:
+
+| Program | given A | given B | given C | given D |
+|---|---|---|---|---|
+| A | **halts** | loops | halts | halts |
+| B | loops | **loops** | loops | halts |
+| C | halts | halts | **halts** | loops |
+| D | loops | halts | loops | **loops** |
+| contrary | loops | halts | loops | halts |
+
+Look at `contrary`'s row. Given A, it does the opposite of what A does given A. Given B, the opposite of B given B. Its row is the diagonal, flipped. So it differs from row A in the first column, from row B in the second, and from every row in the table at that row's own column. Yet if `halts` existed, `contrary` would be a program, and every program has a row. It would have to differ from itself in its own column. That is the same contradiction as step 4, seen as a picture. The grid at the bottom of the lab is a real six-by-six version, with checkers as the rows: off the diagonal a checker is sometimes right, and on it never.
+
+<Callout kind="trap" title="What the proof does not say">
+**It does not say you can never tell.** `count_down` halts and anyone can see why. People prove that particular programs halt, or don't, every day. The theorem is about one method that works for all of them.
+
+**It does not say "halts" is unknowable.** If a program halts, running it will show you, eventually. What can't be had is a method that also always tells you when to stop waiting.
+
+**It is not about slow computers.** No future machine fixes it. The proof never mentions speed.
+
+**It is a proof about programs, and a thesis about everything else.** That no program can do it is proved. That no mechanical method of any other kind could is the Church-Turing thesis, which is a claim about the world that has survived every test so far and is not a theorem.
+</Callout>
+
+## Where the name came from
+
+Alan Turing's 1936 paper makes this argument for his machines. His version asks whether a machine is "circle-free", which roughly means it goes on printing digits forever instead of getting stuck, and his proof ends on the same note as ours: "Thus both verdicts are impossible". He goes on to show there can be no machine that decides whether a given machine "ever prints a given symbol".
+
+The words came later. Wikipedia's history of the problem is blunt about it: "Turing did not use the terms 'halt' or 'halting' in any of his published works, including his 1936 paper." It traces the name to Martin Davis, in lectures in 1952, and adds that "It is likely that this is the first such use of the term." So "Turing proved the halting problem undecidable in 1936" is how the story is usually told, and the careful version is that he proved closely related problems undecidable with the argument that everyone has used since.
+
+## One impossible program becomes many
+
+Suppose someone offers you a different tool: it reads any program and tells you whether that program ever prints `hello`. Call it `prints_hello`. Could that exist?
+
+Take any program `p` and input `x` whose halting you want to know. Write this small wrapper:
+
+```text
+def wrapped():
+    run p on x, throwing away anything it prints
+    print("hello")
+```
+
+`wrapped` prints `hello` exactly when `p` halts on `x`. So asking `prints_hello` about `wrapped` would answer the halting problem for `p` and `x`. We know that can't be done, so `prints_hello` can't exist either.
+
+That move is a **reduction**: turning any case of one problem into a case of another, so that a solver for the second would solve the first. Here it shows a problem is impossible. In [a later lesson](/learn/limits/coping-with-hard-problems/) the same move shows that a problem is hard.
+
+The trick works for almost any question about what a program *does*. Does it ever divide by zero? Does it ever reach line 40? Do these two programs always give the same output? Wrap the program so that the thing happens exactly when some other program halts. The general result is **Rice's theorem**, from 1953. Møller and Schwartzbach state it as: "all interesting questions about the input/output behavior of programs (written in Turing-complete programming languages) are undecidable." A language is Turing-complete when it can express anything a Turing machine can. "Interesting" has a precise meaning: a question about behaviour that has the answer yes for some programs and no for others.
+
+Questions about a program's *text* are a different matter. "Does it contain the words `while True`?" and "Is it longer than 100 lines?" are easy to decide. They are also not what you wanted to know.
+
+## What tools do instead
+
+Compilers, type checkers and bug-finders all answer questions about what programs do, and by Rice's theorem none of them can answer exactly. The same book draws the conclusion: "This means that automated reasoning of software generally must involve approximation." There are only a few ways to approximate, and every real tool picks from them:
+
+- **Say "maybe".** The tool answers "definitely fine" only when it can show it, and warns in every other case. Such a tool never misses the problem it looks for, and the price is false alarms. The book calls an analyzer **sound** "if it never gives incorrect results (but it may answer maybe)". A type checker works this way: it rejects some programs that would have run without trouble, because it could not show they would.
+- **Report only what you are sure is wrong.** Many bug-finders do this. Whatever they report is worth reading, and silence from them proves nothing.
+- **Give up after a while.** The code lab on this page does this with its step budget, and it says so in its message. So does a test suite with a timeout.
+- **Use a smaller language.** If a language has no unbounded loops, every program in it halts and the question disappears. The matchers in [the finite automata lesson](/learn/limits/finite-automata/) are like this: they read their input once, left to right, and stop. The price is that some programs can't be written in it at all.
+
+Here is the proof's construction as real Python. `my_checker` is yours to rewrite. It has to return `True` or `False`.
+
+<CodeLab code={`def my_checker(program, data):
+    # Your attempt at a halting checker. True means "it halts".
+    return False
+
+def contrary(program):
+    if my_checker(program, program):
+        while True:
+            pass
+    return "stopped"
+
+print("checker says it halts:", my_checker(contrary, contrary))
+print("what it did:", contrary(contrary))
+`} />
+
+As it stands, the checker says `False` and the program stops: wrong. Change `False` to `True` and run it again. The checker now says it halts, and the lab runs out of steps inside `while True`. Anything you write in `my_checker` that returns an answer meets the same end.
+
+<Callout kind="real" title="What the lab does and doesn't show">
+The lab's programs are tiny, and a step is one trip round a loop. Its checkers are six simple procedures chosen to lose in different ways. The lab shows each of them losing. It does not show that every possible checker loses: only the proof does that, and a table of six rows can't stand in for it.
+
+When the lab says a program "never halts", it is not because the page waited long enough. It says so only where a one-line argument gives it: a loop with no way out, or a number that stays odd and so never equals 0. Where it has no such argument it says "still running" and nothing more.
+
+One more limit of the theorem itself. It is about machines with as much memory as they ask for. A real computer has a fixed amount, and the Go deeper section says what that changes and what it doesn't.
+</Callout>
+
+<GoDeeper title="Half-decidable, finite memory, and Rice's theorem stated exactly">
+**Recognisable but not decidable.** There is a program that takes `p` and `x`, runs `p` on `x`, and says "halts" if that finishes. It is right every time it answers, and it answers every time the true answer is "halts". It never answers when the true answer is "loops". A problem with a method like that for its yes cases is called **recognisable**, or semi-decidable. The halting problem is recognisable and not decidable. Its opposite, "does `p` run forever on `x`?", is not even recognisable: if it were, you could run both recognisers side by side, one of them would always answer, and together they would be a perfect checker.
+
+**Finite memory.** A machine with `n` bits of memory can be in at most `2ⁿ` different states. A program on it, with no outside input, that runs for more than `2ⁿ` steps must have been in some state twice, and from then on it repeats forever. So for a fixed, finite machine, halting is decidable in principle: run it for `2ⁿ` steps. This does not rescue anyone. A single kilobyte is 8,192 bits, and `2⁸¹⁹²` is a number with 2,467 digits. The theorem is stated for unlimited memory because that is the honest model of "a program", as opposed to "a program on this one machine today", and because the finite version's answer is a number of steps no machine could ever run.
+
+**Rice's theorem, exactly.** Say two programs are equivalent if they compute the same function: the same output, or the same failure to halt, on every input. A *property of behaviour* is any set of programs that never separates two equivalent programs. It is *trivial* if it contains every program or none. Rice's theorem: every non-trivial property of behaviour is undecidable. The proof is the wrapper trick from this lesson, done once in general.
+
+**The same shape of proof, elsewhere.** Cantor's argument in [the sets lesson](/learn/math/sets-and-functions/) builds a sequence that differs from the n-th sequence in a list at its n-th place. This lesson's `contrary` differs from the n-th program at the n-th input.
+</GoDeeper>
+
+<Quiz
+  id="limits-halting-1"
+  q="You run a program for an hour and it has not stopped. What do you know?"
+  options={["It will never stop", "Only that it needs more than an hour's worth of steps, or never stops. Running it cannot tell you which", "It will stop eventually, because every program does"]}
+  answer={1}
+  explain="'Still running' looks the same for a slow program and an endless one. The lab's count-up-to-2-to-the-power-20 was still going at 1,000 steps and halted at 1,048,576. Running can confirm that a program halts. Knowing that it never does takes an argument about the program."
+/>
+
+<Quiz
+  id="limits-halting-2"
+  q="In the proof, why is `contrary` run on its own text?"
+  options={["Because programs usually take themselves as input", "Because then the checker is asked about the very run it is part of, and whichever answer it returns, the program does the opposite", "Because it makes the program run faster"]}
+  answer={1}
+  explain="The checker's answer to halts(contrary, contrary) is a prediction about this exact run, and the run is built to read that prediction and contradict it. True leads to looping, False leads to stopping. No answer can be right, so no checker that always answers can always be right."
+/>
+
+<Quiz
+  id="limits-halting-3"
+  q="A team wants a tool that reads any program and reports, with no false alarms and no misses, whether it can ever crash by dividing by zero. What should you tell them?"
+  options={["It is possible, but needs a faster computer", "No such tool can exist for all programs. A real tool has to accept false alarms, or misses, or sometimes no answer", "It is impossible to find any division-by-zero bug automatically"]}
+  answer={1}
+  explain="'Does it ever divide by zero?' is a question about behaviour that is true of some programs and not others, so by Rice's theorem it is undecidable. That rules out the perfect tool, not useful ones: a sound checker warns whenever it can't rule the crash out, and a bug-finder reports the cases it is sure of."
+/>
+
+## What to remember
+
+- Running a program can show that it halts. It can never show that it doesn't.
+- A halting checker would have to always answer and always be right. No program does both for every program and input.
+- The proof builds a program that asks the checker about itself and does the opposite. Whatever the checker answers is wrong.
+- It rules out one method for all programs. It does not stop anyone settling particular programs.
+- By Rice's theorem the same holds for nearly every question about what programs do, which is why real analysis tools approximate: false alarms, misses, or giving up.
