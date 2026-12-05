@@ -1,0 +1,124 @@
+---
+// The lab for math/logic: type one or two formulas, see every row. The formula is parsed
+// to a tree by src/lib/math/logic.ts and walked; nothing typed is ever run as code.
+import '../styles/widgets.css';
+interface Props { a?: string; b?: string }
+const { a = 'p implies q', b = '' } = Astro.props;
+---
+<div class="widget card ttlab" data-ttlab>
+  <div class="widget-head">
+    <strong>Truth Table Lab</strong>
+    <span class="pill info">tries every row, in this page</span>
+  </div>
+  <div class="tt-grid">
+    <div class="tt-main">
+      <div class="tt-inputs">
+        <label><span>Formula A</span> <input type="text" data-a value={a} autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+        <label><span>Formula B <span class="muted">(optional)</span></span> <input type="text" data-b value={b} autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+      </div>
+      <p class="tt-help">Variables are single letters. Operators: <code>not</code>, <code>and</code>, <code>or</code>, <code>xor</code>, <code>implies</code>, <code>iff</code>, and brackets. <code>-&gt;</code> works for implies.</p>
+      <div class="controls">
+        <button class="btn small primary" type="button" data-compare>Compare</button>
+      </div>
+      <p class="tt-error" data-error role="alert" hidden></p>
+      <p class="tt-verdict" data-verdict role="status">Press Compare to build the table.</p>
+      <div class="tt-scroll" tabindex="0" role="region" aria-label="Truth table">
+        <table class="tt-table">
+          <thead data-head></thead>
+          <tbody data-rows></tbody>
+        </table>
+      </div>
+      <p class="tt-forms" data-forms hidden></p>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { TRUTH_MISSION } from '../lib/math/discrete-missions.ts';
+  import { classify, dnf, evaluate, press, show, truthTable, variables, type Expr } from '../lib/math/logic.ts';
+  import { mountMission, el } from '../lib/ui.ts';
+
+  const tf = (v: boolean) => (v ? 'T' : 'F');
+  const kindWords = { tautology: 'true on every row: a tautology', contradiction: 'false on every row: a contradiction' };
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-ttlab]')) {
+    const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = TRUTH_MISSION.setup();
+    const refresh = mountMission(q('[data-mission-panel]'), TRUTH_MISSION, () => state);
+    const boxA = q<HTMLInputElement>('[data-a]'), boxB = q<HTMLInputElement>('[data-b]');
+    const error = q('[data-error]'), verdict = q('[data-verdict]'), head = q('[data-head]'), rows = q('[data-rows]'), forms = q('[data-forms]');
+
+    const describe = (name: string, e: Expr) => {
+      const t = truthTable(e), trues = t.rows.filter((r) => r.value).length, kind = classify(e);
+      return kind === 'contingent' ? `${name} is true on ${trues} of ${t.rows.length} rows.` : `${name} is ${kindWords[kind]}.`;
+    };
+
+    const compare = () => {
+      const r = press(state, boxA.value, boxB.value);
+      if (!r.ok) {
+        // The last table goes too: left up, it would read as the table of what is now typed.
+        error.textContent = `Formula ${r.side.toUpperCase()}: ${r.error}`;
+        error.hidden = false;
+        head.replaceChildren();
+        rows.replaceChildren();
+        forms.hidden = true;
+        verdict.textContent = 'Nothing compared: one of the formulas could not be read.';
+        return;
+      }
+      error.hidden = true;
+      const { a, b, result } = r.shown;
+      const vars = result ? result.vars : variables(a);
+      const cols = [...vars, 'A', ...(b ? ['B', 'Same?'] : [])];
+      head.replaceChildren(el('tr', {}, ...cols.map((c) => el('th', { scope: 'col' }, c))));
+      rows.replaceChildren(...truthTable(a, vars).rows.map(({ env, value }) => {
+        const cells = [...vars.map((v) => tf(env[v])), tf(value)];
+        let differs = false;
+        if (b) {
+          const vb = evaluate(b, env);
+          differs = vb !== value;
+          cells.push(tf(vb), differs ? 'differ' : 'same');
+        }
+        return el('tr', differs ? { class: 'tt-diff' } : {}, ...cells.map((c) => el('td', {}, c)));
+      }));
+      if (!b || !result) {
+        verdict.textContent = `${describe('A', a)} Read as: ${show(a)}.`;
+      } else if (result.equivalent) {
+        verdict.textContent = `A and B agree on all ${2 ** vars.length} rows, so they are logically equivalent. ${describe('A', a)}`;
+      } else {
+        const first = result.differing[0];
+        const where = vars.map((v) => `${v} = ${tf(first[v])}`).join(', ');
+        verdict.textContent = `Not equivalent: A and B differ on ${result.differing.length} of ${2 ** vars.length} rows. The first is ${where}, where A is ${tf(evaluate(a, first))} and B is ${tf(evaluate(b, first))}.`;
+      }
+      const normal = dnf(a);
+      forms.hidden = !normal;
+      if (normal) forms.replaceChildren('A rebuilt from its true rows, with only and, or and not: ', el('code', {}, show(normal)));
+      refresh();
+    };
+
+    q('[data-compare]').addEventListener('click', compare);
+    for (const box of [boxA, boxB]) box.addEventListener('keydown', (e) => { if (e.key === 'Enter') compare(); });
+    refresh();
+  }
+</script>
+
+<style is:global>
+  .ttlab .tt-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  @media (min-width: 1000px) { .ttlab .tt-grid { grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr); } }
+  .ttlab .tt-main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
+  .ttlab .tt-inputs { display: grid; gap: 8px; }
+  .ttlab .tt-inputs label { display: grid; gap: 4px; font-size: 0.88rem; color: var(--ink-2); min-width: 0; }
+  .ttlab .tt-inputs input { width: 100%; min-width: 0; box-sizing: border-box; font: 0.95rem var(--mono); padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel); color: var(--ink); }
+  .ttlab .tt-help, .ttlab .tt-verdict, .ttlab .tt-forms, .ttlab .tt-error { margin: 0; font-size: 0.88rem; overflow-wrap: anywhere; }
+  .ttlab .tt-error { color: var(--berry); font-weight: 600; }
+  .ttlab .tt-error[hidden], .ttlab .tt-forms[hidden] { display: none; }
+  .ttlab .tt-verdict { font-weight: 600; }
+  .ttlab .tt-scroll { overflow-x: auto; max-width: 100%; }
+  /* The lesson body makes every table display: block. Raised specificity keeps this one a table. */
+  .ttlab table.tt-table { display: table; border-collapse: collapse; font: 0.9rem var(--mono); }
+  .ttlab table.tt-table th, .ttlab table.tt-table td { padding: 3px 10px; border-bottom: 1px solid var(--line); text-align: center; }
+  .ttlab table.tt-table th { font-weight: 700; }
+  /* A differing row is marked by the word in its last cell as well as by this bar, never by colour alone. */
+  .ttlab table.tt-table tr.tt-diff td { background: var(--berry-soft); }
+  .ttlab table.tt-table tr.tt-diff td:last-child { font-weight: 700; }
+</style>

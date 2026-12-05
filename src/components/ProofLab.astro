@@ -1,0 +1,130 @@
+---
+// The lab for math/proof. Top half: test a claim on one number after another, which can
+// refute it and can never prove it. Bottom half: the two halves of an induction proof for
+// three candidate formulas, where the learner has to say what has and has not been proved.
+// The numbers and the algebra come from src/lib/math/proof.ts.
+import '../styles/widgets.css';
+import { CLAIMS, FORMULAS } from '../lib/math/proof.ts';
+---
+<div class="widget card plab" data-plab>
+  <div class="widget-head">
+    <strong>Proof Lab</strong>
+    <span class="pill info">testing cases, and what it takes to cover every case</span>
+  </div>
+  <div class="pl-grid">
+    <div class="pl-main">
+      <section>
+        <h4>Test a claim, one number at a time</h4>
+        <div class="controls">
+          <label>Claim
+            <select data-claim>
+              {CLAIMS.map((c) => <option value={c.id}>{c.text}</option>)}
+            </select>
+          </label>
+        </div>
+        <div class="controls">
+          <label>Test up to n = <input type="number" data-upto value="10" min="0" max="5000" step="1" /></label>
+          <button class="btn small primary" type="button" data-test>Test</button>
+        </div>
+        <p class="pl-result" data-result role="status">Nothing tested yet.</p>
+      </section>
+      <section>
+        <h4>The induction bench</h4>
+        <p class="pl-note">Three formulas, each claiming to equal 1 + 2 + ... + n for every n from 1 up. For each, the bench works out the two things an induction proof needs. Read them, then give your verdict.</p>
+        {FORMULAS.map((f) => (
+          <div class="pl-formula" data-formula={f.id}>
+            <p class="pl-name">Claim: 1 + 2 + ... + n = <code>{f.label}</code></p>
+            <ul class="pl-facts">
+              <li data-base></li>
+              <li data-step></li>
+            </ul>
+            <label class="pl-verdict">Your verdict
+              <select data-verdict>
+                <option value="">choose one</option>
+                <option value="proved">Proved for every n</option>
+                <option value="base-fails">Not proved: the base case fails</option>
+                <option value="step-fails">Not proved: the step fails</option>
+              </select>
+            </label>
+            <p class="pl-feedback" data-feedback role="status"></p>
+          </div>
+        ))}
+      </section>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { PROOF_MISSION } from '../lib/math/discrete-missions.ts';
+  import { claimById, compareValues, FORMULAS, induction, search, showPoly, verdictRight, type Verdict } from '../lib/math/proof.ts';
+  import { mountMission } from '../lib/ui.ts';
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-plab]')) {
+    const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = PROOF_MISSION.setup();
+    const refresh = mountMission(q('[data-mission-panel]'), PROOF_MISSION, () => state);
+    const claimBox = q<HTMLSelectElement>('[data-claim]'), upto = q<HTMLInputElement>('[data-upto]'), result = q('[data-result]');
+
+    const limits = () => { const c = claimById(claimBox.value); upto.min = String(c.from); upto.max = String(c.max); return c; };
+    claimBox.addEventListener('change', () => { limits(); result.textContent = 'Nothing tested yet for this claim.'; });
+    limits();
+
+    q('[data-test]').addEventListener('click', () => {
+      const c = limits(), n = Number(upto.value);
+      if (upto.value.trim() === '' || !Number.isInteger(n) || n < c.from || n > c.max) {
+        result.textContent = `Not tested. For this claim, "test up to" has to be a whole number from ${c.from} to ${c.max.toLocaleString('en-GB')}.`;
+        return;
+      }
+      const r = search(c, n);
+      state.searches.push(r);
+      result.textContent = r.counter
+        ? `Counterexample at n = ${r.counter.n}: ${r.counter.detail}. The claim is false. One counterexample is enough, and no number of passes before it mattered.`
+        : `Tested n = ${r.from} to ${r.upTo}: ${r.tested.toLocaleString('en-GB')} ${r.tested === 1 ? 'case' : 'cases'}, no counterexample. That is evidence, not proof: it says nothing about n = ${r.upTo + 1}.`;
+      refresh();
+    });
+
+    const FEEDBACK: Record<Verdict, string> = {
+      proved: 'Right. The base case starts it and the step carries it from each number to the next, so no n is left out.',
+      'base-fails': 'Right. The step is fine, and it never gets started: it carries a wrong value from each number to the next.',
+      'step-fails': 'Right. It starts correctly, and the step does not carry it on.',
+    };
+    for (const f of FORMULAS) {
+      const box = q(`[data-formula="${f.id}"]`), ind = induction(f.f), rows = compareValues(f.f, 2);
+      box.querySelector('[data-base]')!.textContent = `Base case, n = 1: the formula gives ${rows[0].formula}. The sum of the first one number is ${rows[0].sum}.`;
+      box.querySelector('[data-step]')!.textContent = `Step: going from k to k + 1, the formula grows by ${showPoly(ind.stepDifference, 'k')}. The sum grows by the next number, k + 1.`;
+      const select = box.querySelector<HTMLSelectElement>('[data-verdict]')!, feedback = box.querySelector<HTMLElement>('[data-feedback]')!;
+      const judge = () => {
+        const v = select.value as Verdict | '';
+        state.verdicts[f.id] = v || undefined;
+        if (!v) feedback.textContent = '';
+        else if (verdictRight(state, f.id)) feedback.textContent = `${FEEDBACK[v]}${ind.firstWrong !== null ? ` The first wrong value is at n = ${ind.firstWrong}.` : ''}`;
+        else if (v === 'proved') feedback.textContent = 'Not quite. Proved needs both halves to hold. Compare the two numbers in the base case, and the two growths in the step.';
+        else feedback.textContent = `Not quite. Look again at the ${v === 'base-fails' ? 'base case: do the two numbers differ' : 'step: do the two growths differ'}?`;
+        refresh();
+      };
+      select.addEventListener('change', judge);
+      // A browser can restore a select's old value on reload; judge what is showing.
+      judge();
+    }
+    refresh();
+  }
+</script>
+
+<style is:global>
+  .plab .pl-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  @media (min-width: 1000px) { .plab .pl-grid { grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr); } }
+  .plab .pl-main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-content: start; }
+  .plab section { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .plab h4 { margin: 0; font-size: 0.95rem; }
+  .plab .controls label { min-width: 0; }
+  .plab select { min-width: 0; max-width: 100%; }
+  .plab input[type="number"] { width: 6em; }
+  .plab .pl-note, .plab .pl-result, .plab .pl-name, .plab .pl-feedback { margin: 0; font-size: 0.88rem; overflow-wrap: anywhere; }
+  .plab .pl-result { font-weight: 600; }
+  .plab .pl-formula { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; background: var(--bg); }
+  .plab .pl-facts { margin: 0; padding-left: 18px; font-size: 0.88rem; overflow-wrap: anywhere; }
+  .plab .pl-verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 0.88rem; color: var(--ink-2); min-width: 0; }
+  .plab .pl-verdict select { font: inherit; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel); color: var(--ink); }
+  .plab .pl-feedback:empty { display: none; }
+</style>
