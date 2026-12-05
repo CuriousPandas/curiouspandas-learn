@@ -1,0 +1,152 @@
+---
+import '../styles/widgets.css';
+import { FILMS, PEOPLE, RATINGS } from '../lib/math/svd.ts';
+---
+<div class="widget card ratlab" data-ratlab>
+  <div class="widget-head">
+    <strong>Ratings Lab</strong>
+    <span class="pill info">invented ratings: six people, five films, no real data</span>
+  </div>
+  <div class="rl-grid">
+    <div class="rl-main">
+      <div class="controls">
+        <label>Patterns kept <input type="range" min="0" max="5" step="1" value="5" data-k aria-describedby="rl-kout" /></label>
+        <output id="rl-kout" data-kout>5 of 5</output>
+        <button class="btn small" type="button" data-reset>Reset table</button>
+      </div>
+      <div class="rl-scroll">
+        <table class="rl-table">
+          <caption>Top number in each cell: the rating given, which you can change. Bottom number: the rating rebuilt from the patterns kept.</caption>
+          <thead><tr><td></td>{FILMS.map((f) => <th scope="col">{f}</th>)}</tr></thead>
+          <tbody>
+            {PEOPLE.map((p, i) => (
+              <tr>
+                <th scope="row">{p}</th>
+                {FILMS.map((f, j) => (
+                  <td data-cell={`${i}:${j}`}>
+                    <input type="number" min="1" max="5" step="1" value={RATINGS[i][j]} data-rate={`${i}:${j}`} aria-label={`${p}'s rating of ${f}, 1 to 5`} />
+                    <span class="rl-rebuilt" data-rebuilt></span>
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p class="rl-note" data-note role="status"></p>
+      <div class="stats">
+        <div class="stat"><b data-worst></b>worst miss, in stars</div>
+        <div class="stat"><b data-stored></b>numbers stored, against 30 in the table</div>
+        <div class="stat"><b data-share></b>of the table's squared size kept</div>
+      </div>
+      <table class="rl-patterns">
+        <caption>The patterns, strongest first. Each gives every person a score and every film a score.</caption>
+        <thead><tr><th scope="col">No.</th><th scope="col">Strength</th><th scope="col">People</th><th scope="col">Films</th></tr></thead>
+        <tbody data-patterns></tbody>
+      </table>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { RATINGS_MISSION, RATINGS_TOLERANCE } from '../lib/math/linalg-labs.ts';
+  import { FILMS, PEOPLE, energy, storedNumbers } from '../lib/math/svd.ts';
+  import { show } from '../lib/math/linalg.ts';
+  import { mountMission, el } from '../lib/ui.ts';
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-ratlab]')) {
+    const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = RATINGS_MISSION.setup(), lab = state.lab;
+    const refresh = mountMission(q('[data-mission-panel]'), RATINGS_MISSION, () => state);
+    const slider = q<HTMLInputElement>('[data-k]');
+    const cells = [...root.querySelectorAll<HTMLElement>('[data-cell]')].map((td) => {
+      const [i, j] = td.dataset.cell!.split(':').map(Number);
+      return { td, i, j, box: td.querySelector<HTMLInputElement>('input')!, rebuilt: td.querySelector<HTMLElement>('[data-rebuilt]')! };
+    });
+    // Five rows, built once and refilled, so nothing a learner is reading is torn down under them.
+    const rows = Array.from({ length: 5 }, (_, k) => {
+      const strength = el('td'), people = el('td'), films = el('td');
+      const tr = el('tr', {}, el('th', { scope: 'row' }, String(k + 1)), strength, people, films);
+      q('[data-patterns]').append(tr);
+      return { tr, strength, people, films };
+    });
+
+    const paint = () => {
+      const d = lab.svd, rebuilt = lab.rebuilt, k = lab.k;
+      q('[data-kout]').textContent = `${k} of ${d.s.length}`;
+      for (const c of cells) {
+        const miss = rebuilt[c.i][c.j] - lab.table[c.i][c.j];
+        const far = Math.abs(miss) > RATINGS_TOLERANCE;
+        c.rebuilt.textContent = far ? `${show(rebuilt[c.i][c.j], 1)} ✗` : show(rebuilt[c.i][c.j], 1);
+        c.td.classList.toggle('rl-far', far);
+        c.rebuilt.title = `off by ${show(Math.abs(miss), 2)}`;
+      }
+      const worst = lab.worst;
+      q('[data-worst]').textContent = show(worst, 2);
+      q('[data-stored]').textContent = String(storedNumbers(PEOPLE.length, FILMS.length, k));
+      q('[data-share]').textContent = `${show(energy(d, k) * 100, 1)}%`;
+      const farCount = cells.filter((c) => c.td.classList.contains('rl-far')).length;
+      q('[data-note]').textContent = k === 0
+        ? 'With no patterns kept, every rebuilt rating is 0.'
+        : farCount
+          ? `With ${k} pattern${k === 1 ? '' : 's'}, ${farCount} of 30 rebuilt ratings are more than ${RATINGS_TOLERANCE} star out. They are marked ✗.`
+          : `With ${k} pattern${k === 1 ? '' : 's'}, every rebuilt rating is within ${RATINGS_TOLERANCE} star of the one given.${k === d.s.length ? ' Keeping all of them rebuilds the table exactly, and saves nothing.' : ''}`;
+      rows.forEach((r, i) => {
+        r.tr.classList.toggle('rl-dropped', i >= k);
+        r.tr.firstElementChild!.textContent = i >= k ? `${i + 1}, dropped` : `${i + 1}, kept`;
+        r.strength.textContent = show(d.s[i], 2);
+        r.people.textContent = PEOPLE.map((p, n) => `${p} ${show(d.u[n][i], 2)}`).join(', ');
+        r.films.textContent = FILMS.map((f, n) => `${f} ${show(d.v[n][i], 2)}`).join(', ');
+      });
+      refresh();
+    };
+    const guard = (fn: () => void) => {
+      try { fn(); paint(); }
+      catch (e) {
+        q('[data-note]').textContent = `This is a bug in this page's lab, not something you did. Details for a bug report: ${e instanceof Error ? e.message : String(e)}`;
+        console.error(`The ratings lab failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    };
+    slider.addEventListener('input', () => guard(() => lab.setK(Number(slider.value))));
+    for (const c of cells) c.box.addEventListener('input', () => {
+      const v = c.box.valueAsNumber;
+      // Half-typed or out of range: mark the box and leave the table as it was, rather than rate with a number nobody chose.
+      if (!Number.isInteger(v) || v < 1 || v > 5) { c.box.setAttribute('aria-invalid', 'true'); return; }
+      c.box.removeAttribute('aria-invalid');
+      guard(() => lab.rate(c.i, c.j, v));
+    });
+    q('[data-reset]').addEventListener('click', () => guard(() => {
+      lab.reset();
+      slider.value = String(lab.k);
+      for (const c of cells) { c.box.value = String(lab.table[c.i][c.j]); c.box.removeAttribute('aria-invalid'); }
+    }));
+    paint();
+  }
+</script>
+
+<style is:global>
+  .ratlab .rl-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  @media (min-width: 1000px) { .ratlab .rl-grid { grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.65fr); } }
+  .ratlab .rl-main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
+  .ratlab .rl-scroll { overflow-x: auto; min-width: 0; }
+  .ratlab output { font-variant-numeric: tabular-nums; font-weight: 600; }
+  /* The lesson body makes every table display: block. Raised specificity keeps these tables. */
+  .ratlab table.rl-table, .ratlab table.rl-patterns { display: table; width: 100%; border-collapse: collapse; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+  .ratlab caption { caption-side: top; text-align: left; font-size: 0.8rem; color: var(--muted); padding-bottom: 4px; }
+  .ratlab table.rl-table th, .ratlab table.rl-table td { padding: 4px 2px; border: 1px solid var(--line); text-align: center; font-weight: 600; }
+  /* Whole words only: 'Weddin g' is worse than a table that scrolls sideways inside its own box. */
+  .ratlab table.rl-table thead th { font-size: 0.7rem; font-weight: 600; overflow-wrap: normal; }
+  .ratlab table.rl-table tbody th { text-align: left; }
+  .ratlab table.rl-table input { width: 2.7em; font: inherit; text-align: center; padding: 2px 2px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--panel); color: var(--ink); }
+  .ratlab table.rl-table input[aria-invalid="true"] { border-color: var(--berry); border-style: dashed; }
+  .ratlab .rl-rebuilt { display: block; font-weight: 400; font-family: var(--mono); font-size: 0.76rem; color: var(--ink-2); white-space: nowrap; }
+  .ratlab td.rl-far { background: var(--berry-soft); outline: 2px dashed var(--berry); outline-offset: -3px; }
+  .ratlab td.rl-far .rl-rebuilt { color: var(--ink); font-weight: 600; }
+  .ratlab table.rl-patterns th, .ratlab table.rl-patterns td { padding: 3px 6px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; vertical-align: top; overflow-wrap: anywhere; }
+  .ratlab table.rl-patterns thead th { font-weight: 600; }
+  .ratlab table.rl-patterns th:first-child, .ratlab table.rl-patterns td:nth-child(2), .ratlab table.rl-patterns thead th { white-space: nowrap; overflow-wrap: normal; }
+  .ratlab table.rl-patterns { font-size: 0.8rem; }
+  .ratlab tr.rl-dropped td, .ratlab tr.rl-dropped th { color: var(--muted); border-bottom-style: dashed; }
+  .ratlab .rl-note { margin: 0; font-size: 0.9rem; overflow-wrap: anywhere; }
+</style>

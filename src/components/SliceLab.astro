@@ -1,0 +1,116 @@
+---
+import '../styles/widgets.css';
+import { CURVES, RULES } from '../lib/math/calculus.ts';
+const range = (c: (typeof CURVES)[number]) => (c.id === 'sine' ? '0 to π' : `${c.from} to ${c.to}`);
+---
+<div class="widget card slicelab" data-slicelab>
+  <div class="widget-head">
+    <strong>Slice Lab</strong>
+    <span class="pill info">area under a curve, added up from slices</span>
+  </div>
+  <div class="sc-grid">
+    <div class="sc-main">
+      <div class="controls">
+        <label>Curve <select data-curve>{CURVES.map((c) => <option value={c.id}>{c.label}, from {range(c)}</option>)}</select></label>
+        <label>Rule <select data-rule>{RULES.map((r) => <option value={r.id}>{r.label}</option>)}</select></label>
+      </div>
+      <div class="controls">
+        <label>Slices <input type="range" min="0" max="10" step="1" value="0" data-n aria-describedby="sc-nout" /></label>
+        <output id="sc-nout" data-nout>1</output>
+      </div>
+      <svg class="sc-plot" viewBox="0 0 320 200" role="img" aria-labelledby="sc-desc">
+        <g data-slices></g>
+        <line class="sc-axis" data-xaxis x1="0" y1="0" x2="320" y2="0" />
+        <polyline class="sc-curve" data-line points="" />
+      </svg>
+      <p class="sc-desc" id="sc-desc" data-desc></p>
+      <table class="sc-table">
+        <tbody>
+          <tr><th scope="row">Each slice is</th><td data-out="width"></td></tr>
+          <tr><th scope="row">Slices add up to</th><td data-out="estimate"></td></tr>
+          <tr><th scope="row">Exact area</th><td data-out="exact"></td></tr>
+          <tr><th scope="row">Off by</th><td data-out="error"></td></tr>
+        </tbody>
+      </table>
+      <p class="sc-note" data-note role="status"></p>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { SLICE_MISSION } from '../lib/math/calculus-labs.ts';
+  import { curve, show, showSmall, type Rule } from '../lib/math/calculus.ts';
+  import { mountMission } from '../lib/ui.ts';
+
+  const NS = 'http://www.w3.org/2000/svg';
+  const W = 320, H = 200, PAD = 12, DRAWN = 64;
+  const EXACT: Record<string, string> = {
+    square: 'x³ ÷ 3, from 0 to 3',
+    cubic: 'x⁴ ÷ 4 - 3x² ÷ 2, from -2 to 2',
+    recip: 'the natural logarithm of 4, which no school formula reaches',
+    sine: '-cos x, from 0 to π',
+  };
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-slicelab]')) {
+    const q = <T extends Element = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const out = (k: string) => q(`[data-out="${k}"]`);
+    const state = SLICE_MISSION.setup(), lab = state.lab;
+    const refresh = mountMission(q('[data-mission-panel]'), SLICE_MISSION, () => state);
+    // Made once and reused: a slice that is not needed is hidden, not removed.
+    const shapes = Array.from({ length: DRAWN }, () => { const p = document.createElementNS(NS, 'polygon'); p.setAttribute('class', 'sc-slice'); q('[data-slices]').append(p); return p; });
+
+    const paint = () => {
+      const c = curve(lab.curveId), n = lab.n, rule = lab.rule;
+      const xs = Array.from({ length: 121 }, (_, i) => c.from + ((c.to - c.from) * i) / 120), ys = xs.map(c.f);
+      const y0 = Math.min(0, ...ys), y1 = Math.max(0, ...ys);
+      const sx = (v: number) => PAD + ((v - c.from) / (c.to - c.from)) * (W - 2 * PAD);
+      const sy = (v: number) => H - PAD - ((v - y0) / (y1 - y0 || 1)) * (H - 2 * PAD);
+      q('[data-line]').setAttribute('points', xs.map((v, i) => `${sx(v).toFixed(1)},${sy(ys[i]).toFixed(1)}`).join(' '));
+      q('[data-xaxis]').setAttribute('y1', String(sy(0))); q('[data-xaxis]').setAttribute('y2', String(sy(0)));
+      const w = (c.to - c.from) / n, drawn = Math.min(n, DRAWN);
+      shapes.forEach((p, i) => {
+        if (i >= drawn) { p.style.display = 'none'; return; }
+        p.style.display = '';
+        // Past 64 slices each drawn bar stands for several real ones: the picture runs out of pixels before the sum does.
+        const a = c.from + (i * (c.to - c.from)) / drawn, b = c.from + ((i + 1) * (c.to - c.from)) / drawn;
+        const top = rule === 'left' ? [c.f(a), c.f(a)] : rule === 'right' ? [c.f(b), c.f(b)] : rule === 'midpoint' ? [c.f((a + b) / 2), c.f((a + b) / 2)] : [c.f(a), c.f(b)];
+        p.setAttribute('points', `${sx(a)},${sy(0)} ${sx(a)},${sy(top[0])} ${sx(b)},${sy(top[1])} ${sx(b)},${sy(0)}`);
+      });
+      q('[data-nout]').textContent = String(n);
+      out('width').textContent = `${show(w, 6)} wide, and there ${n === 1 ? 'is 1' : `are ${n}`}`;
+      out('estimate').textContent = show(lab.estimate, 6);
+      out('exact').textContent = `${show(lab.exact, 6)}, from ${EXACT[c.id]}`;
+      out('error').textContent = showSmall(lab.error);
+      const over = lab.estimate - lab.exact;
+      q('[data-note]').textContent = lab.error < 1e-12
+        ? (c.id === 'cubic' ? 'Exactly right, and for a reason: the part of this curve below the axis counts as negative area, and it cancels the part above.' : 'Exactly right, to as many digits as the computer keeps.')
+        : `${over > 0 ? 'Too big' : 'Too small'} by ${showSmall(lab.error)}.${n > 1 ? '' : ' One slice is a single shape standing in for the whole curve.'}`;
+      const how = rule === 'left' ? 'a rectangle as tall as the curve at its left edge' : rule === 'right' ? 'a rectangle as tall as the curve at its right edge' : rule === 'midpoint' ? 'a rectangle as tall as the curve at its middle' : 'a shape with a sloping top that meets the curve at both edges';
+      q('[data-desc]').textContent = `Picture: the curve ${c.label} from ${show(c.from, 2)} to ${show(c.to, 2)}, with ${n} slice${n === 1 ? '' : 's'} under it. Each slice is ${how}.${n > DRAWN ? ` Only ${DRAWN} bars are drawn, because ${n} would be thinner than a pixel. The sum uses all ${n}.` : ''}${y0 < 0 ? ' Part of the curve is below the axis, where a slice counts as negative.' : ''}`;
+      refresh();
+    };
+
+    q<HTMLSelectElement>('[data-curve]').addEventListener('change', (e) => { lab.setCurve((e.target as HTMLSelectElement).value); paint(); });
+    q<HTMLSelectElement>('[data-rule]').addEventListener('change', (e) => { lab.setRule((e.target as HTMLSelectElement).value as Rule); paint(); });
+    q<HTMLInputElement>('[data-n]').addEventListener('input', (e) => { lab.setN(Number((e.target as HTMLInputElement).value)); paint(); });
+    lab.observe();
+    paint();
+  }
+</script>
+
+<style is:global>
+  .slicelab .sc-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  @media (min-width: 1000px) { .slicelab .sc-grid { grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.65fr); } }
+  .slicelab .sc-main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
+  .slicelab .sc-plot { width: 100%; max-width: 520px; background: var(--bg-2); border: 1px solid var(--line); border-radius: 10px; }
+  .slicelab .sc-axis { stroke: var(--muted); stroke-width: 1; }
+  .slicelab .sc-curve { fill: none; stroke: var(--bamboo); stroke-width: 2.5; stroke-linejoin: round; }
+  .slicelab .sc-slice { fill: var(--sky-soft); stroke: var(--sky); stroke-width: 0.8; }
+  .slicelab output { font-family: var(--mono); font-weight: 600; }
+  .slicelab .sc-desc { margin: 0; font-size: 0.8rem; color: var(--muted); overflow-wrap: anywhere; }
+  .slicelab table.sc-table { display: table; width: 100%; border-collapse: collapse; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+  .slicelab table.sc-table th, .slicelab table.sc-table td { padding: 3px 6px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; overflow-wrap: anywhere; }
+  .slicelab table.sc-table td { font-family: var(--mono); }
+  .slicelab .sc-note { margin: 0; font-size: 0.9rem; overflow-wrap: anywhere; }
+</style>
