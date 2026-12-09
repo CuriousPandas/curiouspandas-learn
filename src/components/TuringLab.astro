@@ -143,7 +143,7 @@ import { PRESETS } from '../lib/limits/turing.ts';
       verdict.hidden = false;
       if ('error' in c) { error.textContent = c.error; error.hidden = false; verdict.textContent = 'Nothing checked: the rules could not be read.'; return; }
       error.hidden = true;
-      verdict.textContent = c.ok ? `Adding machine: correct. ${c.why} That is every number up to that length, not a proof for all of them.` : `Adding machine: not yet. ${c.why}`;
+      verdict.textContent = c.ok ? `Adding machine: correct. ${c.why} That is a check up to those lengths, not a proof for all of them.` : `Adding machine: not yet. ${c.why}`;
       refresh();
     });
 

@@ -215,16 +215,41 @@ export function binaryStrings(max: number): string[] {
   return out;
 }
 
-export const CHECK_DIGITS = 8;
+export const CHECK_DIGITS = 10;
 export type AddCheck = { ok: boolean; checked: number; why: string };
 
 /**
- * Judges an adding machine on every binary number of up to CHECK_DIGITS digits: it has to
- * halt in accept with exactly the right digits on the tape. The first failure is named.
- * A check of every input up to a length, and the lab says so.
+ * Five numbers of every length from one more than CHECK_DIGITS up to MAX_INPUT, the longest
+ * input the lab takes: all 1s (the carry runs the whole way and off the end), a 1 and then 0s
+ * (no carry), a 0 and then 1s (the carry stops on the last square), 1010..., and a fixed
+ * scramble. The same list every time, so a verdict never depends on luck.
+ */
+export function longNumbers(): string[] {
+  const out: string[] = [];
+  let seed = 20261205;
+  for (let n = CHECK_DIGITS + 1; n <= MAX_INPUT; n++) {
+    // Begins 11 and ends 00, so it cannot by chance be one of the four patterns beside it.
+    let mixed = '11';
+    while (mixed.length < n - 2) { seed = (seed * 48271) % 2147483647; mixed += seed & 256 ? '1' : '0'; }
+    mixed += '00';
+    out.push('1'.repeat(n), `1${'0'.repeat(n - 1)}`, `0${'1'.repeat(n - 1)}`, '10'.repeat(n).slice(0, n), mixed);
+  }
+  return out;
+}
+
+/**
+ * Judges an adding machine on every binary number of up to CHECK_DIGITS digits, and on the
+ * longNumbers() beyond that: it has to halt in accept with exactly the right digits on the
+ * tape. The first failure is named. Every number up to a length and a sample of longer ones,
+ * not a proof, and the lab says so.
+ *
+ * The check once stopped at 8 digits with no longer numbers, and a machine that counted the
+ * digits in its states and rejected a ninth passed it. Now such a machine has to count to
+ * MAX_INPUT, and then it is right about every number the lab will take.
  */
 export function checkAddOne(m: Machine): AddCheck {
-  const all = binaryStrings(CHECK_DIGITS);
+  const swept = binaryStrings(CHECK_DIGITS), long = longNumbers();
+  const all = [...swept, ...long];
   for (const bits of all) {
     const r = run(m, bits);
     const want = plusOne(bits);
@@ -233,8 +258,11 @@ export function checkAddOne(m: Machine): AddCheck {
     if (r.how === 'reject') return { ok: false, checked: all.length, why: `On ${bits} it stops without accepting, leaving ${shown}. ${r.why}` };
     if (r.tape !== want) return { ok: false, checked: all.length, why: `On ${bits} it accepts and leaves ${shown} on the tape. ${bits} plus one is ${want}.` };
   }
-  return { ok: true, checked: all.length, why: `On all ${all.length} binary numbers of up to ${CHECK_DIGITS} digits it halts in accept with the right answer on the tape.` };
+  return { ok: true, checked: all.length, why: `On all ${swept.length.toLocaleString('en-GB')} binary numbers of up to ${CHECK_DIGITS} digits, and on ${long.length} longer ones of up to ${MAX_INPUT} digits, it halts in accept with the right answer on the tape.` };
 }
+
+/** How long the strings are that the three-letter step's guard tries exhaustively: 3,280 of them at 7. */
+export const THREE_SWEEP = 7;
 
 /** What the Turing Lab holds. The mission reads `seen` and `check`, never the text typed. */
 export class TuringLab {
@@ -258,7 +286,7 @@ export class TuringLab {
 
   private judged = new Map<string, boolean>();
 
-  /** True when the rules really are a machine for a^n b^n c^n, on every string of up to 6 symbols. */
+  /** True when the rules behave as a machine for a^n b^n c^n on everything judgeThree tries. */
   private decidesThree(rules: string): boolean {
     const had = this.judged.get(rules);
     if (had !== undefined) return had;
@@ -267,18 +295,32 @@ export class TuringLab {
     return verdict;
   }
 
+  /**
+   * Every string of a, b and c up to THREE_SWEEP symbols, then each longer a^n b^n c^n that
+   * fits the lab's input with six near misses of it. A sweep to 6 symbols alone was not
+   * enough: ten rules that accept the empty input, abc and aabbcc by walking over them, with
+   * no crossing-off at all, passed it and ticked the step. A machine that lists the cases now
+   * has to list all of them up to 13 of each letter, which is every input the lab takes.
+   */
   private judgeThree(rules: string): boolean {
     const r = readMachine(rules);
     if (!r.ok) return false;
+    const right = (w: string, want: boolean) => {
+      const o = run(r.machine, w);
+      return o.how === (want ? 'accept' : 'reject');
+    };
     let words = [''];
-    for (let len = 0; len <= 6; len++) {
+    for (let len = 0; len <= THREE_SWEEP; len++) {
       for (const w of words) {
         const n = w.length / 3;
-        const want = Number.isInteger(n) && w === 'a'.repeat(n) + 'b'.repeat(n) + 'c'.repeat(n);
-        const o = run(r.machine, w, 2000);
-        if ((o.how === 'accept') !== want || (o.how !== 'accept' && o.how !== 'reject')) return false;
+        if (!right(w, Number.isInteger(n) && w === 'a'.repeat(n) + 'b'.repeat(n) + 'c'.repeat(n))) return false;
       }
       words = words.flatMap((w) => ['a', 'b', 'c'].map((c) => w + c));
+    }
+    for (let n = 3; 3 * n <= MAX_INPUT; n++) {
+      const a = 'a'.repeat(n), b = 'b'.repeat(n), c = 'c'.repeat(n);
+      if (!right(a + b + c, true)) return false;
+      for (const miss of [a + b + c.slice(1), `${a}${b}${c}c`, a + b.slice(1) + c, `${a}${b}b${c}`, a.slice(1) + b + c, a + c + b]) if (!right(miss, false)) return false;
     }
     return true;
   }

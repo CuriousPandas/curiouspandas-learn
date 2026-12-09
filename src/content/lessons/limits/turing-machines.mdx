@@ -37,7 +37,7 @@ That's the whole machine. One step is: look up the rule for the current state an
 
 To use it, write the **input** on the tape, put the head on its first symbol, and start the machine in its start state. It stops, or **halts**, when it reaches a state that has no way forward. This lesson's machines have two special states for that. Reaching `accept` means the machine halts and says yes: it **accepts** the input. Reaching `reject` means it halts and says no: it **rejects**. In this lab a machine also halts and rejects if no rule fits where it is. Whatever is left on the tape when it halts is its **output**.
 
-Here's a complete machine. It adds one to a number written in binary, the way you add one on paper: go to the right-hand end, then work leftwards, turning 1s into 0s until you find a 0 to turn into a 1. Each line is a rule, and `_` stands for a blank square.
+Here's a complete machine. It adds one to a number written in [binary](/learn/computer/bits-and-bases/), the way you add one on paper: go to the right-hand end, then work leftwards, turning 1s into 0s until you find a 0 to turn into a 1. Each line is a rule, and `_` stands for a blank square.
 
 ```text
 right 0 -> 0 R right
@@ -75,7 +75,7 @@ The last lesson ended on a job one stack couldn't do: equal numbers of a's, b's 
 
 A stack only gives back the last thing put in. The tape has no such rule. The head can go back to anything it wrote, as often as it likes, and change it. That freedom is the whole difference between this rung of the ladder and the one below.
 
-It isn't free in time, though. All that walking adds up. The lab's machine for a's and b's takes 61 steps on five of each and 3,281 steps on forty of each: eight times the input, about fifty-four times the work. Counting a machine's steps as its input grows is how the difficulty of problems is measured, and a later lesson in this trail is about exactly that.
+It isn't free in time, though. All that walking adds up. The lab's machine for a's and b's takes 61 steps on five of each and 841 steps on twenty of each: four times the input, about fourteen times the work. Counting a machine's steps as its input grows is how the difficulty of problems is measured, and [a later lesson in this trail](/learn/limits/p-vs-np/) is about exactly that.
 
 ## A machine that runs machines
 
@@ -114,7 +114,7 @@ A program stored as data, and one fixed machine that carries out whatever progra
 
 ## The Church-Turing thesis
 
-So how much can this machine do? The claim in this lesson's title is a strong one, and it has a name.
+So how much can this machine do? The title's "simplest" is a manner of speaking: nothing in this lesson shows that no barer machine would do. Its "can do anything" is a real claim and a strong one, and it has a name.
 
 The Stanford Encyclopedia gives a common form of it: "every effective computation can be carried out by a Turing machine". An effective computation is one that can be done by following exact instructions, a finite number of them, with no insight or cleverness needed: what a human computer of 1936 did. Maheshwari and Smid's textbook words it for today: "Every computational process that is intuitively considered to be an algorithm can be converted to a Turing machine."
 
@@ -126,7 +126,7 @@ What it has in place of a proof is evidence, of two kinds.
 
 **Different ideas keep arriving at the same place.** In the same years, Alonzo Church proposed a completely different definition of "computable", built from functions and nothing else. It looks nothing like a tape. Turing proved the two definitions pick out exactly the same things. The next lesson is about Church's version.
 
-Two cautions keep the claim honest. The thesis is about **what** can be computed, never about how fast: a Turing machine can do what your laptop does, and takes vastly more steps over it. And "anything" in the title means anything that can be computed at all. It turns out that some clearly stated questions can't be, by this machine or by any other. That's where this trail goes after the next lesson.
+Two cautions keep the claim honest. The thesis is about **what** can be computed, never about how fast: a Turing machine can do what your laptop does, and takes vastly more steps over it. And "anything" in the title means anything that can be computed at all. It turns out that some clearly stated questions can't be, by this machine or by any other. That's [where this trail goes](/learn/limits/halting/) after the next lesson.
 
 Not everyone accepts that it can't be proved. The encyclopedia reports that some logicians have offered proofs from axioms about what an algorithm is, and sets out why Turing took the other view. The disagreement is over whether those axioms capture the informal idea, which is the same question one level up.
 
@@ -139,7 +139,7 @@ Maheshwari and Smid define a deterministic Turing machine as a 7-tuple: an input
 
 Many variations compute exactly the same things: several tapes, a tape that is endless in one direction only, a tape alphabet of two symbols. The encyclopedia's article on Turing machines notes, for instance, that "any Turing machine, including the universal machine, can be reduced to a binary Turing machine", citing a 1956 result of Claude Shannon. A machine with several tapes can be much faster than one with a single tape, and no more powerful.
 
-A **nondeterministic** Turing machine may have several rules for one state and symbol, and accepts if some sequence of choices leads to `accept`. As with finite automata, guessing adds no power: an ordinary machine can try the choices in turn. Whether guessing saves time, and how much, is one of the great open questions, and it's what the lesson on easy-to-check problems in this trail is about.
+A **nondeterministic** Turing machine may have several rules for one state and symbol, and accepts if some sequence of choices leads to `accept`. As with finite automata, guessing adds no power: an ordinary machine can try the choices in turn. Whether guessing saves time, and how much, is one of the great open questions, and it's what [the lesson on easy-to-check problems](/learn/limits/p-vs-np/) in this trail is about.
 
 A system is called **Turing-complete** when it can simulate any Turing machine, given enough memory. Most programming languages are. So are some things that were never meant to be languages, which is why the phrase turns up in surprising places.
 

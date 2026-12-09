@@ -6,8 +6,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  ACCEPT, ADD_ONE, ADD_ONE_BROKEN, AN_BN, AN_BN_CN, BACK_AND_FORTH, begin, binaryStrings, BLANK, BUDGET, CHECK_DIGITS, checkAddOne, halted, inputProblem, LOOP_TAPE, MAX_INPUT, plusOne, PRESETS,
-  readMachine, reading, run, snapshot, step, tapeText, TuringLab, WRITES_FOR_EVER, type Machine,
+  ACCEPT, ADD_ONE, ADD_ONE_BROKEN, AN_BN, AN_BN_CN, BACK_AND_FORTH, begin, binaryStrings, BLANK, BUDGET, CHECK_DIGITS, checkAddOne, halted, inputProblem, longNumbers, LOOP_TAPE, MAX_INPUT, plusOne, PRESETS,
+  readMachine, reading, run, snapshot, step, tapeText, THREE_SWEEP, TuringLab, WRITES_FOR_EVER, type Machine,
 } from '../src/lib/limits/turing.ts';
 import { TURING_MISSION } from '../src/lib/limits/models-missions.ts';
 import { python, runPython } from './helpers/python.ts';
@@ -276,8 +276,8 @@ test('a repeat is looked for only while the tape in use is short, and a machine 
 
 test('the check passes the intended fix and other right answers, and says how far it looked', () => {
   const fixed = checkAddOne(M(ADD_ONE));
-  assert.deepEqual(fixed, { ok: true, checked: 510, why: 'On all 510 binary numbers of up to 8 digits it halts in accept with the right answer on the tape.' });
-  assert.equal(binaryStrings(CHECK_DIGITS).length, 510);
+  assert.deepEqual(fixed, { ok: true, checked: 2196, why: 'On all 2,046 binary numbers of up to 10 digits, and on 150 longer ones of up to 40 digits, it halts in accept with the right answer on the tape.' });
+  assert.equal(binaryStrings(CHECK_DIGITS).length, 2046);
   // The rule written with a move, and a machine built quite differently, are right too.
   assert.equal(checkAddOne(M(`${ADD_ONE_BROKEN}\ncarry _ -> 1 R accept`)).ok, true);
   assert.equal(checkAddOne(M(`${ADD_ONE_BROKEN}\ncarry _ -> 1 L accept`)).ok, true);
@@ -295,6 +295,45 @@ test('the check refuses the tempting wrong fixes, naming the first number each g
   assert.match(why(`${ADD_ONE_BROKEN}\ncarry _ -> _ S carry`), /^On 1 it does not halt: it repeats a configuration\.$/);
   // Right for 1011 and for every number with a 0 in it, which is all the visible example shows.
   assert.equal(run(M(ADD_ONE_BROKEN), '1011').tape, '1100');
+});
+
+// Review finding L1-05. The check used to stop at 8 digits, and a machine that counts the
+// digits in its states (r0 to r8), adds correctly up to 8 and rejects anything longer, passed
+// it and ticked the mission step.
+const countsDigits = (most: number) => {
+  let t = '';
+  for (let i = 0; i < most; i++) t += `r${i} 0 -> 0 R r${i + 1}\nr${i} 1 -> 1 R r${i + 1}\n${i > 0 ? `r${i} _ -> _ L carry\n` : ''}`;
+  return `${t}r${most} _ -> _ L carry\nr${most} 0 -> 0 S reject\nr${most} 1 -> 1 S reject\ncarry 1 -> 0 L carry\ncarry 0 -> 1 S accept\ncarry _ -> 1 S accept`;
+};
+
+test('the check refuses a machine that adds correctly only up to a number of digits it counts in its states', () => {
+  const why = (text: string) => { const c = checkAddOne(M(text)); assert.equal(c.ok, false, text); return c.why; };
+  assert.deepEqual([CHECK_DIGITS, MAX_INPUT], [10, 40]);
+  // The reviewer's machine: right on all 510 numbers of up to 8 digits.
+  for (const bits of binaryStrings(8)) assert.equal(run(M(countsDigits(8)), bits).tape, plusOne(bits), bits);
+  assert.equal(why(countsDigits(8)), 'On 000000000 it stops without accepting, leaving 000000000. It is in the state reject.');
+  // One size up, right on everything the sweep tries: the longer numbers catch it.
+  assert.equal(why(countsDigits(10)), 'On 11111111111 it stops without accepting, leaving 11111111111. It is in the state reject.');
+  assert.equal(why(countsDigits(39)), `On ${'1'.repeat(40)} it stops without accepting, leaving ${'1'.repeat(40)}. It is in the state reject.`);
+  // Counting to 40 is right on every input the lab will take, so there is nothing left for the lab to object to.
+  assert.equal(checkAddOne(M(countsDigits(40))).ok, true);
+  assert.equal(inputProblem('1'.repeat(41)), 'This lab takes inputs of up to 40 symbols, and this one has 41.');
+});
+
+test('the longer numbers the check tries: five of each length past the sweep, up to the longest input the lab takes', () => {
+  const long = longNumbers();
+  assert.equal(long.length, 150);
+  assert.equal(new Set(long).size, 150);
+  for (let n = CHECK_DIGITS + 1; n <= MAX_INPUT; n++) {
+    const these = long.filter((b) => b.length === n);
+    assert.equal(these.length, 5, `length ${n}`);
+    // The carry running the whole way, not at all, and stopping one square short of the far end, are all there.
+    assert.ok(these.includes('1'.repeat(n)) && these.includes(`1${'0'.repeat(n - 1)}`) && these.includes(`0${'1'.repeat(n - 1)}`), `length ${n}`);
+  }
+  assert.ok(long.every((b) => /^[01]+$/.test(b) && inputProblem(b) === null));
+  for (const bits of long) assert.equal(run(M(ADD_ONE), bits).tape, plusOne(bits), bits);
+  // Past 10 digits it is a sample, not every number: this one, for instance, is never tried.
+  assert.ok(!long.includes('1100'.repeat(5)));
 });
 
 // ---- The lab and its mission ----------------------------------------------------------------------------------------
@@ -359,4 +398,60 @@ test('mission: the routes that should not count do not', () => {
   play(s, AN_BN_CN, 'aaabbbccc');
   play(s, AN_BN_CN, 'abcabc');
   assert.equal(done(s), 6);
+});
+
+// Review finding L1-06. The guard on the three-letter step tried strings of up to 6 symbols
+// only, and ten rules that walk over the empty input, abc and aabbcc, crossing nothing off,
+// passed it and ticked the step with the hinted inputs.
+/** A machine that accepts a^n b^n c^n for n up to `most` by listing them: one state for each beginning of each. */
+const listsThem = (most: number) => {
+  const state = (p: string) => `q${p}`;
+  const rules: string[] = [], had = new Set<string>();
+  for (let n = 0; n <= most; n++) {
+    const w = 'a'.repeat(n) + 'b'.repeat(n) + 'c'.repeat(n);
+    for (let i = 0; i < w.length; i++) {
+      const rule = `${state(w.slice(0, i))} ${w[i]} -> ${w[i]} R ${state(w.slice(0, i + 1))}`;
+      if (!had.has(rule)) { had.add(rule); rules.push(rule); }
+    }
+    rules.push(`${state(w)} _ -> _ S accept`);
+  }
+  // The start state has to own the first rule.
+  return rules.sort((x, y) => Number(y.startsWith('q ')) - Number(x.startsWith('q '))).join('\n');
+};
+
+test('the three-letter step: a machine that only lists the short cases does not tick it', () => {
+  const ten = 's a -> a R a1\ns _ -> _ S accept\na1 a -> a R a2\na1 b -> b R x1\nx1 c -> c R end\na2 b -> b R b2\nb2 b -> b R c2\nc2 c -> c R c1\nc1 c -> c R end\nend _ -> _ S accept';
+  for (const [name, rules, firstWrong] of [['the reviewer\'s ten rules', ten, 'aaabbbccc'], ['listed to 2', listsThem(2), 'aaabbbccc'], ['listed to 5', listsThem(5), 'a'.repeat(6) + 'b'.repeat(6) + 'c'.repeat(6)], ['listed to 12', listsThem(12), 'a'.repeat(13) + 'b'.repeat(13) + 'c'.repeat(13)]] as const) {
+    const s = TURING_MISSION.setup();
+    // It does give the two answers the hint asks for, and it is right on every string of up to 6 symbols.
+    assert.equal(play(s, rules, 'aabbcc').how, 'accept', name);
+    assert.equal(play(s, rules, 'aabbc').how, 'reject', name);
+    for (const w of words('abc', 6)) assert.equal(run(M(rules), w).how === 'accept', /^(|abc|aabbcc)$/.test(w), `${name}: ${w}`);
+    assert.equal(run(M(rules), firstWrong).how, 'reject', name);
+    assert.ok(!s.lab.seen.has('three-yes') && !s.lab.seen.has('three-no'), name);
+    assert.equal(TURING_MISSION.steps[5].done(s), false, name);
+  }
+  assert.equal(THREE_SWEEP, 7);
+  // Listed all the way to 13 of each, it is right on every input the lab takes, and it counts.
+  const s = TURING_MISSION.setup();
+  play(s, listsThem(13), 'aabbcc');
+  play(s, listsThem(13), 'aabbc');
+  assert.equal(TURING_MISSION.steps[5].done(s), true);
+  assert.equal(inputProblem('a'.repeat(14) + 'b'.repeat(14) + 'c'.repeat(14)), 'This lab takes inputs of up to 40 symbols, and this one has 42.');
+});
+
+test('the three-letter step: near misses of the long cases are part of the guard', () => {
+  // The real machine, copied four times over so that its states also count the a's crossed off, up to
+  // three. With three or more it lets one extra c through. So it is right on every string of up to 7
+  // symbols and on every a^n b^n c^n, and wrong about aaabbbcccc.
+  const level = (rule: string, n: number) => rule.replace(/^(\S+) (\S) -> (\S) (\S) (\S+)$/, (_, st, rd, wr, mv, nx) => `${st}${n} ${rd} -> ${wr} ${mv} ${nx === 'accept' ? nx : `${nx}${st === 'start' && rd === 'a' ? Math.min(n + 1, 3) : n}`}`);
+  const real = AN_BN_CN.split('\n').filter((l) => !l.startsWith('#'));
+  const extraC = `${[0, 1, 2, 3].flatMap((n) => real.map((l) => level(l, n))).join('\n')}\ncheck3 c -> c R last\nlast _ -> _ S accept`;
+  const m = M(extraC);
+  for (const w of words('abc', 7)) assert.equal(run(m, w).how, run(M(AN_BN_CN), w).how, w);
+  assert.equal(run(m, 'aaabbbcccc').how, 'accept');
+  const s = TURING_MISSION.setup();
+  play(s, extraC, 'aabbcc');
+  play(s, extraC, 'aabbc');
+  assert.equal(TURING_MISSION.steps[5].done(s), false);
 });

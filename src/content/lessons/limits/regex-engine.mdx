@@ -64,7 +64,7 @@ What you wrote has a name. `match_star` picks a number of copies, tries the rest
 
 The last step of the mission ran your engine on Cloudflare's seven characters, against text with no `=` in it. Before it can say no, it has to try every way of sharing the text between the first two stars. In this code lab's own count, each doubling of the text multiplied the work by between about four and five.
 
-Cloudflare measured the same shape with a tool that counts an engine's steps. Their account gives 23 steps to match `x=x`, 33 for `x=xx`, 45 for `x=xxx`, and 555 with twenty x's after the equals sign. "That's not linear", it says.
+Cloudflare measured the same shape with a tool that counts an engine's steps. Their account gives 23 steps to match `x=x`, 33 for `x=xx`, 45 for `x=xxx`, and 555 with twenty x's after the equals sign. "That's not linear", it says. Those four are for text that matches. For the case your engine was given, twenty x's and no `=` at all, the account's figure is 4,067 steps "to find the pattern doesn't match".
 
 ## The other way to run a pattern
 
@@ -90,7 +90,7 @@ The lab compiles your pattern into a machine and runs it both ways. A **finger**
 
 The slow example in the lab is Cox's. The pattern is `a?` written n times, then `a` written n times, and the text is n a's. It does match: every `a?` has to match nothing, leaving the a's for the second half. A backtracking engine tries "one" before "none" at each `a?`, so it works through a great many wrong combinations before it reaches the right one.
 
-Here are this lab's two engines on it. Both count a step the same way, one for each state of the machine they visit:
+Here are this lab's two engines on it. Both count the same unit: one each time the engine enters a state of the machine. The engine that follows every path also counts one each time it tests a character, so if anything its column is overstated:
 
 | n | Backtracking | Following every path at once |
 |---|---|---|
@@ -109,7 +109,7 @@ So why did so many engines backtrack? Partly because backtracking is easy to wri
 Cloudflare's account says it would move to an engine of the other kind, "either the re2 or Rust regex engine which both have run-time guarantees".
 
 <Callout kind="trap">
-A pattern can be correct and still be the thing that takes the service down. Tests that check what a pattern matches say nothing about how much work matching takes, and the slow cases are often the ones that almost match. On a backtracking engine, be wary of two repeats that can share the same text, such as `.*.*`, or a repeat inside a repeat, such as `(a*)*`. And remember who chooses the text: for a pattern applied to web requests, it's whoever sends the request.
+A pattern can be correct and still be the thing that takes the service down. Tests that check what a pattern matches say nothing about how much work matching takes, and the slow cases are often the ones that almost match. On a backtracking engine, be wary of two repeats that can share the same text, such as `.*.*`, or a repeat inside a repeat, such as `(a+)+`. In the lab, `(a+)+b` against ten a's costs the backtracking engine 5,116 steps and the other one 70, and at twenty a's the backtracking engine gives up. And remember who chooses the text: for a pattern applied to web requests, it's whoever sends the request.
 </Callout>
 
 ## What no pattern can match
@@ -122,7 +122,7 @@ A pattern is a finite machine. Say it has 20 states. Feed it a's, one at a time,
 
 From that moment the machine can't tell which of the two happened. Whatever it does next with `bbbb`, it does in both cases. So it gives the same answer to `aaaabbbb` and to `aaaaaaabbbb`. One of those is balanced and the other isn't, so one of its two answers is wrong.
 
-Nothing in that argument depended on the pattern. It used only one fact: a fixed number of states, and more counts than states. That's the pigeonhole idea, and it's the limit the last lesson ended on. A finite machine can't count without bound.
+Nothing in that argument depended on the pattern. It used only one fact: a fixed number of states, and more counts than states. That's the [pigeonhole principle](/learn/math/counting/), and it's the limit the last lesson ended on. A finite machine can't count without bound.
 
 There's a second way to see the same thing. If a machine reads a string longer than its number of states, it has to pass through some state twice. The stretch of input between the two visits is a loop, and a loop can be gone round again, or skipped, without the machine noticing. Repeating that stretch is called **pumping** the string. In `aaaabbbb` with a small enough machine, the loop falls among the a's, and pumping it adds a's without adding b's. A machine that accepts the original has to accept the pumped one too.
 
@@ -131,7 +131,7 @@ Listing cases doesn't escape. `ab|aabb|aaabbb` is right about every string up to
 This is why checking that brackets balance, or that every opening tag in a web page has its closing tag at the right depth, is beyond a regular expression in the strict sense. [The parsing lesson](/learn/computer/tiny-compiler-parse/) hit the same wall from the other side. What's missing is memory that can grow, and the next lesson adds the smallest amount that works: a stack.
 
 <Callout kind="real">
-This lab's engine is small. It always matches the whole text against the whole pattern, where most tools search for the pattern anywhere inside a text. It has no `^` and `$`, no counted repeats like `{3}`, no backreferences, and it doesn't report which part of the text each group matched. Its "steps" are its own unit, one per state visited, and can't be compared with Cloudflare's or Cox's numbers, which came from other engines counting other things. Real engines of both kinds are heavily optimised, and a backtracking engine is fast on most patterns that people write. The guarantee is the difference: one kind has a worst case that grows in step with the text, and the other doesn't.
+This lab's engine is small. It always matches the whole text against the whole pattern, where most tools search for the pattern anywhere inside a text. It has no `^` and `$`, no counted repeats like `{3}`, no backreferences, and it doesn't report which part of the text each group matched. Its "steps" are its own unit, one per state entered and, for the engine that follows every path, one more per character tested, and can't be compared with Cloudflare's or Cox's numbers, which came from other engines counting other things. Its backtracking engine also refuses to go round a loop that has read nothing, which real backtracking engines such as Python's `re` don't all do: `(a*)*b` is quick here and slow there. Real engines of both kinds are heavily optimised, and a backtracking engine is fast on most patterns that people write. The guarantee is the difference: one kind has a worst case that grows in step with the text, and the other doesn't.
 </Callout>
 
 <GoDeeper title="Kleene's theorem, the pumping lemma, and where the engines differ">

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PyProgram } from '../src/lib/py/vm.ts';
-import { ADD_ONE, ADD_ONE_BROKEN, AN_BN, AN_BN_CN, BUDGET, LOOP_TAPE, MAX_INPUT, PRESETS, readMachine, run, type Machine } from '../src/lib/limits/turing.ts';
+import { ADD_ONE, ADD_ONE_BROKEN, AN_BN, AN_BN_CN, BUDGET, inputProblem, LOOP_TAPE, MAX_INPUT, PRESETS, readMachine, run, type Machine } from '../src/lib/limits/turing.ts';
 
 const src = readFileSync('src/content/lessons/limits/turing-machines.mdx', 'utf8');
 const M = (text: string): Machine => { const r = readMachine(text); assert.ok(r.ok, text); return (r as { machine: Machine }).machine; };
@@ -44,11 +44,14 @@ test('the Python simulator in the lesson prints what the lab\'s engine gives for
 
 test('the step counts quoted for the a\'s and b\'s machine, and the ratios drawn from them', () => {
   const steps = (n: number) => run(M(AN_BN), 'a'.repeat(n) + 'b'.repeat(n)).steps;
-  assert.match(src, /takes 61 steps on five of each and 3,281 steps on forty of each: eight times the input, about fifty-four times the work/);
+  assert.match(src, /takes 61 steps on five of each and 841 steps on twenty of each: four times the input, about fourteen times the work/);
   assert.equal(steps(5), 61);
-  assert.equal(steps(40), 3281);
-  assert.equal(40 / 5, 8);
-  assert.equal(Math.round(3281 / 61), 54);
+  assert.equal(steps(20), 841);
+  assert.equal(20 / 5, 4);
+  assert.equal(Math.round(841 / 61), 14);
+  // Review finding L1-03: the lesson once quoted forty of each, 80 symbols, which the lab refuses to load.
+  for (const n of [5, 20]) assert.equal(inputProblem('a'.repeat(n) + 'b'.repeat(n)), null, `the lab takes ${n} of each`);
+  assert.match(inputProblem('a'.repeat(40) + 'b'.repeat(40))!, /up to 40 symbols, and this one has 80/);
 });
 
 test('the lab\'s limits are the ones the lesson states', () => {

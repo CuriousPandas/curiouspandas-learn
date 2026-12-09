@@ -94,3 +94,32 @@ test('what the prose says about the balanced strings', () => {
   assert.match(src, /at most n \+ 1 states/);
   for (const p of ['(a|b)*c', 'a?a?aa', '[a-z]+@[a-z]+', '.*.*=.*', '', 'a']) assert.ok(machine(p).states.length <= p.length + 1, p);
 });
+
+// Review finding L1-02: the trap callout named (a*)* as the dangerous repeat inside a repeat,
+// and the lab's own backtracker, which will not go round a loop that read nothing, was linear on it.
+test('the dangerous pattern the callout names really does blow up in the lab, and the one it used to name does not', () => {
+  assert.match(src, /a repeat inside a repeat, such as `\(a\+\)\+`\. In the lab, `\(a\+\)\+b` against ten a's costs the backtracking engine 5,116 steps and the other one 70, and at twenty a's the backtracking engine gives up\./);
+  const m = machine('(a+)+b');
+  assert.deepEqual([backtrack(m, 'a'.repeat(10)).steps, follow(m, 'a'.repeat(10)).steps], [5116, 70]);
+  assert.equal(backtrack(m, 'a'.repeat(20)).gaveUp, true);
+  assert.equal(follow(m, 'a'.repeat(20)).matched, false);
+  // "(a*)*b is quick here": the lab's backtracker grows by 5 steps a character on it.
+  assert.match(src, /refuses to go round a loop that has read nothing, which real backtracking engines such as Python's `re` don't all do: `\(a\*\)\*b` is quick here and slow there/);
+  assert.doesNotMatch(src, /such as `\(a\*\)\*`/);
+  const old = machine('(a*)*b');
+  assert.deepEqual([10, 20, 25].map((n) => backtrack(old, 'a'.repeat(n)).steps), [55, 105, 130]);
+});
+
+// Review finding L1-08: "one for each state they visit" was not what follow() counts.
+test('what a step is: an entry to a state, and for the path-following engine a character tested as well', () => {
+  assert.match(src, /one each time the engine enters a state of the machine\. The engine that follows every path also counts one each time it tests a character/);
+  assert.match(src, /one per state entered and, for the engine that follows every path, one more per character tested/);
+  // a?a on a: backtracking enters 5 states. Following enters 5 and tests 2 waiting states against the a.
+  const m = machine('a?a');
+  assert.deepEqual([backtrack(m, 'a').steps, follow(m, 'a').steps], [5, 7]);
+});
+
+// Review finding L1-09: the four Cloudflare figures are for text that matches, and the mission ran text that does not.
+test('the Cloudflare figure for text with no equals sign is quoted beside the four for text that matches', () => {
+  assert.match(src, /Those four are for text that matches\. For the case your engine was given, twenty x's and no `=` at all, the account's figure is 4,067 steps "to find the pattern doesn't match"\./);
+});

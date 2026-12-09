@@ -26,7 +26,7 @@ That's eleven states. The standard goes on: "A TCP connection progresses from on
 
 The interesting part is what the diagram leaves out. A connection in the state ESTABLISHED doesn't keep a record of how it got there. It doesn't need one: the state is the summary of everything in the past that still matters for choosing the next move.
 
-That idea, a fixed list of states and a rule for moving between them, is the simplest model of a computer there is. This lesson builds some, finds out what they can do, and ends at the edge of what they can't.
+That idea, a fixed list of states and a rule for moving between them, is one of the simplest models of a computer. This lesson builds some, finds out what they can do, and ends at the edge of what they can't.
 
 ## A state, and a table of moves
 
@@ -98,7 +98,7 @@ The second machine in the lab breaks a rule. In its state `q0`, reading a 1 has 
 
 It reads like a machine that guesses correctly. For "the 3rd symbol from the end is 1", the machine has to act on a symbol before it can know how many more are coming. So it waits in `q0`, and at some 1 it guesses "this is the one", then counts two more symbols. If the input ends exactly then, the guess was right.
 
-No real machine guesses. The lab does what a program has to do: it keeps the **set** of states the machine could be in, and moves the whole set at once. Here is that in Python, using the sets from the last lesson:
+No real machine guesses. The lab does what a program has to do: it keeps the **set** of states the machine could be in, and moves the whole set at once. Here is that in Python, using the sets from [the sets and functions lesson](/learn/math/sets-and-functions/):
 
 <CodeLab code={`moves = {
     ("q0", "0"): {"q0"}, ("q0", "1"): {"q0", "q1"},

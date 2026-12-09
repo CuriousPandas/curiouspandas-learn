@@ -381,7 +381,10 @@ export function strings(symbols: string[], max: number): string[] {
   return out;
 }
 
-export const CHECK_LENGTH = 7;
+/** Every string of digits and minus signs up to this many symbols is tried. 9 symbols is five numbers. */
+export const CHECK_LENGTH = 9;
+/** Beyond the sweep, one subtraction of each size up to this many numbers is tried, with three near misses of it. */
+export const CHECK_NUMBERS = 24;
 /** A digit, then any number of "minus digit". The language the subtraction grammar has to keep. */
 export const isSubtraction = (s: string) => /^\d(-\d)*$/.test(s);
 export type Repair = { ok: boolean; why: string; checked: number };
@@ -389,29 +392,61 @@ export type Repair = { ok: boolean; why: string; checked: number };
 /**
  * Judges a repaired subtraction grammar. It has to accept exactly the same strings as the
  * original on every string of digits and minus signs up to CHECK_LENGTH symbols, give each
- * exactly one tree, and group from the left, so that 8-3-2 is 3. This is a check up to a
- * length, not a proof for every length, and the lab says so: there is no method that
- * decides whether two grammars accept the same strings in general.
+ * exactly one tree, and group from the left, so that 8-3-2 is 3. Then the same three things
+ * are asked of one subtraction of every size up to CHECK_NUMBERS numbers.
+ *
+ * This is a check up to a size, not a proof for every length, and the lab says so: there is
+ * no method that decides whether two grammars accept the same strings in general. The sweep
+ * once stopped at 7 symbols, and a grammar that listed the subtractions of up to four numbers
+ * and nothing longer passed it. The sizes are as large as stays quick on a phone: the sweep
+ * doubles with each symbol, and a parse costs roughly the cube of the text's length. At 11
+ * symbols and 30 numbers a right answer took 3.7 seconds in a browser slowed fourfold,
+ * and at these sizes 2.4.
  */
 export function checkRepair(g: Grammar): Repair {
   const all = strings(['5', '-'], CHECK_LENGTH);
+  const no = (why: string): Repair => ({ ok: false, checked: all.length, why });
   for (const s of all) {
     const p = parseAll(g, s, 1);
-    if (isSubtraction(s) && p.count === 0n) return { ok: false, checked: all.length, why: `It no longer accepts ${s}, which the original grammar does.` };
-    if (!isSubtraction(s) && p.count > 0n) return { ok: false, checked: all.length, why: `It now accepts ${s === '' ? 'the empty text' : s}, which is not a subtraction.` };
-    if (p.count > 1n) return { ok: false, checked: all.length, why: `${s} still has ${p.count} trees.` };
+    if (isSubtraction(s) && p.count === 0n) return no(`It no longer accepts ${s}, which the original grammar does.`);
+    if (!isSubtraction(s) && p.count > 0n) return no(`It now accepts ${s === '' ? 'the empty text' : s}, which is not a subtraction.`);
+    if (p.count > 1n) return no(`${s} still has ${p.count} trees.`);
   }
-  for (const [s, want] of [['8-3-2', 3n], ['9-1-1-1', 6n], ['7-2', 5n], ['4', 4n]] as const) {
+  /** Exactly one tree, and that tree worth `want`: null when so, otherwise what to tell the learner. */
+  const grouped = (s: string, said: string, want: bigint): string | null => {
     const p = parseAll(g, s, 1);
     // The sweep above used one digit, 5, to stand for them all. A grammar that spells out 5 instead of saying digit passes it and fails here.
-    if (p.count === 0n) return { ok: false, checked: all.length, why: `It does not accept ${s}. Use the word digit where any digit may go.` };
-    if (p.count > 1n) return { ok: false, checked: all.length, why: `${s} still has ${p.count} trees.` };
+    if (p.count === 0n) return s.length <= CHECK_LENGTH ? `It does not accept ${said}. Use the word digit where any digit may go.` : `It no longer accepts ${said}, which the original grammar does.`;
+    if (p.count > 1n) return `${cap(said)} still has ${p.count} trees.`;
     const v = valueOf(p.trees[0]);
-    if (!v) return { ok: false, checked: all.length, why: `${s} has one tree now, but not one this lab can read as arithmetic. Keep each rule to a digit, a single name, or two parts with the minus between them.` };
-    if (v.den !== 1n || v.num !== want) return { ok: false, checked: all.length, why: `${s} has exactly one tree now, and that tree gives ${showValue(v)}. Subtraction is done from the left, so it should give ${want}. Your grammar groups from the right.` };
+    if (!v) {
+      // E -> digit R, R -> - digit R | ε is the textbook answer to left recursion and is refused here. Say that it is not wrong, only unreadable by this check.
+      const runs = lookaheadTable(g).ok ? ' The stack machine below will run this grammar, and its shape is the one a parser that looks one symbol ahead needs. This check reads the order of the subtractions off the tree, though, and it can only do that for the shapes just named.' : '';
+      return `${cap(said)} has one tree now, but not one this lab can read as arithmetic. Keep each rule to a digit, a single name, or two parts with the minus between them.${runs}`;
+    }
+    if (v.den !== 1n || v.num !== want) return `${cap(said)} has exactly one tree now, and that tree gives ${showValue(v)}. Subtraction is done from the left, so it should give ${want}. Your grammar groups from the right.`;
+    return null;
+  };
+  for (const [s, want] of [['8-3-2', 3n], ['9-1-1-1', 6n], ['7-2', 5n], ['4', 4n]] as const) {
+    const bad = grouped(s, s, want);
+    if (bad) return no(bad);
   }
-  return { ok: true, checked: all.length, why: `On all ${all.length} strings of digits and minus signs up to ${CHECK_LENGTH} symbols it accepts exactly the subtractions, gives each one tree, and 8-3-2 comes to 3.` };
+  // 9 and then 1s: taking the 1s away from the left gives 9 less their number, and every other way of
+  // grouping adds at least one of them back, so the value alone says whether the whole tree leans left.
+  for (let k = 1; k <= CHECK_NUMBERS; k++) {
+    const s = `9${'-1'.repeat(k - 1)}`;
+    // A text the learner could paste into the lab is shown whole. A longer one would not wrap on a phone.
+    const fits = s.length < MAX_TEXT;
+    const said = fits ? s : `a subtraction of ${k} numbers (9-1-1 and so on)`;
+    const bad = grouped(s, said, BigInt(10 - k));
+    if (bad) return no(bad);
+    const misses: [string, string][] = [[`${s}1`, fits ? `${s}1` : `${said} with one digit too many on the end`], [`${s}-`, fits ? `${s}-` : `${said} with a minus sign left on the end`]];
+    if (k > 1) misses.push(['1'.repeat(s.length), fits ? '1'.repeat(s.length) : `a row of ${s.length} digits with no minus sign`]);
+    for (const [miss, name] of misses) if (parseAll(g, miss, 0).count > 0n) return no(`It now accepts ${name}, which is not a subtraction.`);
+  }
+  return { ok: true, checked: all.length, why: `On all ${all.length.toLocaleString('en-GB')} strings of digits and minus signs up to ${CHECK_LENGTH} symbols it accepts exactly the subtractions, gives each one tree, and 8-3-2 comes to 3. The same holds for one subtraction of each size up to ${CHECK_NUMBERS} numbers, and near misses of each are refused.` };
 }
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 const bracketDepth = (s: string) => { let d = 0, max = 0; for (const c of s) { d += c === '(' ? 1 : -1; if (d < 0) return -1; max = Math.max(max, d); } return d === 0 ? max : -1; };
 

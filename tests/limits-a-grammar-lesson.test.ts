@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PyProgram } from '../src/lib/py/vm.ts';
-import { CHECK_LENGTH, checkRepair, lookaheadTable, MAX_TEXT, parseAll, PRESETS, readGrammar, showValue, stackParse, strings, valueOf, type Grammar } from '../src/lib/limits/grammar.ts';
+import { CHECK_LENGTH, CHECK_NUMBERS, checkRepair, lookaheadTable, MAX_TEXT, parseAll, PRESETS, readGrammar, showValue, stackParse, strings, valueOf, type Grammar } from '../src/lib/limits/grammar.ts';
 
 const src = readFileSync('src/content/lessons/limits/grammars.mdx', 'utf8');
 const G = (text: string): Grammar => { const r = readGrammar(text); assert.ok(r.ok, text); return (r as { grammar: Grammar }).grammar; };
@@ -41,10 +41,13 @@ test('the derivation sample prints the forms the prose describes', () => {
 test('the repaired grammar: one tree for 8-3-2, grouped from the left, and it passes the lab\'s check', () => {
   assert.deepEqual(values('E -> E - digit | digit', '8-3-2'), ['3']);
   assert.equal(checkRepair(G('E -> E - digit | digit')).ok, true);
-  // "Its repair check tries every string of digits and minus signs up to 7 symbols, 255 of them."
-  assert.match(src, /up to 7 symbols, 255 of them/);
-  assert.equal(CHECK_LENGTH, 7);
-  assert.equal(strings(['5', '-'], CHECK_LENGTH).length, 255);
+  // "Its repair check tries every string of digits and minus signs up to 9 symbols, 1,023 of them, then one subtraction of each size up to 24 numbers"
+  assert.match(src, /up to 9 symbols, 1,023 of them, then one subtraction of each size up to 24 numbers with a few near misses of each/);
+  assert.deepEqual([CHECK_LENGTH, CHECK_NUMBERS], [9, 24]);
+  assert.equal(strings(['5', '-'], CHECK_LENGTH).length, 1023);
+  // "A grammar that goes wrong only on longer strings would pass it."
+  assert.match(src, /A grammar that goes wrong only on longer strings would pass it/);
+  assert.equal(checkRepair(G(`E -> E - digit | digit | ${Array(61).fill('digit').join(' ')}`)).ok, true);
   assert.match(src, /texts of up to 24 symbols/);
   assert.equal(MAX_TEXT, 24);
 });

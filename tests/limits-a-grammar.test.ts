@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  bracketed, CHECK_LENGTH, checkRepair, DIGIT, END, firstSets, fits, followSets, GrammarLab, isName, isSubtraction, leaves, leftmostRules, lookaheadTable, MAX_TEXT, nullable,
+  bracketed, CHECK_LENGTH, CHECK_NUMBERS, checkRepair, DIGIT, END, firstSets, fits, followSets, GrammarLab, isName, isSubtraction, leaves, leftmostRules, lookaheadTable, MAX_TEXT, nullable,
   outline, parseAll, PRESETS, readGrammar, sameTree, showRule, showValue, stackParse, strings, valueOf, type Grammar,
 } from '../src/lib/limits/grammar.ts';
 import { GRAMMAR_MISSION } from '../src/lib/limits/models-missions.ts';
@@ -242,7 +242,7 @@ test('repair: the two usual right answers pass, and the check says how far it lo
     const r = checkRepair(G(text));
     assert.equal(r.ok, true, `${text}: ${r.why}`);
     assert.equal(r.checked, 2 ** (CHECK_LENGTH + 1) - 1);
-    assert.match(r.why, /On all 255 strings of digits and minus signs up to 7 symbols/);
+    assert.match(r.why, /^On all 1,023 strings of digits and minus signs up to 9 symbols it accepts exactly the subtractions, gives each one tree, and 8-3-2 comes to 3\. The same holds for one subtraction of each size up to 24 numbers, and near misses of each are refused\.$/);
   }
 });
 
@@ -261,6 +261,56 @@ test('repair: the tempting wrong answers are refused, each with its own reason',
   assert.match(why('E -> E - 5 | 5'), /It does not accept 8-3-2\. Use the word digit/);
   // Right language and one tree each, in a shape that cannot be read as left-grouped arithmetic.
   assert.match(why('E -> digit R\nR -> - digit R | ε'), /not one this lab can read as arithmetic/);
+  // Review finding L1-07: that grammar is the standard cure for left recursion, and the refusal used to stop at "not one this lab can read".
+  assert.match(why('E -> digit R\nR -> - digit R | ε'), /The stack machine below will run this grammar, and its shape is the one a parser that looks one symbol ahead needs\. This check reads the order of the subtractions off the tree, though/);
+  assert.ok(lookaheadTable(G('E -> digit R\nR -> - digit R | ε')).ok);
+  // A grammar the stack machine cannot run is not told that it can.
+  assert.doesNotMatch(why('E -> E - digit Z | digit\nZ -> ε'), /stack machine/);
+});
+
+// Review finding L1-04. The sweep used to stop at 7 symbols, which is four numbers, and each of
+// the reviewer's four grammars below came back ok: true and ticked the mission step.
+test('repair: wrong answers built to be right on every string up to 7 symbols are refused now', () => {
+  const why = (text: string) => { const r = checkRepair(G(text)); assert.equal(r.ok, false, text); return r.why; };
+  // A finite language: at most four numbers.
+  assert.match(why('E -> digit | A | B | C\nA -> digit - digit\nB -> A - digit\nC -> B - digit'), /It no longer accepts 5-5-5-5-5, which the original grammar does\./);
+  // Ambiguous from nine symbols on.
+  assert.match(why('E -> E - digit | digit | F - digit\nF -> digit - digit - digit - digit'), /5-5-5-5-5 still has 2 trees\./);
+  // Extra strings from nine symbols on: nine digits in a row.
+  assert.match(why(`E -> E - digit | digit | X\nX -> ${Array(9).fill('digit').join(' ')}`), /It now accepts 555555555, which is not a subtraction\./);
+  // Groups from the left up to four numbers, and from the right from five.
+  assert.match(why('E -> A | W\nA -> digit | B\nB -> digit - digit | C\nC -> B2 - digit | D\nB2 -> digit - digit\nD -> C2 - digit\nC2 -> B2 - digit\nW -> digit - digit - digit - digit - V\nV -> digit - V | digit'), /9-1-1-1-1 has one tree now, but not one this lab can read as arithmetic/);
+});
+
+/** Ak -> A(k-1) - digit | digit, down to A1 -> digit: every subtraction of up to k numbers, one tree each, grouped from the left, and nothing longer. */
+const atMost = (k: number) => Array.from({ length: k }, (_, i) => k - i).map((n) => (n === 1 ? 'A1 -> digit' : `A${n} -> A${n - 1} - digit | digit`)).join('\n');
+const numbers = (k: number) => Array(k).fill('digit').join(' - ');
+
+test('repair: the same tricks one size up, out of the sweep\'s reach, are caught by the longer subtractions', () => {
+  const why = (text: string) => { const r = checkRepair(G(text)); assert.equal(r.ok, false, text); return r.why; };
+  assert.deepEqual([CHECK_LENGTH, CHECK_NUMBERS], [9, 24]);
+  // Each of these is right on every string of up to 9 symbols (five numbers), and on the four fixed subtractions, so the sweep cannot see it.
+  assert.match(why(atMost(6)), /It no longer accepts 9-1-1-1-1-1-1, which the original grammar does\./);
+  // 20 numbers is as far as this shape goes inside the lab's limit of 40 choices, and 24 are tried.
+  assert.match(why(atMost(20)), /It no longer accepts a subtraction of 21 numbers \(9-1-1 and so on\), which the original grammar does\./);
+  assert.equal(readGrammar(atMost(21)).ok, false);
+  // Ambiguous from seven numbers on.
+  assert.match(why(`E -> E - digit | digit | F - digit\nF -> ${numbers(6)}`), /9-1-1-1-1-1-1 still has 2 trees\./);
+  // Grouped from the right from seven numbers on, in a shape the lab can read: 9-(1-(1-...)) comes to 9.
+  const lean = `E -> A6 | R\n${atMost(6)}\nR -> digit - R6\nR6 -> digit - R5\nR5 -> digit - R4\nR4 -> digit - R3\nR3 -> digit - R2\nR2 -> digit - R1\nR1 -> digit - R1 | digit`;
+  assert.match(why(lean), /9-1-1-1-1-1-1 has exactly one tree now, and that tree gives 9\. Subtraction is done from the left, so it should give 3\. Your grammar groups from the right\./);
+  // Extra strings out of the sweep's reach: a doubled digit, a minus left hanging, digits with no minus.
+  assert.match(why(`E -> E - digit | digit | F digit\nF -> ${numbers(7)}`), /It now accepts 9-1-1-1-1-1-11, which is not a subtraction\./);
+  assert.match(why(`E -> E - digit | digit | F -\nF -> ${numbers(7)}`), /It now accepts 9-1-1-1-1-1-1-, which is not a subtraction\./);
+  assert.match(why(`E -> E - digit | digit | ${Array(13).fill('digit').join(' ')}`), /It now accepts 1111111111111, which is not a subtraction\./);
+  assert.match(why(`E -> E - digit | digit | ${Array(47).fill('digit').join(' ')}`), /It now accepts a row of 47 digits with no minus sign, which is not a subtraction\./);
+});
+
+test('repair: it is still a check up to a size, and a grammar that is wrong only beyond it passes', () => {
+  // 61 digits in a row is longer than anything the check tries. This is why the lab says "not a proof".
+  const g = G(`E -> E - digit | digit | ${Array(61).fill('digit').join(' ')}`);
+  assert.equal(checkRepair(g).ok, true);
+  assert.equal(parseAll(g, '1'.repeat(61), 1).count, 1n);
 });
 
 // ---- The lab and its mission -------------------------------------------------------------------------------------

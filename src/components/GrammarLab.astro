@@ -99,7 +99,7 @@ import { PRESETS } from '../lib/limits/grammar.ts';
       clear();
       const r = lab.check(grammar.value);
       if ('error' in r) { refuse(r.error, 'checked'); return; }
-      status.textContent = r.ok ? `Repaired. ${r.why} That is a check of every string up to that length, not a proof for every length.` : `Not yet. ${r.why}`;
+      status.textContent = r.ok ? `Repaired. ${r.why} That is a check up to those sizes, not a proof for every length.` : `Not yet. ${r.why}`;
       refresh();
     });
 

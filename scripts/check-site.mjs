@@ -6016,7 +6016,7 @@ for (const deck of Object.values(DECKS).filter((d) => d.id.startsWith('tool-')))
     await expectText(page, `${r} [data-status]`, /Nothing checked/);
     await set('E -> E - digit | digit', '8-3-2');
     await press('check');
-    await expectText(page, `${r} [data-status]`, /Repaired\. On all 255 strings of digits and minus signs up to 7 symbols[\s\S]*not a proof for every length\./);
+    await expectText(page, `${r} [data-status]`, /Repaired\. On all 1,023 strings of digits and minus signs up to 9 symbols[\s\S]*up to 24 numbers[\s\S]*not a proof for every length\./);
     if (await page.locator(`${r} [data-error]`).isVisible()) throw new Error('the error stayed up after a good grammar');
     await ticked(page, r, 3);
     await press('parse');
@@ -6083,7 +6083,7 @@ for (const deck of Object.values(DECKS).filter((d) => d.id.startsWith('tool-')))
     if (await page.locator(`${r} [data-tape] .tm-cell`).count() !== 0) throw new Error('a tape stayed on show after unreadable rules');
     await page.fill(`${r} [data-rules]`, `${broken}\ncarry _ -> 1 S accept`);
     await press('check');
-    await expectText(page, `${r} [data-verdict]`, /Adding machine: correct\. On all 510 binary numbers of up to 8 digits[\s\S]*not a proof for all of them\./);
+    await expectText(page, `${r} [data-verdict]`, /Adding machine: correct\. On all 2,046 binary numbers of up to 10 digits, and on 150 longer ones of up to 40 digits[\s\S]*not a proof for all of them\./);
     if (await page.locator(`${r} [data-error]`).isVisible()) throw new Error('the error stayed up after good rules');
     await ticked(page, r, 3);
     await press('run');
