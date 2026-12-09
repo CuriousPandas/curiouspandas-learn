@@ -14,7 +14,12 @@
 .lb table.lb-table th, .lb table.lb-table td { padding: 3px 6px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; overflow-wrap: anywhere; vertical-align: top; }
 .lb table.lb-table thead th { font-weight: 600; color: var(--ink-2); overflow-wrap: normal; }
 .lb table.lb-table td.num, .lb table.lb-table th.num { text-align: right; }
-.lb .lb-scroll { overflow-x: auto; max-width: 100%; }
+/* position: relative is what keeps the page from scrolling sideways. The table's
+   headings hold .sr-only spans, which are position: absolute, and an absolute box
+   is only clipped by a scroller that is its containing block. Without this the
+   span in the last column sat past the screen edge and widened the whole page:
+   7 px at 375 px in CI's Chromium and WebKit, with no visible element to blame. */
+.lb .lb-scroll { overflow-x: auto; max-width: 100%; position: relative; }
 .lb .lb-note { margin: 0; font-size: 0.88rem; overflow-wrap: anywhere; }
 .lb .lb-note.bad { color: var(--berry); }
 .lb pre.lb-code { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--bg-2); border: 1px solid var(--line); font-family: var(--mono); font-size: 0.82rem; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
