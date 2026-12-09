@@ -1,0 +1,191 @@
+---
+title: Huffman, and the file no one can shrink
+summary: A student facing a final exam found the best possible code as he was throwing his notes away, and a company once promised to shrink every file to a sixteenth of its size. Build Huffman's code yourself, see why greed is provably right this time, and count your way to the reason no lossless compressor can shrink every file.
+minutes: 24
+xp: 60
+tiers: [browser]
+builds_on: [limits/information, algorithms/greedy]
+sources:
+  - title: Gary Stix - Profile, David A. Huffman (Scientific American, September 1991), reprinted on the Huffman family's site
+    url: https://www.huffmancoding.com/my-uncle/scientific-american
+  - title: David Huffman - A Method for the Construction of Minimum-Redundancy Codes (Proceedings of the I.R.E., 1952), scanned copy
+    url: https://compression.ru/download/articles/huff/huffman_1952_minimum-redundancy-codes.pdf
+  - title: comp.compression Frequently Asked Questions, part 1, section 9 - Compression of random data
+    url: https://www.faqs.org/faqs/compression-faq/part1/section-8.html
+  - title: RFC 1951 - DEFLATE Compressed Data Format Specification (1996)
+    url: https://www.rfc-editor.org/rfc/rfc1951.txt
+  - title: David MacKay - Information Theory, Inference, and Learning Algorithms (2003, free to read on screen), chapter 5
+    url: https://www.inference.org.uk/itprnn/book.pdf
+  - title: Wikipedia - Kolmogorov complexity
+    url: https://en.wikipedia.org/wiki/Kolmogorov_complexity
+---
+
+In 1951, a profile in *Scientific American* recounts, David Huffman and his classmates in a graduate course on information theory at MIT "were given the choice of a term paper or a final exam." The term paper was one problem. "Students were asked to find the most efficient method of representing numbers, letters or other symbols using a binary code."
+
+"Huffman worked on the problem for months, developing a number of approaches, but none that he could prove to be the most efficient." He gave up and began revising for the exam. Then: "Just as he was throwing his notes in the garbage, the solution came to him." In his own words, "It was the most singular moment of my life".
+
+What his professor, Robert Fano, had not told the class was that he and Claude Shannon, the founder of the subject, "had struggled with it" themselves. They had tried to build the code from the top down. Huffman's idea was to start at the bottom. When Fano saw it, by Huffman's account, he said: "Is that all there is to it!"
+
+It was a greedy algorithm. [The greedy lesson](/learn/algorithms/greedy/) spent its length warning you that greedy methods are tempting and often wrong. This is one of the cases where greed is right, with a proof.
+
+## The problem
+
+[The last lesson](/learn/limits/information/) ended with a promise: a way to write a source's outcomes in about as many bits as its entropy. To do it, common characters must get short codes and rare ones long codes.
+
+Varying the length brings a difficulty that fixed-length codes don't have. Suppose `a` is `0`, `b` is `1` and `c` is `01`. Then `01` could be `c`, or it could be `ab`, and the reader can't tell. The cure is to insist that **no code is the beginning of another code**. A code with that property is called a **prefix code**, and a reader can decode it with no separators: read bits until they match a code, write the character down, start again.
+
+A prefix code is a tree. Start at the top. Each bit says go left or go right. Each character sits at the end of a branch. It is also a strategy of yes/no questions from the last lesson, with each bit as one answer, and the number of questions a character needs is the length of its code.
+
+So the question is which tree makes the whole text shortest: the tree where the sum of (how often a character occurs) × (how deep it sits) is as small as it can be.
+
+## Huffman's rule
+
+Give every character a node, weighted by how often it occurs. Then:
+
+1. Take the two lightest nodes.
+2. Join them under a new node whose weight is the sum of theirs.
+3. Repeat until one node is left. That is the tree.
+
+Try it. The bench will let you merge any two nodes you like, so you can find out what happens when you don't follow the rule.
+
+<HuffmanLab />
+
+For `she sells sea shells` the counts are s 6, e 4, l 4, space 3, h 2, a 1. The rule merges a and h into 3, that 3 with the space into 6, e and l into 8, the 6 with s into 12, and the last two into 20. Each merge adds one bit to the code of every character underneath it, so the total length of the encoded text is the sum of the merged weights:
+
+```text
+3 + 6 + 8 + 12 + 20 = 49 bits
+```
+
+A fixed-length code needs 3 bits for each of six different characters: 60 bits. One byte per character is 160. And the last lesson's floor, applied to this text, is its length times the entropy of its characters: 48.2 bits. It is a floor for codes that give each character its own code, for a text with these character counts. Huffman's 49 is within one bit of it on the whole text.
+
+The same computation as a program:
+
+<CodeLab code={`def huffman_bits(text):
+    counts = {}
+    for ch in text:
+        counts[ch] = counts.get(ch, 0) + 1
+    weights = sorted(counts.values())
+    total = 0
+    while len(weights) > 1:
+        merged = weights[0] + weights[1]
+        total += merged
+        weights = sorted(weights[2:] + [merged])
+    return total
+
+for text in ["she sells sea shells", "abcdefghabcdefgh", "aaaaaaaaaaaaaaab"]:
+    print(len(text), "characters:", huffman_bits(text), "bits")
+`} />
+
+## Why greed is right here
+
+The greedy lesson's test for a greedy rule was an **exchange argument**: show that any best answer can be changed into the greedy one, a swap at a time, without getting worse. Here it is for Huffman's rule.
+
+**The two rarest characters can sit together at the bottom.** Take any best tree, and look at its deepest level. A node down there has a partner next to it, or the tree could be made shorter by moving that node up. Pick such a pair of partners. If one of them is not one of the two rarest characters, swap it with one of the two rarest, wherever that sits. The rare character moves down by some number of levels, or stays level, and the other moves up by the same number. The one moving up occurs at least as often, so the total can't go up. After at most two such swaps the two rarest characters are partners at the deepest level, and the tree is still a best one.
+
+**Then the problem shrinks by one.** Once those two are partners, they share every bit except the last. Treat the pair as a single character whose count is the sum of theirs. A best tree for the smaller alphabet, with that character split back into its two, is a best tree for the original. That is the rule's first merge. Repeat the argument on the smaller alphabet, and you have the second merge, and so on to the top.
+
+So the rule is not a heuristic. RFC 1951, the specification of the DEFLATE compression format, states it without hedging: "the Huffman algorithm allows the construction of an optimal prefix code (one which represents strings with those symbol frequencies using the fewest bits of any possible prefix codes for that alphabet)."
+
+Read the brackets carefully, because that is the limit of the claim. Best among *prefix codes that give each character its own code*. The last lesson's theorem says how good that is: the average bits per character is at least the entropy and less than the entropy plus 1.
+
+<Callout kind="trap" title="Where Huffman's code falls short">
+**It can't spend less than one bit on a character.** For the lab's text of fifteen `a`s and one `b`, the floor for codes that give each character its own code is 5.4 bits for the whole text. Huffman's code uses 16, one per character, because a code can't be shorter than a single bit. The "plus 1" in the theorem is real, and it hurts most when one character dominates. Methods that code several characters at once are not held to one bit per character, and the Go deeper section names them.
+
+**It only uses how often each character occurs.** In `abcdefghabcdefgh` every character is equally common, so Huffman's code is the fixed-length one and saves nothing. A person sees at once that the second half repeats the first. A method that looks for repeats would too.
+
+**The table isn't free.** The reader needs the tree to decode. On a short text, sending the tree costs more than the code saves.
+</Callout>
+
+Real compressors stack these ideas. RFC 1951 describes a format, the one the gzip tool writes, that "compresses data using a combination of the LZ77 algorithm and Huffman coding": the first finds repeated stretches, and the second gives short codes to whatever is common in what is left.
+
+## The file no one can shrink
+
+In April 1992 the newsletter *Byte Week* carried an announcement. The comp.compression newsgroup's list of frequently asked questions preserves the report: a company called WEB Technologies "says it has developed a utility that will compress files of greater than 64KB in size to about 1/16th their original length. Furthermore, WEB says its DataFiles/16 program can shrink files it has already compressed." The company's flier went further: "virtually any amount of computer data can be compressed to under 1024 bytes" by running the program on its own output, and "NO DATA WILL BE LOST".
+
+The FAQ follows the story to its end. In August 1992 a caller was told there would be no product. And it quotes *Byte* magazine's last word, from November 1995: the test version "compressed files, but when decompressed, those files bore no resemblance to their originals", and later "the company's phone had been disconnected."
+
+No program could have kept that promise. The same document gives the reason, and it needs nothing but counting.
+
+How many different files are exactly 12 bits long? Each bit is 0 or 1, so 2¹² = 4,096. How many different files are shorter than 12 bits? There are 2 of one bit, 4 of two bits, and so on up to 2,048 of eleven bits, plus the empty file:
+
+```text
+1 + 2 + 4 + ... + 2,048 = 4,095
+```
+
+A compressor that makes *every* 12-bit file shorter has to send 4,096 different files to 4,095 possible outputs. Two of them must land on the same output. When the decompressor is handed that output, it can give back only one of the two. The other is lost.
+
+The same count works for every length. So:
+
+**No lossless compressor makes every file shorter.** More than that, it can't shorten even one file without lengthening another. Take all the files of up to `n` bits. If the compressor lengthens none of them, it sends that finite collection into itself with no two landing on the same output, so it only rearranges it, and the lengths in total are what they were: nothing got shorter either. The FAQ's wording: "if a lossless compression program compresses some files, it must expand others, *regardless* of the compression method".
+
+And compressing the output again can't keep helping, or you could squeeze anything down to nothing.
+
+The second half of the lab has a small, real, reversible squeezer, and it will run it on every 12-bit file there is.
+
+<CodeLab code={`n = 12
+files = 2 ** n
+shorter = sum([2 ** length for length in range(n)])
+print(files, "files of", n, "bits, and", shorter, "files shorter than that")
+
+for k in [1, 2, 4, 8]:
+    room = sum([2 ** length for length in range(n - k + 1)])
+    print("at least", k, "bits shorter: room for", room, "of the", files)
+`} />
+
+The second half of that output is the stronger form of the argument. Only 31 files are 8 or more bits shorter than 12 bits, so at most 31 of the 4,096 can be shortened by a byte or more. In general fewer than one file in 2ᵏ⁻¹ can be shortened by `k` bits. **Nearly all files can't be compressed by any amount worth having.**
+
+So why does compression work at all? Because the files people keep are not picked at random from all possible files. Text, pictures, programs and tables are full of patterns, and they are a tiny corner of the space. A compressor is a bet that your file is in that corner. It gives short outputs to files that look like the ones people make, and pays for it with longer outputs for the vast majority that nobody will ever make.
+
+<Callout kind="real" title="What the lab does and doesn't show">
+The bench counts only the bits of the encoded text. A real file also has to carry the tree or the counts, and the page says so beside its table. It builds its code from the very text it then encodes, which is the easiest case there is.
+
+The squeezer is a deliberately plain run-length scheme, and it does badly: it lengthens 3,998 of the 4,096 files. A good compressor would be far kinder to the files it can't help, adding a bit or a byte to mark "stored as it was". What no compressor can do is shorten some files and lengthen none.
+
+Everything here is about **lossless** compression, where you get back exactly what you put in. Methods that give back something merely close to the original are not bound by the counting argument, because many inputs are allowed to share one output.
+</Callout>
+
+<GoDeeper title="Closer to the entropy, ties, and the shortest program that prints a file">
+**Getting under one bit per character.** Huffman's code spends a whole number of bits on each character. Code characters in pairs, or in blocks of ten, and the "plus 1" is shared across the whole block. For a source that produces each character independently with fixed probabilities, the average cost per character then approaches the entropy, and no method averages under it. The price is a table that grows quickly with the block size. **Arithmetic coding** gets the same effect with no blocks, by treating the whole message as one number between 0 and 1 and narrowing an interval as each character arrives. MacKay's book covers both in its chapters on symbol codes and stream codes.
+
+**One short text is not a source.** The floor of length times entropy binds codes that give each character its own code. A code for the text as a whole can go under it. Suppose the reader is told the character counts, which Huffman's reader needs as well. Fifteen `a`s and one `b` can be arranged in 16 ways, so 4 bits say where the `b` is, against the 5.4 above. The characters of `she sells sea shells` can be arranged in 488,864,376,000 ways, so 39 bits pick out the text, against 48.2. The theorem is not broken: it is about the average over everything a source might produce.
+
+**Ties.** When several nodes share the lightest weight, the rule doesn't say which to take, and different choices give different trees. They all have the same total. The exchange argument never asked which of two equal nodes was moved.
+
+**Uniquely decodable but not prefix.** A code can sometimes be decoded without being a prefix code, by looking ahead. Nothing is gained: the Kraft inequality from the last lesson holds for those codes too, so for any of them there is a prefix code with the same lengths.
+
+**The shortest description.** Counting characters is one way to find pattern, and repeats are another. Is there a limit that covers every possible method? Wikipedia's article defines the **Kolmogorov complexity** of a piece of text as the length "of a shortest computer program" that produces it as output, in some fixed programming language. A million digits of pi have a short program. A million digits from a fair ten-sided die almost certainly have none much shorter than the digits themselves, by this lesson's counting argument applied to programs: there aren't enough short programs to go round.
+
+It is the perfect measure of compressibility, and no program can compute it. If one could, a program could search for "the first text that has no description shorter than a million characters" and print it, and that program would itself be a short description of it. The argument is a cousin of the one in [the halting lesson](/learn/limits/halting/). So there is a best possible compressed size for every file, and no general way to find it.
+</GoDeeper>
+
+<Quiz
+  id="limits-compression-1"
+  q="On the bench you have nodes weighing 1, 2, 3, 4, 4 and 6. Which two does Huffman's rule merge next?"
+  options={["The 6 and a 4: handle the most common characters first", "The 1 and the 2: the two lightest", "Any two: every order gives the same total"]}
+  answer={1}
+  explain="Always the two lightest. Every merge adds one bit to each character beneath it, so the characters merged earliest end up with the longest codes, and those should be the rarest. Other orders still give a code that works, and most give a longer total: the bench lets you check."
+/>
+
+<Quiz
+  id="limits-compression-2"
+  q="Someone sells a program that 'losslessly compresses any file by at least 10%, including files it has already compressed'. What do you know?"
+  options={["It might work with a clever enough algorithm", "It can't work: there are more files of any given length than there are shorter files, so two inputs would share an output", "It works, but only on large files"]}
+  answer={1}
+  explain="This is the counting argument, and it doesn't depend on the method. Shrinking every file means mapping more inputs than there are outputs, so some output would have to stand for two files and one of them couldn't be recovered. Running it again and again would shrink any file to nothing, which makes the impossibility plain."
+/>
+
+<Quiz
+  id="limits-compression-3"
+  q="A text has an entropy of 0.34 bits per character, counted from its character frequencies. Huffman's code for it uses 1 bit per character. Is something wrong?"
+  options={["Yes: Huffman's code is optimal, so it should reach the entropy", "No: a code can't be shorter than one bit per character, and the theorem only promises less than the entropy plus 1", "Yes: the entropy must have been worked out wrongly"]}
+  answer={1}
+  explain="Huffman's code is the best among codes that give each character its own whole number of bits. That family can't go below 1 bit per character, and the lab's text of fifteen a's and one b shows exactly this gap: 16 bits, against a floor of 5.4 for codes of one code per character. Coding several characters together is the way under one bit per character."
+/>
+
+## What to remember
+
+- A prefix code needs no separators, because no code is the start of another. It is a tree, and a strategy of yes/no questions.
+- Huffman's rule: keep merging the two lightest nodes. It gives the shortest prefix code for the given counts, and an exchange argument proves it.
+- That code is within 1 bit per character of the entropy, and can't go below 1 bit per character.
+- No lossless compressor shrinks every file: there are more files of each length than shorter files to map them to.
+- Compression works because real files are a small, patterned part of all possible files.

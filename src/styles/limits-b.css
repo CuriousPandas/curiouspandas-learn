@@ -1,0 +1,33 @@
+/* Shared by the five labs of the limits-and-information lessons (HaltingLab, ColourLab,
+   TourLab, SurpriseLab, HuffmanLab). Everything is under the .lb prefix and global, because
+   most of what it styles is created by script, which Astro's scoped CSS never reaches. */
+.lb .lb-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+@media (min-width: 1000px) { .lb .lb-grid { grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.7fr); } }
+.lb .lb-main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
+.lb .lb-h { margin: 8px 0 0; font-weight: 700; font-size: 0.95rem; }
+.lb .controls label { min-width: 0; }
+.lb .controls select { min-width: 0; max-width: 100%; }
+.lb input[type="number"], .lb input[type="text"] { max-width: 100%; min-width: 0; font: inherit; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--panel); color: var(--ink); }
+.lb input[type="number"] { width: 5em; }
+/* The lesson body makes every table display: block. Raised specificity keeps these tables. */
+.lb table.lb-table { display: table; width: 100%; border-collapse: collapse; font-size: 0.86rem; font-variant-numeric: tabular-nums; table-layout: auto; margin: 0; }
+.lb table.lb-table th, .lb table.lb-table td { padding: 3px 6px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; overflow-wrap: anywhere; vertical-align: top; }
+.lb table.lb-table thead th { font-weight: 600; color: var(--ink-2); overflow-wrap: normal; }
+.lb table.lb-table td.num, .lb table.lb-table th.num { text-align: right; }
+/* position: relative is what keeps the page from scrolling sideways. The table's
+   headings hold .sr-only spans, which are position: absolute, and an absolute box
+   is only clipped by a scroller that is its containing block. Without this the
+   span in the last column sat past the screen edge and widened the whole page:
+   7 px at 375 px in CI's Chromium and WebKit, with no visible element to blame. */
+.lb .lb-scroll { overflow-x: auto; max-width: 100%; position: relative; }
+.lb .lb-note { margin: 0; font-size: 0.88rem; overflow-wrap: anywhere; }
+.lb .lb-note.bad { color: var(--berry); }
+.lb pre.lb-code { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--bg-2); border: 1px solid var(--line); font-family: var(--mono); font-size: 0.82rem; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.lb .lb-right { color: var(--bamboo); font-weight: 600; }
+/* Wrong is never colour alone: it is also the word, and a dashed box. */
+.lb .lb-wrong { color: var(--berry); font-weight: 700; outline: 1px dashed var(--berry); outline-offset: -2px; }
+.lb .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.lb svg { max-width: 100%; height: auto; display: block; }
+.lb .lb-stage { position: relative; width: 100%; max-width: 420px; aspect-ratio: 1 / 1; margin: 0 auto; }
+.lb .lb-stage svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.lb .lb-bits { font-family: var(--mono); font-size: 0.85rem; overflow-wrap: anywhere; word-break: break-all; margin: 0; }

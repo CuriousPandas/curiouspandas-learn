@@ -1,0 +1,204 @@
+---
+// The lab for limits/lambda-calculus: type a term, rewrite it one substitution at a time in
+// either of two orders, and write OR out of functions. The engine is
+// src/lib/limits/lambda.ts. A term is parsed to a tree and rewritten: nothing is run as code.
+import '../styles/widgets.css';
+import { NAMES } from '../lib/limits/lambda.ts';
+---
+<div class="widget card lmlab" data-lmlab>
+  <div class="widget-head">
+    <strong>Lambda Lab</strong>
+    <span class="pill info">one rule: put the argument where the variable was</span>
+  </div>
+  <div class="lm-grid">
+    <div class="lm-main">
+      <section>
+        <h4>Rewrite a term</h4>
+        <div class="lm-inputs">
+          <label><span>Term</span> <input type="text" data-term value="NOT TRUE" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+        </div>
+        <p class="lm-help">Write a function as <code>λx. body</code>, or with a backslash: <code>\x. body</code>. Two terms side by side apply the first to the second. A number is its numeral, and names in capitals are listed below.</p>
+        <fieldset class="lm-order">
+          <legend>Rewrite first</legend>
+          <label><input type="radio" name="lm-order" value="normal" checked data-order /> Outermost first</label>
+          <label><input type="radio" name="lm-order" value="applicative" data-order /> Arguments first</label>
+        </fieldset>
+        <div class="controls">
+          <button class="btn small" type="button" data-step>Step</button>
+          <button class="btn small primary" type="button" data-run>Run</button>
+          <button class="btn small" type="button" data-again>Start again</button>
+        </div>
+        <p class="lm-error" data-error role="alert" hidden></p>
+        <ol class="lm-steps" data-steps start="0" aria-label="The term after each rewrite, starting with the term as typed"></ol>
+        <p class="lm-status" data-status role="status">Press Step or Run.</p>
+        <details class="lm-names">
+          <summary>The names this lab knows</summary>
+          <dl>
+            {Object.entries(NAMES).map(([name, body]) => <><dt>{name}</dt><dd>{body}</dd></>)}
+          </dl>
+        </details>
+      </section>
+      <section>
+        <h4>Write OR</h4>
+        <p class="lm-help">A term that takes two of this lab's truth values and gives TRUE when at least one of them is TRUE. The name OR is not available here: build it.</p>
+        <div class="lm-inputs">
+          <label><span>Your OR</span> <input type="text" data-or value="λa. λb. a b TRUE" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+        </div>
+        <div class="controls">
+          <button class="btn small primary" type="button" data-check>Check my OR</button>
+        </div>
+        <p class="lm-error" data-oerror role="alert" hidden></p>
+        <ul class="lm-cases" data-cases hidden></ul>
+        <p class="lm-status" data-overdict role="status">Not checked yet.</p>
+      </section>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { LAMBDA_MISSION } from '../lib/limits/models-missions.ts';
+  import { BUDGET, describe, MAX_SIZE, parse, reduce, show, type Order, type Run } from '../lib/limits/lambda.ts';
+  import { mountMission, el } from '../lib/ui.ts';
+
+  const KEEP = 60, LISTED = 25;
+  const num = (n: number) => n.toLocaleString('en-GB');
+  let group = 0;
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-lmlab]')) {
+    const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = LAMBDA_MISSION.setup();
+    const lab = state.lab;
+    const refresh = mountMission(q('[data-mission-panel]'), LAMBDA_MISSION, () => state);
+    const term = q<HTMLInputElement>('[data-term]');
+    const steps = q('[data-steps]'), status = q('[data-status]'), error = q('[data-error]');
+    // Two labs on one page must not share a radio group.
+    const radios = [...root.querySelectorAll<HTMLInputElement>('[data-order]')];
+    for (const r of radios) r.name = `lm-order-${group}`;
+    group++;
+    const order = (): Order => (radios.find((r) => r.checked)?.value === 'applicative' ? 'applicative' : 'normal');
+    let cur: { text: string; order: Order; run: Run; pos: number; told: boolean } | null = null;
+
+    const line = (text: string) => el('li', {}, text);
+    /** The steps that are not listed, then the term they end on, numbered as the step it is. */
+    const tail = (skipped: number, r: Run) => [
+      ...(skipped > 0 ? [el('li', { class: 'lm-skip' }, `(${num(skipped)} more ${skipped === 1 ? 'step' : 'steps'}, not listed)`)] : []),
+      el('li', { value: String(r.steps) }, show(r.last)),
+    ];
+
+    /** Works the term out if what is typed is not what is on show. False when it cannot be read. */
+    const ensure = (): boolean => {
+      if (cur && cur.text === term.value && cur.order === order()) return true;
+      const r = parse(term.value);
+      if (!r.ok) {
+        // The old steps go too: left up, they would read as the steps of what is now typed.
+        cur = null;
+        steps.replaceChildren();
+        error.textContent = r.error;
+        error.hidden = false;
+        status.textContent = 'Nothing rewritten: the term could not be read.';
+        return false;
+      }
+      error.hidden = true;
+      cur = { text: term.value, order: order(), run: reduce(r.term, order(), BUDGET, KEEP), pos: 0, told: false };
+      steps.replaceChildren(line(show(cur.run.trace[0])));
+      return true;
+    };
+
+    const finish = () => {
+      if (!cur) return;
+      const r = cur.run;
+      status.textContent = r.how === 'normal-form' ? `Nothing left to rewrite after ${num(r.steps)} ${r.steps === 1 ? 'step' : 'steps'}. ${describe(r.last)}`.trim()
+        : r.how === 'budget' ? `Stopped by the lab after ${num(BUDGET)} steps. That is the lab's limit, not an answer: it says nothing about whether this term would ever finish.`
+        : `Stopped by the lab after ${num(r.steps)} steps, because the term had grown past ${num(MAX_SIZE)} symbols. That is the lab's limit, not an answer.`;
+      // Recorded by the lab itself, and only for a term taken to its end.
+      if (!cur.told) { cur.told = true; lab.run(cur.text, cur.order); refresh(); }
+    };
+
+    q('[data-step]').addEventListener('click', () => {
+      const fresh = !cur || cur.text !== term.value || cur.order !== order();
+      if (!ensure() || !cur) return;
+      const r = cur.run;
+      if (fresh) { status.textContent = r.steps === 0 ? '' : 'This is the term as the lab read it, with every name written out. Press Step to rewrite it once.'; if (r.steps === 0) finish(); return; }
+      if (cur.pos >= r.steps) { finish(); return; }
+      cur.pos++;
+      if (cur.pos < r.trace.length) {
+        steps.append(line(show(r.trace[cur.pos])));
+        if (cur.pos === r.steps && r.how === 'normal-form') finish();
+        else status.textContent = `${num(cur.pos)} ${cur.pos === 1 ? 'step' : 'steps'} so far.`;
+      } else {
+        // Only the first steps are kept. Past them, show where it ends.
+        steps.append(...tail(r.steps - cur.pos, r));
+        cur.pos = r.steps;
+        finish();
+      }
+    });
+
+    q('[data-run]').addEventListener('click', () => {
+      if (!ensure() || !cur) return;
+      const r = cur.run;
+      const shown = r.trace.slice(0, Math.min(r.trace.length, LISTED)).map((t) => line(show(t)));
+      // The last line listed is the term after `shown.length - 1` steps. The final term is printed
+      // as its own line, so the steps left unlisted are the ones strictly between the two.
+      const listedSteps = shown.length - 1;
+      if (r.steps > listedSteps) shown.push(...tail(r.steps - listedSteps - 1, r));
+      steps.replaceChildren(...shown);
+      cur.pos = r.steps;
+      finish();
+    });
+
+    q('[data-again]').addEventListener('click', () => { cur = null; if (ensure()) status.textContent = 'Back at the term as typed.'; });
+    term.addEventListener('keydown', (e) => { if (e.key === 'Enter') q('[data-run]').click(); });
+
+    q('[data-check]').addEventListener('click', () => {
+      const c = lab.checkOr(q<HTMLInputElement>('[data-or]').value);
+      const cases = q('[data-cases]'), verdict = q('[data-overdict]'), oerror = q('[data-oerror]');
+      if ('error' in c) {
+        oerror.textContent = c.error;
+        oerror.hidden = false;
+        cases.hidden = true;
+        verdict.textContent = 'Nothing checked: the term could not be read.';
+        return;
+      }
+      oerror.hidden = true;
+      const name = (x: boolean) => (x ? 'TRUE' : 'FALSE');
+      cases.replaceChildren(...c.cases.map((k) => el('li', {}, `${name(k.a)}, ${name(k.b)}: gives ${k.got}. ${k.ok ? 'Right.' : `Wrong: OR gives ${name(k.a || k.b)}.`}`)));
+      cases.hidden = false;
+      verdict.textContent = c.ok ? `Your OR is correct. ${c.why}` : `Not yet. ${c.why}`;
+      refresh();
+    });
+    q<HTMLInputElement>('[data-or]').addEventListener('keydown', (e) => { if (e.key === 'Enter') q('[data-check]').click(); });
+    refresh();
+  }
+</script>
+
+<style is:global>
+  .lmlab .lm-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  @media (min-width: 1000px) { .lmlab .lm-grid { grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr); } }
+  .lmlab .lm-main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; align-content: start; }
+  .lmlab section { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .lmlab h4 { margin: 0; font-size: 0.95rem; }
+  .lmlab .lm-inputs { display: grid; gap: 8px; }
+  .lmlab .lm-inputs label { display: grid; gap: 4px; font-size: 0.88rem; color: var(--ink-2); min-width: 0; }
+  .lmlab .lm-inputs input { width: 100%; min-width: 0; box-sizing: border-box; font: 0.95rem var(--mono); padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel); color: var(--ink); }
+  .lmlab input:focus-visible, .lmlab button:focus-visible, .lmlab summary:focus-visible { outline: 3px solid var(--sky); outline-offset: 2px; }
+  .lmlab .lm-help, .lmlab .lm-status, .lmlab .lm-error { margin: 0; font-size: 0.88rem; overflow-wrap: anywhere; }
+  .lmlab .lm-status { font-weight: 600; }
+  .lmlab .lm-error { color: var(--berry); font-weight: 600; }
+  /* A display rule beats the hidden attribute. */
+  .lmlab [hidden] { display: none; }
+  .lmlab .lm-order { margin: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.9rem; min-width: 0; }
+  .lmlab .lm-order legend { padding: 0 4px; font-size: 0.82rem; color: var(--muted); }
+  .lmlab .lm-order label { display: inline-flex; align-items: center; gap: 6px; }
+  .lmlab .lm-order input { width: 18px; height: 18px; accent-color: var(--bamboo); }
+  .lmlab .lm-steps { margin: 0; padding: 8px 10px 8px 3em; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font: 0.9rem/1.5 var(--mono); max-height: 380px; overflow-y: auto; overflow-wrap: anywhere; }
+  .lmlab .lm-steps:empty { display: none; }
+  .lmlab .lm-steps li::marker { color: var(--muted); }
+  .lmlab .lm-steps .lm-skip { list-style: none; font-family: var(--sans); color: var(--muted); }
+  .lmlab .lm-names { font-size: 0.88rem; }
+  .lmlab .lm-names summary { cursor: pointer; color: var(--sky); font-weight: 600; }
+  .lmlab .lm-names dl { margin: 8px 0 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; font-family: var(--mono); overflow-wrap: anywhere; }
+  .lmlab .lm-names dt { font-weight: 700; }
+  .lmlab .lm-names dd { margin: 0; }
+  .lmlab .lm-cases { margin: 0; padding-left: 18px; font-size: 0.88rem; overflow-wrap: anywhere; }
+</style>

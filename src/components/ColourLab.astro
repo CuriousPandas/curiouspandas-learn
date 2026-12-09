@@ -1,0 +1,118 @@
+---
+import '../styles/widgets.css';
+import '../styles/limits-b.css';
+import { GRAPHS } from '../lib/limits/np.ts';
+// Exams sit in the middle 84% of the stage, so a 44px button at the edge stays inside it on a phone.
+// The SVG's viewBox is widened by the same amount, which keeps the lines under the buttons.
+const pc = (c: number) => (8 + c * 0.84).toFixed(2);
+---
+<div class="widget card lb colourlab" data-colourlab>
+  <div class="widget-head">
+    <strong>Colouring Lab</strong>
+    <span class="pill info">checked and searched in this page</span>
+  </div>
+  <div class="lb-grid">
+    <div class="lb-main">
+      <div class="controls">
+        <label>Timetable
+          <select data-graph>{GRAPHS.map((g) => <option value={g.id}>{g.label}</option>)}</select>
+        </label>
+        <label>Colours
+          <select data-k>
+            <option value="3" selected>3</option>
+            <option value="4">4</option>
+          </select>
+        </label>
+        <button class="btn small" type="button" data-clear>Clear</button>
+      </div>
+      <p class="lb-note">Each circle is an exam, and a colour is a time slot. A line joins two exams that share a student, so they must not get the same colour. Press an exam to change its colour.</p>
+      {GRAPHS.map((g) => (
+        <div class="lb-stage" data-stage={g.id} hidden={g.id !== 'seven'}>
+          <svg viewBox="-9.524 -9.524 119.048 119.048" aria-hidden="true" focusable="false">
+            {g.edges.map(([a, b]) => <line data-edge={`${a}-${b}`} x1={g.at[a][0]} y1={g.at[a][1]} x2={g.at[b][0]} y2={g.at[b][1]} />)}
+          </svg>
+          {g.names.map((name, i) => <button type="button" class="cl-node" data-node={i} style={`left:${pc(g.at[i][0])}%;top:${pc(g.at[i][1])}%`}>{name}</button>)}
+        </div>
+      ))}
+      <p class="lb-note" data-status role="status"></p>
+      <div class="controls">
+        <button class="btn small primary" type="button" data-search>Try every colouring</button>
+      </div>
+      <p class="lb-note" data-found role="status">No search run yet on this timetable.</p>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { NP_MISSION } from '../lib/limits/b-missions.ts';
+  import { COLOURS, describe, graphById } from '../lib/limits/np.ts';
+  import { mountMission } from '../lib/ui.ts';
+
+  const n = (x: number) => x.toLocaleString('en-GB');
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-colourlab]')) {
+    const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = NP_MISSION.setup();
+    const lab = state.lab;
+    const refresh = mountMission(q('[data-mission-panel]'), NP_MISSION, () => state);
+    const graphSel = q<HTMLSelectElement>('[data-graph]'), kSel = q<HTMLSelectElement>('[data-k]');
+    const stage = () => q(`[data-stage="${lab.graph}"]`);
+
+    const paint = () => {
+      const g = graphById(lab.graph), c = lab.now();
+      for (const s of root.querySelectorAll<HTMLElement>('[data-stage]')) s.hidden = s.dataset.stage !== lab.graph;
+      stage().querySelectorAll<HTMLButtonElement>('[data-node]').forEach((b, i) => {
+        const col = lab.colours[i];
+        b.textContent = col < 0 ? g.names[i] : `${g.names[i]} ${COLOURS[col][0].toUpperCase()}`;
+        b.className = `cl-node ${col < 0 ? 'blank' : COLOURS[col]}`;
+        b.setAttribute('aria-label', `Exam ${g.names[i]}: ${col < 0 ? 'no colour' : COLOURS[col]}. Press to change.`);
+      });
+      const clash = new Set(c.clashes.map(([a, b]) => `${a}-${b}`));
+      // classList, not className: these are SVG elements, where className is not a string.
+      stage().querySelectorAll('[data-edge]').forEach((l) => l.classList.toggle('clash', clash.has(l.getAttribute('data-edge')!)));
+      const names = c.clashes.map(([a, b]) => `${g.names[a]}-${g.names[b]} (both ${COLOURS[lab.colours[a]]})`).join(', ');
+      q('[data-status]').textContent = c.valid
+        ? `Checked all ${c.looked} lines: none clash, and every exam has a colour. This colouring works. Checking it took ${c.looked} comparisons.`
+        : `Checked all ${c.looked} lines: ${c.clashes.length ? `${c.clashes.length} clash: ${names}` : 'none clash so far'}. ${c.blank.length ? `${c.blank.length} of ${g.names.length} exams have no colour yet.` : 'Every exam has a colour.'}`;
+      const s = lab.searches.get(`${lab.graph}/${lab.k}`);
+      q('[data-found]').textContent = !s ? 'No search run yet on this timetable with this many colours.'
+        : s.first ? `Tried colourings in counting order. The first that works was number ${n(s.triedBeforeFound)} of ${n(s.total)}: ${describe(g, s.first)}. Carrying on through all ${n(s.total)}, ${n(s.valid)} work.`
+          : `Tried all ${n(s.total)} colourings with ${s.k} colours. None works. Short of some cleverer argument, the only way this page could be sure was to try every one.`;
+      refresh();
+    };
+    const guard = (fn: () => void) => () => {
+      try { fn(); paint(); }
+      catch (e) {
+        q('[data-found]').textContent = e instanceof Error && /more than this page will try/.test(e.message)
+          ? `${e.message}. The count grew much faster than the timetable did.`
+          : `This is a bug in this page's lab, not something you did. Details for a bug report: ${e instanceof Error ? e.message : String(e)}`;
+        if (!(e instanceof Error && /more than this page will try/.test(e.message))) console.error(`The colouring lab failed: ${e instanceof Error ? e.message : String(e)}`);
+        refresh();
+      }
+    };
+    graphSel.addEventListener('change', guard(() => lab.choose(graphSel.value)));
+    kSel.addEventListener('change', guard(() => lab.setColours(Number(kSel.value))));
+    q('[data-clear]').addEventListener('click', guard(() => lab.clear()));
+    q('[data-search]').addEventListener('click', guard(() => { lab.search(); }));
+    for (const s of root.querySelectorAll<HTMLElement>('[data-stage]')) {
+      s.querySelectorAll<HTMLButtonElement>('[data-node]').forEach((b, i) => b.addEventListener('click', guard(() => { lab.cycle(i); })));
+    }
+    paint();
+  }
+</script>
+
+<style is:global>
+  .colourlab .lb-stage[hidden] { display: none; }
+  .colourlab .lb-stage line { stroke: var(--ink-2); stroke-width: 0.6; }
+  .colourlab .lb-stage line.clash { stroke: var(--berry); stroke-width: 1.8; stroke-dasharray: 2.5 1.5; }
+  /* Fixed pale fills with fixed dark text, so the letter stays readable in light and dark mode alike.
+     The colour's initial is on the button as well: colour is never the only signal. */
+  .colourlab .cl-node { position: absolute; transform: translate(-50%, -50%); width: 44px; height: 44px; border-radius: 50%; border: 2px solid #1b1b1f; color: #1b1b1f; font: 700 0.78rem var(--sans); cursor: pointer; padding: 0; }
+  .colourlab .cl-node.blank { background: #ffffff; border-style: dashed; }
+  .colourlab .cl-node.red { background: #ffb3b3; }
+  .colourlab .cl-node.green { background: #a8e6a1; }
+  .colourlab .cl-node.blue { background: #a9c8ff; }
+  .colourlab .cl-node.yellow { background: #ffe680; }
+  .colourlab .cl-node:focus-visible { outline: 3px solid var(--sky); outline-offset: 2px; }
+</style>

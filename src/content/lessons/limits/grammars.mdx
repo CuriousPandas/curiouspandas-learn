@@ -1,0 +1,245 @@
+---
+title: Grammars and the stack that parses them
+summary: Is 8 - 3 - 2 three or seven? In January 1960 thirteen people met in Paris and left with a notation that settles such questions. Write grammars, find the string with two meanings and repair it, and watch a stack do the counting that no finite machine can.
+minutes: 25
+xp: 60
+tiers: [browser]
+builds_on: [limits/regex-engine]
+sources:
+  - title: Backus, Naur and others - Revised Report on the Algorithmic Language Algol 60 (the introduction, section 1.1 on notation, and the syntax of expressions and conditional statements)
+    url: https://www.masswerk.at/algol60/report.htm
+  - title: Wikipedia - Dangling else
+    url: https://en.wikipedia.org/wiki/Dangling_else
+  - title: Wikipedia - Pushdown automaton
+    url: https://en.wikipedia.org/wiki/Pushdown_automaton
+  - title: Wikipedia - Chomsky hierarchy
+    url: https://en.wikipedia.org/wiki/Chomsky_hierarchy
+  - title: Wikipedia - Context-free grammar (the section on undecidable problems)
+    url: https://en.wikipedia.org/wiki/Context-free_grammar
+  - title: Anil Maheshwari and Michiel Smid - Introduction to Theory of Computation, chapter 3, Context-Free Languages (free textbook)
+    url: https://cglab.ca/~michiel/TheoryOfComputation/TheoryOfComputation.pdf
+  - title: RFC 8259 - The JavaScript Object Notation (JSON) Data Interchange Format (December 2017)
+    url: https://www.rfc-editor.org/rfc/rfc8259.txt
+  - title: Python documentation - Full Grammar specification
+    url: https://docs.python.org/3/reference/grammar.html
+  - title: Clang - Features and Goals (the section on a unified parser for C, Objective C, C++ and Objective C++)
+    url: https://clang.llvm.org/features.html
+---
+
+What is 8 - 3 - 2?
+
+Three, you'd say: 8 take away 3 is 5, take away 2 is 3. But nothing on the page says to start from the left. Start from the right, and it's 8 take away 1, which is 7.
+
+Everyone agrees on three, because everyone learned the same convention at school. A computer has no school to have gone to. If a programming language is going to mean one thing, the convention has to be written down somewhere, exactly enough for a program to follow.
+
+In January 1960, a committee met to define a programming language called ALGOL 60. Their report says that thirteen representatives, from seven countries, "conferred in Paris from January 11 to 16, 1960." What they produced is remembered less for the language than for how its report described it: "The syntax will be described with the aid of metalinguistic formulae". At that point the report refers the reader to a 1959 paper by John Backus, and its title page names Peter Naur as its editor. The notation is now called **Backus-Naur form**, or **BNF**.
+
+Here's the report's rule for adding and subtracting, in its own notation:
+
+```text
+<simple arithmetic expression> ::= <term> | <adding operator> <term> |
+        <simple arithmetic expression> <adding operator> <term>
+```
+
+That one rule decides that 8 - 3 - 2 is three. By the end of this lesson you'll have written a rule of the same shape yourself, to repair a grammar that says it could be seven.
+
+## Rules that build strings
+
+A **grammar** is a set of rules for building strings. Here's a small one:
+
+```text
+S -> a S b | ε
+```
+
+Read `->` as "can become" and `|` as "or". `ε` stands for nothing at all. So the rule says: an `S` can become an `a`, then another `S`, then a `b`. Or it can become nothing.
+
+`S` is a **name**: it stands for a kind of thing and never appears in a finished string. Textbooks call names **variables** or **non-terminals**. `a` and `b` are **terminals**, the symbols finished strings are made of. To build a string, start with the first rule's name and keep replacing names until none are left. That sequence of replacements is called a **derivation**.
+
+<CodeLab code={`form = "S"
+for step in range(3):
+    form = form.replace("S", "aSb")
+    print(form)
+
+print(form.replace("S", ""))
+`} />
+
+Three uses of the first choice, then one of the second, gives `aaabbb`. Use the first choice `n` times and you get `n` a's followed by `n` b's.
+
+Leave out the empty string, which this grammar also builds, and that's the language [the last lesson](/learn/limits/regex-engine/) showed no regular expression can describe. One line of grammar does it. The difference is where the rule mentions itself: in the **middle**, with something on each side. Each use of the rule puts down an `a` and a `b` together, so the two counts can't drift apart.
+
+A grammar where every rule has a single name on its left is called **context-free**: the name can be replaced wherever it turns up, whatever is around it. BNF is a way of writing context-free grammars, and the syntax of most programming languages is defined with one.
+
+## The tree is the meaning
+
+A derivation has a shape. Draw each name with the things it became underneath it, and you have a **parse tree**. To **parse** a string is to find its tree.
+
+The tree matters more than the string, because the tree says what belongs with what. Take this grammar for subtraction, where `digit` stands for any one of 0 to 9:
+
+```text
+E -> E - E | digit
+```
+
+It looks reasonable. An expression is two expressions with a minus between them, or a digit. And it can build `8-3-2` in two different ways:
+
+```text
+        E                    E
+      / | \                / | \
+     E  -  E              E  -  E
+   / | \   |              |   / | \
+  E  -  E  2              8  E  -  E
+  |     |                    |     |
+  8     3                    3     2
+```
+
+The left tree subtracts 3 from 8 first, and gives 3. The right tree subtracts 2 from 3 first, and gives 7. Both are correct derivations. A grammar that gives some string more than one tree is **ambiguous**.
+
+## Try it
+
+The lab reads a grammar you type, counts how many trees a string has, and shows them. It also checks a repaired grammar, and runs a machine that parses with a stack, which the second half of this lesson explains.
+
+<GrammarLab />
+
+<Callout kind="trap">
+An ambiguous grammar doesn't fail. It accepts exactly the strings it was meant to accept, every test of "is this a valid expression?" passes, and nothing warns anyone. The damage is that two readers of the same text, or two programs, can build different trees and both be following the rules. The question to ask of a grammar is not only which strings it allows, but whether each one has a single tree.
+</Callout>
+
+## Repairing it, the way 1960 did
+
+Your repair in the lab let only one side of the minus repeat:
+
+```text
+E -> E - digit | digit
+```
+
+Now `8-3-2` has one tree. The only way to split it is "everything up to the last minus" and "the last digit", so the first two numbers are grouped first. A rule that mentions itself on its **left** edge groups from the left.
+
+Look back at the ALGOL rule at the top of this lesson. It has exactly that shape: a simple arithmetic expression is a simple arithmetic expression, an adding operator, and a term. The report's rule for multiplying sits one layer down, inside `<term>`, which is how it also settles that `2 + 3 * 4` multiplies first. The last preset in the lab is that layered grammar. [The parsing lesson](/learn/computer/tiny-compiler-parse/) builds a parser from one like it.
+
+Arithmetic wasn't the only place the question came up. Take a language where `else` is optional, and write:
+
+```text
+if a then if b then s1 else s2
+```
+
+Which `if` does the `else` belong to? Wikipedia's article on this, the **dangling else**, says the problem "dates back to ALGOL 60". In the revised ALGOL report the rule reads `<if statement> ::= <if clause> <unconditional statement>`. By that rule, the statement straight after `then` can't itself be an `if`. The same article says of C that its standard "clarifies that an else block is associated with the nearest if". Those are two different answers to one question, each written down.
+
+## A stack is the missing memory
+
+A finite automaton failed on `aⁿbⁿ` because it couldn't count. Give it one extra thing, a **stack**, and it can. A stack is a pile where you only ever add to the top or take from the top. A finite automaton with a stack is called a **pushdown automaton**.
+
+For brackets the idea is short: push each opening bracket, and when a closing bracket arrives, the top of the stack has to be its partner.
+
+<CodeLab code={`pairs = {")": "(", "]": "[", "}": "{"}
+
+def balanced(text):
+    stack = []
+    for c in text:
+        if c in "([{":
+            stack.append(c)
+        elif not stack or stack.pop() != pairs[c]:
+            return False
+        print(c, "".join(stack))
+    return stack == []
+
+print(balanced("{[()]}"))
+print(balanced("([)]"))
+`} />
+
+The stack can grow as tall as the nesting is deep, so there's no fixed limit for an input to exceed. And it's enough for more than brackets. The stack machine in the lab parses with any grammar it can build a table for. It starts with the grammar's first name on the stack, and then repeats two moves:
+
+- If a **name** is on top, replace it with the right-hand side of one of its rules.
+- If a **symbol** is on top, it has to be the next symbol of the text. Remove both.
+
+On `aaabbb` you can watch it push a `b` for each `a` it reads. The waiting b's are the count.
+
+Maheshwari and Smid's free textbook states the general fact: the languages pushdown automata can accept are "exactly the class of context-free languages". Grammars and stack machines are two descriptions of one thing, as patterns and finite machines were. One caution: that statement is about pushdown automata that are allowed to guess, and here guessing does add power. Wikipedia's article on pushdown automata notes that "Not all context-free languages are deterministic".
+
+## Choosing a rule by looking ahead
+
+The first move hides a decision: which rule? The lab's machine decides by looking at the next symbol of the text and nothing more. That peek is called **lookahead**. For `S -> a S b | ε` it's easy: if the next symbol is `a`, use the first choice, and otherwise use the second.
+
+Then you gave it your repaired subtraction grammar, and it refused to start. With `E -> E - digit | digit` and a digit coming next, both choices fit, and no single symbol can settle it. Worse, the first choice begins with `E` itself, so the machine would expand `E` into another `E`, and that one into another, without ever reading anything. That's **left recursion**.
+
+So the grammar that gives the right tree is one this kind of machine can't use directly. Parsers that work from the top down get round it by turning the repeat into a loop: read a digit, then keep reading "minus, digit" while there are more, building the tree leftwards as they go. That's what the tiny compiler lesson's parser does. Its functions calling each other are this lesson's stack machine, with the language's own call stack as the stack.
+
+The same loop can be written as a grammar: `E -> digit R` with `R -> - digit R | ε`. The lab's stack machine runs it. Its tree leans to the right, though, so the tree alone no longer says that `8-3` comes first, and whatever reads the tree has to put that order back. That's why the lab's repair check doesn't take it as a repair.
+
+Other parsers work from the bottom up: they read symbols onto a stack and group them into names once a whole right-hand side has appeared. Those handle left recursion without trouble and need other care instead.
+
+Programs called parser generators can build a parser of either kind from a grammar. Top-down parsers are also written out by programmers, one function for each name, as the tiny compiler lesson's is, and not only in small projects: the developers of the Clang compiler write that for C and its relatives "the right parsing technology for this class of languages is a hand-built recursive-descent parser".
+
+## Grammars in the wild, and the ladder
+
+Real formats are defined this way. The standard for JSON, a common format for data, is RFC 8259, and its grammar has the line:
+
+```text
+value = false / null / true / object / array / number / string
+```
+
+An `object` and an `array` are defined as containing `value`s. That's a rule mentioning itself in the middle, so JSON nests to any depth, and so reading it takes a stack. Python publishes its own grammar too, a page its documentation describes as "the full Python grammar, derived directly from the grammar used to generate the CPython parser". That listing calls itself a "PEG grammar": a related notation, in which the order a rule's choices are written in matters.
+
+You've now met two rungs of a ladder that the linguist Noam Chomsky set out in the 1950s, and that Wikipedia's article on the **Chomsky hierarchy** lays out as four:
+
+| Languages | Machine that recognises them | Example from the article |
+|---|---|---|
+| Regular | Finite automaton | one or more a's |
+| Context-free | Pushdown automaton, allowed to guess | `aⁿbⁿ` |
+| Context-sensitive | Linear bounded automaton | `aⁿbⁿcⁿ` |
+| Recursively enumerable | Turing machine | |
+
+Each rung includes the ones above it in the table. A stack isn't the end of the story: Maheshwari and Smid prove that `aⁿbⁿcⁿ`, equal numbers of three letters in a row, "is not context-free". One stack can match the a's against the b's, and by then it has nothing left with which to check the c's. The next lesson jumps to the bottom row, the machine with memory it can use any way it likes.
+
+<Callout kind="real">
+The lab is small. It parses texts of up to 24 symbols, each symbol of the text is one character, and it counts trees for any grammar except one where a name can turn into itself for free. Its repair check tries every string of digits and minus signs up to 9 symbols, 1,023 of them, then one subtraction of each size up to 24 numbers with a few near misses of each, and says so: that's a search up to a size, not a proof. A grammar that goes wrong only on longer strings would pass it. No check that settles every length is possible in general. Wikipedia's article on context-free grammars lists, among the problems no algorithm can solve, whether two grammars build the same strings and whether a grammar is ambiguous. And real languages lean on more than their grammar. A context-free grammar can't say that a variable must be defined before it's used, so compilers check that in a later stage.
+</Callout>
+
+<GoDeeper title="The formal definition, both pumping lemmas, and how parsers are classified">
+Maheshwari and Smid: "A context-free grammar is a 4-tuple G = (V, Σ, R, S)", where V is a finite set of variables, Σ a finite set of terminals with no element in common with V, R a finite set of rules, and S, an element of V, the start variable. A **leftmost derivation** replaces the leftmost variable at every step. Each parse tree has exactly one leftmost derivation, which is why counting trees and counting leftmost derivations give the same number, and this lesson's tests check the lab's counts that way. For `E -> E - E | digit`, a string with n minus signs has as many trees as there are ways to bracket it fully: the Catalan numbers 1, 1, 2, 5, 14, 42, and so on.
+
+Context-free languages have their own pumping lemma. In a long enough string, two stretches can be pumped together, one on each side of some middle part, which is the mark of a rule that mentions itself in the middle. In `aⁿbⁿcⁿ` two stretches can't keep three counts level, and that's the proof it isn't context-free.
+
+A parser that reads left to right and builds a leftmost derivation while looking k symbols ahead is called **LL(k)**. The lab's stack machine is LL(1), and its table comes from two sets worked out for each name: the symbols a string made from it can start with, and the symbols that can follow it. A grammar with left recursion, or with two choices that start alike, has no such table. Bottom-up parsers are called **LR(k)**. They can use a left-recursive grammar as it stands, and Wikipedia's dangling-else article calls that problem "the archetypal example of a shift-reduce conflict" in them.
+
+A **linear bounded automaton** is a Turing machine whose tape is no longer than its input, give or take a fixed factor. Some languages are **inherently ambiguous**: every grammar for them is ambiguous.
+</GoDeeper>
+
+<Quiz
+  id="limits-grammar-1"
+  q="A grammar for a calculator gives the text 2+3*4 two different parse trees. What does that mean in practice?"
+  options={["The calculator will report a syntax error for 2+3*4", "Nothing fails: the text is accepted, and two programs that both follow the grammar could work out 14 and 20", "The grammar accepts more strings than it should"]}
+  answer={1}
+  explain="Ambiguity is about trees, not about which strings are allowed. One tree multiplies first and gives 14, the other adds first and gives 20. The grammar permits both, so the choice is left to whoever writes the parser, without anyone having decided it."
+/>
+
+<Quiz
+  id="limits-grammar-2"
+  q="Two grammars: E -> E - digit | digit, and E -> digit - E | digit. Both accept exactly the same strings, with one tree each. What does 9-4-1 come to under each?"
+  options={["4 under both, because they accept the same strings", "4 under the first and 6 under the second: the first groups from the left as (9-4)-1, the second from the right as 9-(4-1)", "6 under the first and 4 under the second"]}
+  answer={1}
+  explain="A rule that mentions itself on its left edge groups from the left, and one that mentions itself on its right edge groups from the right. The strings are the same and the trees differ, so the meaning differs. Only the first matches ordinary arithmetic."
+/>
+
+<Quiz
+  id="limits-grammar-3"
+  q="Why can a context-free grammar describe 'some a's followed by exactly as many b's' when no regular expression can?"
+  options={["Grammars are allowed to be infinitely long", "A rule such as S -> a S b mentions itself in the middle, so every a comes with its own b, and a parser can keep the outstanding b's on a stack that grows as needed", "Grammars use more special characters than regular expressions do"]}
+  answer={1}
+  explain="The grammar is one line long. Its power comes from where the rule refers to itself: with something on both sides. Following that takes memory that can grow, and a stack is exactly enough."
+/>
+
+<Quiz
+  id="limits-grammar-4"
+  q="A parser that looks one symbol ahead is given the rule E -> E - digit | digit and a text starting with a digit. What goes wrong?"
+  options={["Nothing: one symbol always identifies the rule", "Both choices can start with a digit, so one symbol can't choose, and taking the first means expanding E into E again without ever reading anything", "The rule is ambiguous, so the text has two trees"]}
+  answer={1}
+  explain="The grammar is fine: every subtraction has exactly one tree. The trouble is the method. Deciding from the top down needs to know which rule to use before seeing the minus signs, and a rule that begins with its own name gives it no way to stop. Top-down parsers use a loop here instead."
+/>
+
+## What to remember
+
+- A context-free grammar is a set of rules saying what each name can become. A rule can mention itself, and mentioning itself in the middle is what a regular expression can't do.
+- The parse tree is the meaning. A string with two trees has two meanings, and an ambiguous grammar never fails to tell you.
+- Grammars fix meaning by their shape: a rule that repeats on its left groups from the left, and layers of rules give precedence.
+- A finite automaton with a stack is a pushdown automaton, and with guessing allowed it accepts exactly the context-free languages.
+- A top-down parser chooses a rule by looking ahead, and can't use a rule that begins with its own name. Parsers turn that repeat into a loop.
+- Regular, context-free, context-sensitive, recursively enumerable: each kind of language needs a stronger machine than the last.

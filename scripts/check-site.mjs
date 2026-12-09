@@ -5799,6 +5799,715 @@ for (const deck of Object.values(DECKS).filter((d) => d.id.startsWith('tool-')))
   });
 }
 
+// ---- limits: models of computation (writer limits-a)
+// Each lab is driven the way a learner would, the tempting wrong answer first, and every
+// assertion is on what the page shows. The numbers asserted here are the ones
+// tests/limits-a-*.test.ts work out independently.
+{
+  const ticked = async (page, r, n) => {
+    const got = await page.locator(`${r} .m-steps li.done`).count();
+    if (got !== n) throw new Error(`${r}: ${got} mission steps ticked, expected ${n}`);
+  };
+  const runCode = async (page, nth, re) => {
+    const lab = page.locator('[data-codelab]').nth(nth);
+    await lab.scrollIntoViewIfNeeded();
+    await lab.locator('[data-run]').click();
+    await expectText(page, `[data-codelab] >> nth=${nth} >> [data-out]`, re);
+  };
+
+  await scenario('limits-a-finite-automata', '/learn/limits/finite-automata/', async (page) => {
+    const r = '[data-alab]';
+    await runCode(page, 0, /1 odd\n0 odd\n1 even\n1 odd\n0 odd\nrejected/);
+    await page.locator(r).scrollIntoViewIfNeeded();
+    // The picture is drawn by script: circles for both states, and the start state marked as current.
+    if (await page.locator(`${r} [data-svg] .ad-node`).count() !== 2) throw new Error('the ready-made machine did not draw two states');
+    if (await page.locator(`${r} [data-svg] .ad-node.on`).count() !== 1) throw new Error('no state is marked as the current one');
+    const ring = await page.locator(`${r} [data-svg] .ad-node.on circle`).first().evaluate((e) => getComputedStyle(e).strokeWidth);
+    if (ring !== '3.5px') throw new Error(`the current state is not drawn heavier (stroke ${ring}): widget styles are not applying`);
+    // A symbol the machine cannot read is refused in words, and nothing is ticked.
+    await page.fill(`${r} [data-input]`, '1021');
+    await page.click(`${r} [data-run]`);
+    await expectText(page, `${r} [data-status]`, /Not run: "2" \(symbol 3\) is not in this machine's alphabet/);
+    await ticked(page, r, 0);
+    await page.fill(`${r} [data-input]`, '10110');
+    for (let i = 0; i < 2; i++) await page.click(`${r} [data-step]`);
+    await expectText(page, `${r} [data-status]`, /Read 2 of 5 symbols\. The last one was 0, which took it from q1 to q1\./);
+    await ticked(page, r, 0);
+    await page.click(`${r} [data-run]`);
+    await expectText(page, `${r} [data-status]`, /Read all 5 symbols \(q0 → q1 → q1 → q0 → q1 → q1\) and ended in q1, which is not an accepting state: rejected\./);
+    await ticked(page, r, 1);
+
+    const set = (s, c, to) => page.selectOption(`${r} select[aria-label="From ${s}, on ${c}, go to"]`, to);
+    const build = async (target, rows, accept) => {
+      await page.selectOption(`${r} [data-target]`, target);
+      await page.click(`${r} [data-reset]`);
+      for (let i = 1; i < rows.length; i++) await page.click(`${r} [data-add]`);
+      for (const [i, [a, b]] of rows.entries()) { await set(`q${i}`, '0', `q${a}`); await set(`q${i}`, '1', `q${b}`); }
+      for (const i of rows.keys()) await page.setChecked(`${r} input[aria-label="q${i} is an accepting state"]`, accept.includes(i));
+      await page.click(`${r} [data-check]`);
+    };
+    // The commonest slip: after 01, a 0 goes home and is forgotten. It passes 01, 001, 10 and 11.
+    await build('ends-01', [[1, 0], [1, 2], [0, 0]], [2]);
+    await expectText(page, `${r} [data-verdict]`, /Not yet\. Shortest string it gets wrong: "0101"\. Your machine rejects it, and it should accept it\./);
+    await expectText(page, `${r} .m-steps li.current .m-why`, /Shortest string it gets wrong: "0101"/);
+    await ticked(page, r, 1);
+    // An edit withdraws the old verdict rather than leaving it up as this machine's.
+    await set('q2', '0', 'q1');
+    await expectText(page, `${r} [data-verdict]`, /has changed since the last check: not checked/);
+    await page.click(`${r} [data-check]`);
+    await expectText(page, `${r} [data-verdict]`, /Correct on every string there is, of any length[\s\S]*It uses 3 states, and no machine for this can use fewer\./);
+    await ticked(page, r, 2);
+    // No trap: the bad state lets a 0 take it home.
+    await build('no-11', [[0, 1], [0, 2], [0, 2]], [0, 1]);
+    await expectText(page, `${r} [data-verdict]`, /Shortest string it gets wrong: "110"\. Your machine accepts it, and it should reject it\./);
+    await ticked(page, r, 2);
+    await build('no-11', [[0, 1], [0, 2], [2, 2]], [0, 1]);
+    await expectText(page, `${r} [data-verdict]`, /Correct on every string/);
+    await ticked(page, r, 3);
+    if (await page.locator(`${r} [data-svg] .ad-node`).count() !== 3) throw new Error('the picture did not follow the table to three states');
+
+    // The guessing machine: the set of live guesses after each symbol.
+    await page.locator(`${r} [data-ninput]`).scrollIntoViewIfNeeded();
+    await page.fill(`${r} [data-ninput]`, '0110');
+    await page.click(`${r} [data-nrun]`);
+    await expectText(page, `${r} [data-nstatus]`, /Now it could be in 3 states: \{q0, q2, q3\}\. One of them is q3, the accepting state, so some run of guesses works: accepted\./);
+    await ticked(page, r, 4);
+    await page.click(`${r} [data-convert]`);
+    await expectText(page, `${r} [data-converted]`, /The guessing machine has 4 states\. The ordinary machine that does the same job has 8,/);
+    if (await page.locator(`${r} [data-crows] tr`).count() !== 8) throw new Error('the converted machine did not list 8 states');
+    await debriefHidden(page, r);
+    await page.selectOption(`${r} [data-k]`, '5');
+    // Changing the machine withdraws the conversion shown for the old one.
+    await expectText(page, `${r} [data-converted]`, /Not converted yet/);
+    if (await page.locator(`${r} [data-cwrap]`).isVisible()) throw new Error('the old converted table stayed up after the machine changed');
+    await page.click(`${r} [data-convert]`);
+    await expectText(page, `${r} [data-converted]`, /has 6 states\. The ordinary machine that does the same job has 32,[\s\S]*fewer than 32\./);
+    await debriefShows(page, r);
+    await ticked(page, r, 5);
+    await runCode(page, 1, /0 \['q0'\]\n1 \['q0', 'q1'\]\n1 \['q0', 'q1', 'q2'\]\n0 \['q0', 'q2', 'q3'\]\naccepted/);
+    await runCode(page, 2, /timeout -> CLOSED\n\nactive OPEN -> SYN-SENT\nthis table has no move for rcv FIN in SYN-SENT/);
+  });
+
+  await scenario('limits-a-regex-engine', '/learn/limits/regex-engine/', async (page) => {
+    // The code mission: write the star. The greedy answer prints True True and must not pass.
+    const c = '[data-codelab][data-mission="limits-regex-star"]';
+    await page.locator(c).scrollIntoViewIfNeeded();
+    const starter = await page.locator(`${c} [data-src]`).inputValue();
+    const stub = /    # The pattern is c\* followed by rest\.\n    # This version only ever tries zero copies of c\. Finish it\.\n    return match\(rest, text\)\n/;
+    if (!stub.test(starter)) throw new Error('the starter is not the one this scenario edits');
+    await page.click(`${c} [data-run]`);
+    await expectText(page, `${c} [data-out]`, /True True False\nTrue False/);
+    await ticked(page, c, 1);
+    await page.fill(`${c} [data-src]`, starter.replace(stub, '    while text != "" and (c == "." or c == text[0]):\n        text = text[1:]\n    return match(rest, text)\n'));
+    await page.click(`${c} [data-run]`);
+    await expectText(page, `${c} [data-out]`, /True True False\nTrue True/);
+    await expectText(page, `${c} .m-steps li.current .m-why`, /match\('a\*a', 'aaa'\) returned False; expected True/);
+    await ticked(page, c, 1);
+    await page.fill(`${c} [data-src]`, starter.replace(stub, '    if match(rest, text):\n        return True\n    if text != "" and (c == "." or c == text[0]):\n        return match_star(c, rest, text[1:])\n    return False\n'));
+    await page.click(`${c} [data-run]`);
+    await expectText(page, `${c} [data-out]`, /True True False\nTrue True/);
+    await page.locator(`${c} .m-steps li.done >> nth=1`).waitFor({ state: 'attached', timeout: 15000 });
+    await ticked(page, c, 2);
+    await debriefHidden(page, c);
+    await page.click(`${c} [data-measure]`);
+    await expectText(page, `${c} [data-growth-rows]`, /2x the input, [345]\.\dx the work/);
+    await debriefShows(page, c);
+
+    const r = '[data-rxlab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    // An unreadable pattern is refused by name and nothing is shown as a run.
+    await page.fill(`${r} [data-pattern]`, '(a|b)\\1');
+    await page.click(`${r} [data-run]`);
+    await expectText(page, `${r} [data-error]`, /\\1 is a backreference[\s\S]*\(Character 6 of the pattern\.\)/);
+    await expectText(page, `${r} [data-status]`, /Nothing run/);
+    if (await page.locator(`${r} [data-show]`).isVisible()) throw new Error('a run stayed on show after an unreadable pattern');
+    await page.fill(`${r} [data-pattern]`, '(a|b)*c');
+    await page.fill(`${r} [data-text]`, 'abbac');
+    await page.click(`${r} [data-step]`);
+    await expectText(page, `${r} [data-status]`, /Read 0 of 5 characters\. It has a finger on 3 places in the pattern, each a character it could read next: a at 2, b at 4, c at 7\./);
+    if (await page.locator(`${r} [data-error]`).isVisible()) throw new Error('the error stayed up after a good pattern');
+    if (await page.locator(`${r} [data-pview] .on`).count() !== 3) throw new Error('three places in the pattern should be marked');
+    const marked = await page.locator(`${r} [data-pview] .on`).first().evaluate((e) => getComputedStyle(e).borderBottomColor);
+    const plain = await page.locator(`${r} [data-pview] span:not(.on)`).first().evaluate((e) => getComputedStyle(e).borderBottomColor);
+    if (marked === plain) throw new Error('a finger looks the same as no finger: widget styles are not applying');
+    await ticked(page, r, 0);
+    for (let i = 0; i < 4; i++) await page.click(`${r} [data-step]`);
+    await ticked(page, r, 0);
+    await page.click(`${r} [data-step]`);
+    await expectText(page, `${r} [data-status]`, /Read all 5 characters\. It has no finger left on the pattern[\s\S]*so the whole text matches\./);
+    await expectText(page, `${r} [data-work]`, /Following every path at once: \d+ steps\. Backtracking: \d+ steps\. The machine has 6 states\./);
+    await ticked(page, r, 1);
+    // A text it rejects, shown as a rejection.
+    await page.fill(`${r} [data-text]`, 'abca');
+    await page.click(`${r} [data-run]`);
+    await expectText(page, `${r} [data-status]`, /so the text does not match\./);
+    // The slow example: under a million at 16, over at 17, and given up on at 20.
+    await page.fill(`${r} [data-n]`, '16');
+    await page.click(`${r} [data-slow]`);
+    await expectText(page, `${r} [data-work]`, /Following every path at once: 817 steps\. Backtracking: 720,894 steps\./);
+    await ticked(page, r, 1);
+    await page.fill(`${r} [data-n]`, '17');
+    await page.click(`${r} [data-slow]`);
+    await expectText(page, `${r} [data-work]`, /Following every path at once: 919 steps\. Backtracking: 1,507,326 steps\. The machine has 52 states\./);
+    await ticked(page, r, 2);
+    await page.fill(`${r} [data-n]`, '20');
+    await page.click(`${r} [data-slow]`);
+    await expectText(page, `${r} [data-work]`, /Following every path at once: 1,261 steps\. Backtracking: gave up after 5,000,000 steps without an answer\./, 20000);
+    await expectText(page, `${r} [data-status]`, /so the whole text matches\./);
+    await page.fill(`${r} [data-n]`, '99');
+    await page.click(`${r} [data-slow]`);
+    await expectText(page, `${r} [data-error]`, /n has to be a whole number from 1 to 24/);
+
+    // The impossible job. A pattern that is not an attempt is told so; the two attempts are each shown their failure.
+    await page.fill(`${r} [data-attempt]`, '(ab)*');
+    await page.click(`${r} [data-fool]`);
+    await expectText(page, `${r} [data-fshort]`, /does not accept all of ab, aabb and aaabbb/);
+    await ticked(page, r, 2);
+    await page.fill(`${r} [data-attempt]`, 'a*b*');
+    await page.click(`${r} [data-fool]`);
+    await expectText(page, `${r} [data-fwhy]`, /After 1 a and after 2 a's[\s\S]*it accepts both\. So it is wrong about "aab", which it accepts and should reject\./);
+    await ticked(page, r, 3);
+    await debriefHidden(page, r);
+    await page.fill(`${r} [data-attempt]`, 'ab|aabb|aaabbb');
+    await page.press(`${r} [data-attempt]`, 'Enter');
+    await expectText(page, `${r} [data-fshort]`, /Right about all 127 strings of a's and b's up to 6 characters\. It is still wrong somewhere/);
+    await expectText(page, `${r} [data-fwhy]`, /So it is wrong about "aaaabbbb", which it rejects and should accept\./);
+    await debriefShows(page, r);
+    await ticked(page, r, 4);
+  });
+
+  await scenario('limits-a-grammars', '/learn/limits/grammars/', async (page) => {
+    const r = '[data-grlab]';
+    await runCode(page, 0, /aSb\naaSbb\naaaSbbb\naaabbb/);
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const press = (what) => page.click(`${r} [data-${what}]`);
+    const set = async (grammar, text) => { if (grammar !== null) await page.fill(`${r} [data-grammar]`, grammar); await page.fill(`${r} [data-text]`, text); };
+    // Brackets: one tree, drawn as an outline.
+    await press('parse');
+    await expectText(page, `${r} [data-status]`, /^\(\(\)\(\)\) has exactly one tree under this grammar\.$/);
+    await expectText(page, `${r} [data-trees] pre`, /^S\n {3}\(\n {3}S\n/);
+    await ticked(page, r, 1);
+    // A string the grammar cannot make says so, and shows no tree.
+    await set(null, '(()');
+    await press('parse');
+    await expectText(page, `${r} [data-status]`, /has no tree under this grammar/);
+    if (await page.locator(`${r} [data-trees]`).isVisible()) throw new Error('a tree stayed on show for a string with none');
+    // Subtraction as first written: two trees, 3 and 7.
+    await page.selectOption(`${r} [data-preset]`, 'minus');
+    if (await page.locator(`${r} [data-grammar]`).inputValue() !== 'E -> E - E | digit') throw new Error('the preset did not load its grammar');
+    await press('parse');
+    await expectText(page, `${r} [data-status]`, /8-3-2 has 2 different trees under this grammar\. The grammar is ambiguous\./);
+    const captions = (await page.locator(`${r} [data-trees] figcaption`).allInnerTexts()).sort().join(' | ');
+    if (captions !== 'Tree 1, read as arithmetic: 3 | Tree 2, read as arithmetic: 7' && captions !== 'Tree 1, read as arithmetic: 7 | Tree 2, read as arithmetic: 3') throw new Error(`the two trees were captioned: ${captions}`);
+    await ticked(page, r, 2);
+    // Untouched, it fails the check. The right-grouping repair has one tree each and is refused for its answer.
+    await press('check');
+    await expectText(page, `${r} [data-status]`, /Not yet\. 5-5-5 still has 2 trees\./);
+    if (await page.locator(`${r} [data-trees]`).isVisible()) throw new Error('the old trees stayed on show after a check');
+    await set('E -> digit - E | digit', '8-3-2');
+    await press('check');
+    await expectText(page, `${r} [data-status]`, /Not yet\. 8-3-2 has exactly one tree now, and that tree gives 7\.[\s\S]*Your grammar groups from the right\./);
+    await expectText(page, `${r} .m-steps li.current .m-why`, /groups from the right/);
+    await ticked(page, r, 2);
+    // A misspelt name is refused in words, and nothing is checked.
+    await set('E -> E - Digit | digit', '8-3-2');
+    await press('check');
+    await expectText(page, `${r} [data-error]`, /"Digit" in a rule for E is not a name defined by any rule here/);
+    await expectText(page, `${r} [data-status]`, /Nothing checked/);
+    await set('E -> E - digit | digit', '8-3-2');
+    await press('check');
+    await expectText(page, `${r} [data-status]`, /Repaired\. On all 1,023 strings of digits and minus signs up to 9 symbols[\s\S]*up to 24 numbers[\s\S]*not a proof for every length\./);
+    if (await page.locator(`${r} [data-error]`).isVisible()) throw new Error('the error stayed up after a good grammar');
+    await ticked(page, r, 3);
+    await press('parse');
+    await expectText(page, `${r} [data-trees] figcaption`, /^The tree, read as arithmetic: 3$/);
+    // The stack machine on a^n b^n: the trace is a table, and the stack holds the count.
+    await page.selectOption(`${r} [data-preset]`, 'anbn');
+    await press('stack');
+    await expectText(page, `${r} [data-status]`, /aaabbb: accepted in 11 moves\. The stack was at most 5 deep\./);
+    const rows = await page.locator(`${r} [data-moves] tr`).count();
+    if (rows !== 12) throw new Error(`the trace has ${rows} rows, expected 12`);
+    await expectText(page, `${r} [data-moves] tr >> nth=6`, /S b b b\s+bbb/);
+    await ticked(page, r, 4);
+    await set(null, 'aabbb');
+    await press('stack');
+    await expectText(page, `${r} [data-status]`, /aabbb: rejected/);
+    await debriefHidden(page, r);
+    // The repaired grammar stops the machine before it starts.
+    await set('E -> E - digit | digit', '8-3-2');
+    await press('stack');
+    await expectText(page, `${r} [data-status]`, /cannot be built for this grammar\.[\s\S]*two rules fit: E -> E - digit and E -> digit\.[\s\S]*left recursion/);
+    if (await page.locator(`${r} [data-trace]`).isVisible()) throw new Error('the old trace stayed on show for a grammar the machine cannot use');
+    await debriefShows(page, r);
+    await ticked(page, r, 5);
+    await runCode(page, 1, /\{ \{\n\[ \{\[\n\( \{\[\(\n\) \{\[\n\] \{\n\} \nTrue\n\( \(\n\[ \(\[\nFalse/);
+  });
+
+  await scenario('limits-a-turing-machines', '/learn/limits/turing-machines/', async (page) => {
+    const r = '[data-tmlab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const press = (what) => page.click(`${r} [data-${what}]`);
+    const tape = async () => (await page.locator(`${r} [data-tape] .tm-cell`).allInnerTexts()).map((t) => t.trim() || '_').join('');
+    // The tape is on show before anything is pressed, and each Step is one move.
+    await expectText(page, `${r} [data-where]`, /State: right\. Head reading: 1\. Steps taken: 0\./);
+    if (await tape() !== '_1011_') throw new Error(`the tape at the start reads ${await tape()}`);
+    if (await page.locator(`${r} [data-tape] .tm-cell.head`).count() !== 1) throw new Error('exactly one square should be marked as under the head');
+    const head = await page.locator(`${r} [data-tape] .tm-cell.head`).evaluate((e) => getComputedStyle(e).borderTopWidth);
+    if (head !== '3px') throw new Error(`the head square is not drawn heavier (border ${head}): widget styles are not applying`);
+    await press('step');
+    await expectText(page, `${r} [data-status]`, /In state right, reading 1: wrote 1, moved one square right, and went to state right\./);
+    await expectText(page, `${r} [data-where]`, /State: right\. Head reading: 0\. Steps taken: 1\./);
+    await ticked(page, r, 0);
+    await press('run');
+    await expectText(page, `${r} [data-status]`, /Halted and accepted after 8 steps\. It is in the state accept\. The tape reads 1100\./);
+    await ticked(page, r, 1);
+    // All 1s: the missing rule, reported as what it is.
+    await page.fill(`${r} [data-input]`, '111');
+    await press('run');
+    await expectText(page, `${r} [data-status]`, /Halted and rejected after 7 steps\. There is no rule for state carry reading a blank, so it stops and rejects\. The tape reads 000\./);
+    await ticked(page, r, 2);
+    // Unchanged, the machine fails its check. So does the fix that writes the wrong symbol.
+    await press('check');
+    await expectText(page, `${r} [data-verdict]`, /Adding machine: not yet\. On 1 it stops without accepting, leaving 0\./);
+    const broken = await page.locator(`${r} [data-rules]`).inputValue();
+    await page.fill(`${r} [data-rules]`, `${broken}\ncarry _ -> 0 S accept`);
+    await press('check');
+    await expectText(page, `${r} [data-verdict]`, /Adding machine: not yet\. On 1 it accepts and leaves 00 on the tape\. 1 plus one is 10\./);
+    await expectText(page, `${r} .m-steps li.current .m-why`, /1 plus one is 10/);
+    await ticked(page, r, 2);
+    // A malformed rule is refused by line, and the old tape does not stay up as if it were this machine's.
+    await page.fill(`${r} [data-rules]`, `${broken}\ncarry _ -> 1 accept`);
+    await press('run');
+    await expectText(page, `${r} [data-error]`, /Line 8: "carry _ -> 1 accept" is not a rule\. A rule has five parts/);
+    await expectText(page, `${r} [data-status]`, /Nothing run/);
+    if (await page.locator(`${r} [data-tape] .tm-cell`).count() !== 0) throw new Error('a tape stayed on show after unreadable rules');
+    await page.fill(`${r} [data-rules]`, `${broken}\ncarry _ -> 1 S accept`);
+    await press('check');
+    await expectText(page, `${r} [data-verdict]`, /Adding machine: correct\. On all 2,046 binary numbers of up to 10 digits, and on 150 longer ones of up to 40 digits[\s\S]*not a proof for all of them\./);
+    if (await page.locator(`${r} [data-error]`).isVisible()) throw new Error('the error stayed up after good rules');
+    await ticked(page, r, 3);
+    await press('run');
+    await expectText(page, `${r} [data-status]`, /Halted and accepted after 8 steps\.[\s\S]*The tape reads 1000\./);
+    // Two machines that never stop, told apart.
+    await page.selectOption(`${r} [data-preset]`, 'for-ever');
+    await press('run');
+    await expectText(page, `${r} [data-status]`, /Not finished\. The lab stopped it after 10,000 steps\. That is the lab's limit, not an answer: it says nothing about whether the machine would ever halt\. The tape has 10,000 squares in use\./, 20000);
+    await expectText(page, `${r} [data-tape]`, /more to the left/);
+    await ticked(page, r, 4);
+    await page.selectOption(`${r} [data-preset]`, 'back-and-forth');
+    await press('run');
+    await expectText(page, `${r} [data-status]`, /This machine will never halt\. After 2 steps it is in exactly the configuration it was in after 0/);
+    await ticked(page, r, 5);
+    await debriefHidden(page, r);
+    // The job one stack could not do.
+    await page.selectOption(`${r} [data-preset]`, 'anbncn');
+    await press('run');
+    await expectText(page, `${r} [data-status]`, /Halted and accepted after \d+ steps\.[\s\S]*The tape reads XXYYZZ\./);
+    await debriefHidden(page, r);
+    await page.fill(`${r} [data-input]`, 'aabbc');
+    await page.press(`${r} [data-input]`, 'Enter');
+    await expectText(page, `${r} [data-status]`, /Halted and rejected after \d+ steps\. There is no rule for state findc reading a blank/);
+    await debriefShows(page, r);
+    await ticked(page, r, 6);
+    await runCode(page, 0, /\('accept', 8, '1100'\)\n\('accept', 8, '1000'\)/);
+  });
+
+  await scenario('limits-a-lambda-calculus', '/learn/limits/lambda-calculus/', async (page) => {
+    const r = '[data-lmlab]';
+    await runCode(page, 0, /7 15\n6\n\[4, 5, 6\]/);
+    await runCode(page, 1, /2 3 5\n\*\*\*\*\*/);
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const press = (what) => page.click(`${r} [data-${what}]`);
+    const lines = () => page.locator(`${r} [data-steps] li`).allInnerTexts();
+    // Step by step: the first press writes the names out, each later press is one substitution.
+    await press('step');
+    if ((await lines()).join('|') !== '(λb. b (λt. λf. f) (λt. λf. t)) (λt. λf. t)') throw new Error(`NOT TRUE was written out as ${(await lines()).join('|')}`);
+    await ticked(page, r, 0);
+    await press('step');
+    await expectText(page, `${r} [data-status]`, /^1 step so far\.$/);
+    await press('step');
+    await ticked(page, r, 0);
+    await press('step');
+    await expectText(page, `${r} [data-status]`, /Nothing left to rewrite after 3 steps\. That is FALSE\. It is also the numeral 0: the two are the same term\./);
+    if ((await lines()).at(-1) !== 'λt. λf. f' || (await lines()).length !== 4) throw new Error(`the steps of NOT TRUE read ${(await lines()).join(' | ')}`);
+    await ticked(page, r, 1);
+    // A term that cannot be read is refused in words, and the old steps do not stay up.
+    await page.fill(`${r} [data-term]`, 'PLUS 2 +3');
+    await press('run');
+    await expectText(page, `${r} [data-error]`, /"\+" \(character 8\) is not part of a term/);
+    if ((await lines()).length !== 0) throw new Error('steps stayed on show after an unreadable term');
+    await page.fill(`${r} [data-term]`, 'PLUS 2 3');
+    await press('run');
+    await expectText(page, `${r} [data-status]`, /Nothing left to rewrite after 6 steps\. That is the numeral 5: f applied 5 times\./);
+    if (await page.locator(`${r} [data-error]`).isVisible()) throw new Error('the error stayed up after a good term');
+    if ((await lines()).at(-1) !== 'λf. λx. f (f (f (f (f x))))') throw new Error(`PLUS 2 3 ended on ${(await lines()).at(-1)}`);
+    await ticked(page, r, 2);
+    // OMEGA: stopped by the lab, said as that.
+    await page.fill(`${r} [data-term]`, 'OMEGA');
+    await press('run');
+    await expectText(page, `${r} [data-status]`, /Stopped by the lab after 2,000 steps\. That is the lab's limit, not an answer: it says nothing about whether this term would ever finish\./);
+    await expectText(page, `${r} [data-steps]`, /\(1,975 more steps, not listed\)/);
+    await ticked(page, r, 3);
+    // The same term, both ways. Arguments first never returns; outermost first is one step.
+    await page.fill(`${r} [data-term]`, '(\\x. y) OMEGA');
+    await page.check(`${r} [data-order][value="applicative"]`);
+    await press('run');
+    await expectText(page, `${r} [data-status]`, /Stopped by the lab after 2,000 steps/);
+    await ticked(page, r, 3);
+    await page.check(`${r} [data-order][value="normal"]`);
+    await press('run');
+    await expectText(page, `${r} [data-status]`, /^Nothing left to rewrite after 1 step\.$/);
+    if ((await lines()).join('|') !== '(λx. y) ((λx. x x) (λx. x x))|y') throw new Error(`outermost first showed ${(await lines()).join('|')}`);
+    await ticked(page, r, 4);
+    // OR. The box opens on a tempting wrong answer, which is "implies".
+    await press('check');
+    await expectText(page, `${r} [data-overdict]`, /Not yet\. Applied to TRUE and FALSE it gives FALSE\. OR should give TRUE\./);
+    if (await page.locator(`${r} [data-cases] li`).count() !== 4) throw new Error('the four cases of OR were not listed');
+    await expectText(page, `${r} .m-steps li.current .m-why`, /OR should give TRUE/);
+    await page.fill(`${r} [data-or]`, 'OR');
+    await press('check');
+    await expectText(page, `${r} [data-oerror]`, /OR is the term you are being asked to write/);
+    if (await page.locator(`${r} [data-cases]`).isVisible()) throw new Error('the old cases stayed on show after an unreadable term');
+    await debriefHidden(page, r);
+    await page.fill(`${r} [data-or]`, '\\a b. a TRUE b');
+    await page.press(`${r} [data-or]`, 'Enter');
+    await expectText(page, `${r} [data-overdict]`, /Your OR is correct\. Applied to all four pairs of TRUE and FALSE it gives what OR should\./);
+    await expectText(page, `${r} [data-cases]`, /TRUE, TRUE: gives TRUE\. Right\.[\s\S]*FALSE, FALSE: gives FALSE\. Right\./);
+    await debriefShows(page, r);
+    await ticked(page, r, 5);
+    // The names list is there for whoever opens it.
+    await page.click(`${r} .lm-names summary`);
+    await expectText(page, `${r} .lm-names dl`, /PLUS\s+λm\. λn\. λf\. λx\. m f \(n f x\)/);
+  });
+}
+
+// ---- limits: undecidability, hard problems and information (writer limits-b)
+// Each lab is driven as a learner would drive it, and judged on what is on screen.
+// Every number asserted here is computed again in tests/limits-b-*.test.ts.
+{
+  const ticks = async (page, r, n) => {
+    const got = await page.locator(`${r} .m-steps li.done`).count();
+    if (got !== n) throw new Error(`${r}: ${got} mission steps ticked, expected ${n}`);
+  };
+  const finished = async (page, r, n) => {
+    await page.locator(`${r} .m-debrief`).waitFor({ state: 'visible', timeout: 15000 });
+    await ticks(page, r, n);
+  };
+  const notFinished = async (page, r) => { if (await page.locator(`${r} .m-debrief`).isVisible()) throw new Error(`${r}: mission finished too early`); };
+  const runCode = async (page, nth, re) => {
+    const lab = page.locator('[data-codelab]').nth(nth);
+    await lab.scrollIntoViewIfNeeded();
+    await lab.locator('[data-run]').click();
+    await expectText(page, `[data-codelab] >> nth=${nth} >> [data-out]`, re);
+  };
+  const count = async (page, sel, n, what) => { const got = await page.locator(sel).count(); if (got !== n) throw new Error(`${what}: ${got}, expected ${n}`); };
+
+  await scenario('limits-b-halting', '/learn/limits/halting/', async (page) => {
+    await runCode(page, 0, /^\(1, 1, 3\)\n\(-1, -1, 2\)\n42\n/);
+    await runCode(page, 1, /^checker says it halts: False\nwhat it did: stopped\n/);
+    const r = '[data-haltlab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    await ticks(page, r, 0);
+    // 1. Running: "halted" is a fact, "still running" is said to be no more than that.
+    await page.click(`${r} [data-run]`);
+    await expectText(page, `${r} [data-ran]`, /^Halted after 111 steps\.$/);
+    await ticks(page, r, 1);
+    await page.selectOption(`${r} [data-program]`, 'power');
+    await page.selectOption(`${r} [data-input]`, '20');
+    await page.click(`${r} [data-run]`);
+    await expectText(page, `${r} [data-ran]`, /^Still running after 1,000 steps, and the page stopped watching\. Either it needs more than 1,000 steps or it never stops\. A run cannot tell you which\.$/);
+    await ticks(page, r, 2);
+    await page.selectOption(`${r} [data-limit]`, '2000000');
+    await page.click(`${r} [data-run]`);
+    await expectText(page, `${r} [data-ran]`, /^Halted after 1,048,576 steps\.$/);
+    await ticks(page, r, 3);
+    // A loop with no exit, run for two million steps: the run line still claims only "still running".
+    await page.selectOption(`${r} [data-program]`, 'forever');
+    await page.click(`${r} [data-run]`);
+    const ran = await expectText(page, `${r} [data-ran]`, /^Still running after 2,000,000 steps/);
+    if (/never halts|loops forever/.test(ran)) throw new Error('a run that hit its limit was reported as never halting');
+    // 2. A checker's answers beside what is true.
+    await page.selectOption(`${r} [data-checker]`, 'run1000-loops');
+    await expectText(page, `${r} [data-case="power:20"]`, /loops\s+halts after 1,048,576 steps\s+wrong/);
+    await expectText(page, `${r} [data-case="forever:1"]`, /loops\s+never halts: the loop has no exit[^\n]*\s+right/);
+    await expectText(page, `${r} [data-score]`, /^Wrong on 4 of these 14\.$/);
+    await ticks(page, r, 4);
+    // 3. The contrary program. The run is refused until the checker's answer is on record.
+    await expectText(page, `${r} [data-contrary]`, /if run_for_1000_steps_else_say_loops\(program, program\) == "halts":\n\s+while True:/);
+    await page.click(`${r} [data-duel]`);
+    await expectText(page, `${r} [data-result]`, /^Ask the checker first/);
+    await ticks(page, r, 4);
+    const beat = async (id, asked, result) => {
+      await page.selectOption(`${r} [data-checker]`, id);
+      await page.click(`${r} [data-ask]`);
+      await expectText(page, `${r} [data-asked]`, asked);
+      await page.click(`${r} [data-duel]`);
+      await expectText(page, `${r} [data-result]`, result);
+    };
+    await beat('run1000-loops', /the checker says: loops\.$/, /^The checker said "loops"\. Then the page ran contrary\(contrary\): it halted after 1,004 steps\. The checker was wrong\.$/);
+    await ticks(page, r, 5);
+    await beat('run100-loops', /the checker says: loops\.$/, /it halted after 104 steps\. The checker was wrong\.$/);
+    await ticks(page, r, 6);
+    await notFinished(page, r);
+    await beat('yes', /the checker says: halts\.$/, /it was still running after 100,000 steps, sitting in "while True: pass"\. That loop has no exit, so here the page can say more than "still running": it never halts\. The checker was wrong\.$/);
+    await beat('no', /says: loops\.$/, /it halted after 3 steps\. The checker was wrong\.$/);
+    await beat('text', /says: loops\.$/, /it halted after 3 steps\. The checker was wrong\.$/);
+    // Only the six cells on the diagonal are filled so far, and all six say wrong.
+    await count(page, `${r} [data-grid] td.lb-wrong`, 5, 'diagonal cells marked wrong after five duels');
+    await count(page, `${r} [data-grid] td.lb-right`, 0, 'cells marked right before the table was filled');
+    await beat('run1000-halts', /says: halts\.$/, /it never halts\. The checker was wrong\.$/);
+    await finished(page, r, 7);
+    await page.click(`${r} [data-fill]`);
+    await count(page, `${r} [data-grid] td.lb-wrong`, 15, 'cells marked wrong in the full table');
+    await count(page, `${r} [data-grid] td.lb-right`, 21, 'cells marked right in the full table');
+    for (let i = 1; i <= 6; i++) {
+      const cell = (await page.locator(`${r} [data-grid] tr:nth-child(${i}) td:nth-of-type(${i})`).innerText()).trim();
+      if (cell !== 'wrong') throw new Error(`checker ${i} against its own contrary reads "${cell}"`);
+    }
+  });
+
+  await scenario('limits-b-colouring', '/learn/limits/p-vs-np/', async (page) => {
+    await runCode(page, 0, /\n97 digits\n4950 pairs to look up when checking one list\n/);
+    await runCode(page, 1, /^\(276, 6, 2187\)\n\(None, 0, 128\)\n/);
+    const r = '[data-colourlab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const status = (re) => expectText(page, `${r} [data-status]`, re);
+    // Each press moves an exam one colour on: blank, red, green, blue, (yellow), blank.
+    const paint = async (graph, presses) => {
+      for (const [i, n] of presses.entries()) for (let k = 0; k < n; k++) await page.click(`${r} [data-stage="${graph}"] [data-node="${i}"]`);
+    };
+    await status(/^Checked all 12 lines: none clash so far\. 7 of 7 exams have no colour yet\.$/);
+    await ticks(page, r, 0);
+    await paint('seven', [1, 2, 3, 2, 3, 2, 2]);
+    await status(/^Checked all 12 lines: 2 clash: F-G \(both green\), G-B \(both green\)\. Every exam has a colour\.$/);
+    await count(page, `${r} [data-stage="seven"] line.clash`, 2, 'lines drawn as clashing');
+    // The search finds a colouring. That is not the learner colouring it.
+    await page.click(`${r} [data-search]`);
+    await expectText(page, `${r} [data-found]`, /The first that works was number 276 of 2,187: A blue, B green, C red, D green, E red, F green, G red\. Carrying on through all 2,187, 6 work\.$/);
+    await ticks(page, r, 0);
+    await paint('seven', [0, 0, 0, 0, 0, 0, 1]);
+    await status(/^Checked all 12 lines: none clash, and every exam has a colour\. This colouring works\. Checking it took 12 comparisons\.$/);
+    await count(page, `${r} [data-stage="seven"] line.clash`, 0, 'lines drawn as clashing once fixed');
+    await ticks(page, r, 2);
+    await page.selectOption(`${r} [data-graph]`, 'twelve');
+    if (await page.locator(`${r} [data-stage="seven"]`).isVisible()) throw new Error('the first timetable is still shown after choosing another');
+    await paint('twelve', Array.from({ length: 12 }, (_, i) => (i % 3) + 1));
+    await status(/This colouring works\. Checking it took 24 comparisons\.$/);
+    await ticks(page, r, 3);
+    // Twelve exams in four colours is refused in words, with no error thrown at the console.
+    await page.selectOption(`${r} [data-k]`, '4');
+    await page.click(`${r} [data-search]`);
+    await expectText(page, `${r} [data-found]`, /^16,777,216 colourings is more than this page will try\./);
+    await page.selectOption(`${r} [data-graph]`, 'grotzsch');
+    await page.selectOption(`${r} [data-k]`, '3');
+    await page.click(`${r} [data-search]`);
+    await expectText(page, `${r} [data-found]`, /^Tried all 177,147 colourings with 3 colours\. None works\./);
+    await ticks(page, r, 4);
+    await notFinished(page, r);
+    await page.selectOption(`${r} [data-k]`, '4');
+    await paint('grotzsch', [1, 2, 1, 2, 3, 4, 4, 4, 4, 4, 1]);
+    await status(/This colouring works\. Checking it took 20 comparisons\.$/);
+    const label = await page.locator(`${r} [data-stage="grotzsch"] [data-node="5"]`).getAttribute('aria-label');
+    if (label !== 'Exam F: yellow. Press to change.') throw new Error(`exam F is labelled "${label}"`);
+    await finished(page, r, 5);
+  });
+
+  await scenario('limits-b-round-trip', '/learn/limits/coping-with-hard-problems/', async (page) => {
+    await runCode(page, 0, /^5 True\n7 False\n/);
+    await runCode(page, 1, /^3 colours: False after 1416 tries, out of 177147 colourings\n4 colours: True after 22 tries, out of 4194304 colourings\n/);
+    const r = '[data-tourlab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const said = (re) => expectText(page, `${r} [data-said]`, re);
+    const row = (id, re) => expectText(page, `${r} [data-row="${id}"]`, re);
+    const press = (id) => page.click(`${r} [data-do="${id}"]`);
+    const drawnPoints = async () => ((await page.locator(`${r} .tl-trip`).getAttribute('points')) ?? '').trim().split(/\s+/).filter(Boolean).length;
+    await row('every', /not run/);
+    if (await drawnPoints() !== 0) throw new Error('a trip is drawn before anything was run');
+    await press('every');
+    await said(/^Tried all 5,040 orderings that start at A\. The shortest trip is 276\.$/);
+    await row('every', /276 \(the best\)\s+5,040 orderings tried/);
+    await ticks(page, r, 1);
+    await press('bound');
+    await said(/^Branch and bound looked at 46 partial trips and proved the shortest is 276\.$/);
+    await row('bound', /276 \(the best\)\s+46 partial trips looked at/);
+    if (await drawnPoints() !== 8) throw new Error('the trip drawn does not pass through 8 towns');
+    await expectText(page, `${r} [data-desc]`, /^8 towns\. A leg costs the straight-line distance, rounded up to a whole number\. Trip on screen, length 276: A → /);
+    await ticks(page, r, 2);
+    // From town A nearest neighbour happens to find the best trip, and 2-opt has nothing to improve.
+    await press('nearest');
+    await said(/^From A, always going to the nearest town not yet visited, the trip is 276\.$/);
+    await press('twoopt');
+    await said(/^2-opt found no swap that shortens the trip on screen\. It stays at 276\. That does not make it the best\.$/);
+    await ticks(page, r, 2);
+    await page.selectOption(`${r} [data-start]`, '6');
+    await press('nearest');
+    await said(/^From G, always going to the nearest town not yet visited, the trip is 390\.$/);
+    await row('nearest', /390 \(41% over the best\)/);
+    await ticks(page, r, 3);
+    await press('twoopt');
+    await said(/^2-opt shortened the trip on screen from 390 to 276, and stopped when no single swap helped\.$/);
+    await ticks(page, r, 4);
+    // 14 towns: nothing to improve yet, every ordering refused, and the two methods that still work.
+    await page.selectOption(`${r} [data-layout]`, 'fourteen');
+    await said(/^Nothing run yet on this layout\.$/);
+    await press('twoopt');
+    await said(/^There is no trip on screen to improve: run nearest neighbour first\.$/);
+    await press('tree');
+    await said(/^The cheapest tree joining all the towns weighs 332\. Walking round it and skipping repeats gives a trip of 535\. The best trip is at least 332 and this one is at most 664, so it is within twice the best whatever the best is\.$/);
+    await press('bound');
+    await said(/looked at 2,572 partial trips and proved the shortest is 390\.$/);
+    await row('tree', /535 \(37% over the best\)/);
+    await ticks(page, r, 4);
+    await press('every');
+    await said(/^14 towns have 6,227,020,800 orderings\. This page stops at 10 towns \(362,880 orderings\)\.$/);
+    await row('every', /refused/);
+    await ticks(page, r, 5);
+    await notFinished(page, r);
+    // The two road maps in disguise.
+    await page.selectOption(`${r} [data-layout]`, 'wheel');
+    await count(page, `${r} .tl-road`, 15, 'roads drawn on the first road map');
+    await press('bound');
+    await said(/The best trip costs 10, which is the number of towns, so every leg is a road: this map has a round trip along its roads\.$/);
+    await page.selectOption(`${r} [data-layout]`, 'petersen');
+    await expectText(page, `${r} [data-desc]`, /^10 towns\. The thin lines are the 15 roads: a leg along a road costs 1, and any other leg costs 2\. No trip drawn yet\.$/);
+    await press('bound');
+    await said(/The best trip costs 11, more than the 10 towns, so at least one leg is not a road: this map has no round trip along its roads\.$/);
+    await finished(page, r, 6);
+  });
+
+  await scenario('limits-b-surprise', '/learn/limits/information/', async (page) => {
+    await runCode(page, 0, /^4 4 4\.0\n1 15 8\.4375\n/);
+    await runCode(page, 1, /surprise 3 bits\nentropy 1\.75 bits\n/);
+    const r = '[data-surpriselab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const game = (re) => expectText(page, `${r} [data-game]`, re);
+    const ask = async (m) => { await page.selectOption(`${r} [data-m]`, String(m)); await page.click(`${r} [data-ask]`); };
+    await game(/^16 numbers still possible: 1 to 16\. Bits collected so far: 0\.00 of the 4 that one number in 16 holds\.$/);
+    await expectText(page, `${r} [data-preview]`, /"yes" would leave 1 and "no" would leave 15\. On average over both answers, this question is worth 0\.337 bits\.$/);
+    // Round 1 hides 11. Two lopsided questions find it by luck, and luck must not tick "halve every time".
+    await ask(10);
+    await expectText(page, `${r} [data-log] li >> nth=0`, /^Is it 10 or less\? No\. 16 possible became 6: 1\.42 bits from this answer\. The question was worth 0\.95 bits on average\.$/);
+    await ask(11);
+    await game(/^Found it: 11, in 2 questions\. The bits you collected add up to 4\.00/);
+    await count(page, `${r} [data-nums] li.out`, 15, 'numbers marked as ruled out');
+    await count(page, `${r} [data-nums] li.found`, 1, 'numbers marked as found');
+    if (!await page.locator(`${r} [data-ask]`).isDisabled()) throw new Error('Ask is still offered after the number was found');
+    await ticks(page, r, 0);
+    // Round 2 hides 12. Halving finds it in exactly four questions, each worth one bit.
+    await page.click(`${r} [data-new]`);
+    await count(page, `${r} [data-log] li`, 0, 'log lines left over from the last round');
+    for (const m of [8, 12, 10, 11]) await ask(m);
+    await game(/^Found it: 12, in 4 questions\./);
+    for (let i = 0; i < 4; i++) await expectText(page, `${r} [data-log] li >> nth=${i}`, /: 1\.00 bits from this answer\. The question was worth 1\.00 bits on average\.$/);
+    await ticks(page, r, 1);
+    await page.click(`${r} [data-new]`);
+    await ask(1);
+    await expectText(page, `${r} [data-log] li >> nth=0`, /The question was worth 0\.34 bits on average\.$/);
+    await ticks(page, r, 2);
+    // The bench. A fair coin to begin with.
+    const out = (re) => expectText(page, `${r} [data-out="entropy"]`, re);
+    const set = async (w) => { for (const [i, v] of w.entries()) await page.fill(`${r} [data-w="${i}"]`, String(v)); };
+    await out(/^1\.000 bits$/);
+    await set([9, 1, 0, 0]);
+    await out(/^0\.469 bits$/);
+    await expectText(page, `${r} [data-row="A"]`, /9\/10\s+0\.152\s+0\.137/);
+    await expectText(page, `${r} [data-row="C"]`, /0\s+never happens\s+0\.000/);
+    await ticks(page, r, 3);
+    // What the boxes cannot hold is refused in words, and the table keeps its last good values.
+    await page.fill(`${r} [data-w="0"]`, '20');
+    await expectText(page, `${r} [data-facts]`, /^Weights are whole numbers from 0 to 16\. The table still shows the last weights that worked\.$/);
+    await out(/^0\.469 bits$/);
+    await page.fill(`${r} [data-w="0"]`, '');
+    await expectText(page, `${r} [data-facts]`, /^Weights are whole numbers from 0 to 16\. The table still shows the last weights that worked\.$/);
+    await set([7, 7, 7, 7]);
+    await out(/^2\.000 bits$/);
+    await expectText(page, `${r} [data-facts]`, /The most 4 outcomes can carry is 2\.000 bits, when they are equally likely, as these are\. Asking "is it the likeliest\? the next likeliest\?" takes 2\.250 questions on average\./);
+    await ticks(page, r, 4);
+    await notFinished(page, r);
+    await set([8, 4, 2, 2]);
+    await out(/^1\.750 bits$/);
+    await expectText(page, `${r} [data-facts]`, /takes 1\.750 questions on average\. Halving the list of outcomes each time takes 2\. Neither can average under the entropy, 1\.750\.$/);
+    await finished(page, r, 5);
+    await page.selectOption(`${r} [data-preset]`, 'four');
+    await out(/^2\.000 bits$/);
+    if (await page.locator(`${r} [data-w="3"]`).inputValue() !== '1') throw new Error('choosing a preset did not fill the boxes');
+    // Three outcomes cannot be halved every time. The page once printed "takes 2" for them as if that were the cost.
+    await set([5, 2, 1, 0]);
+    await expectText(page, `${r} [data-facts]`, /^3 outcomes can happen\. .* Halving the list of outcomes each time takes up to 2: 3 outcomes can't be split into equal halves every time, so some are found sooner\. Neither can average under the entropy, 1\.299\.$/);
+    await set([0, 0, 0, 0]);
+    await expectText(page, `${r} [data-facts]`, /^At least one outcome needs a weight above 0\. The table still shows the last weights that worked\.$/);
+  });
+
+  await scenario('limits-b-code-bench', '/learn/limits/compression/', async (page) => {
+    await runCode(page, 0, /^20 characters: 49 bits\n16 characters: 48 bits\n16 characters: 16 bits\n/);
+    await runCode(page, 1, /^4096 files of 12 bits, and 4095 files shorter than that\n[\s\S]*at least 8 bits shorter: room for 31 of the 4096\n/);
+    const r = '[data-hufflab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const said = (re) => expectText(page, `${r} [data-said]`, re);
+    const out = (k, re) => expectText(page, `${r} [data-out="${k}"]`, re);
+    const merge = async (a, b) => {
+      await page.click(`${r} [data-id="${a}"]`);
+      await page.click(`${r} [data-id="${b}"]`);
+      if (await page.locator(`${r} [data-id="${a}"]`).getAttribute('aria-pressed') !== 'true') throw new Error(`node ${a} does not read as selected`);
+      await page.click(`${r} [data-merge]`);
+    };
+    await count(page, `${r} [data-forest] button`, 6, 'nodes on the bench to begin with');
+    await out('yours', /^not finished$/); await out('best', /^49$/); await out('fixed', /^60$/); await out('bytes', /^160$/); await out('floor', /^48\.2$/);
+    // The floor's row says what it is a floor for: a code for the whole text can go under this figure.
+    await expectText(page, `${r} tr:has([data-out="floor"]) th`, /^The entropy floor for one code per character$/);
+    if (!await page.locator(`${r} [data-merge]`).isDisabled()) throw new Error('Merge is offered with nothing selected');
+    // Heaviest first: a working code, and a longer one.
+    await merge(0, 1);
+    await said(/^Merged weights 6 and 4 into 10\. They were not the two lightest: something lighter was left waiting\.$/);
+    await merge(6, 2); await merge(7, 3); await merge(8, 4); await merge(9, 5);
+    await said(/The tree is finished: 80 bits, and the best possible is 49\.$/);
+    await out('yours', /^80$/);
+    await expectText(page, `${r} [data-encoded]`, /^[01]{80} decodes, with no separators, back to "she sells sea shells"\.$/);
+    await ticks(page, r, 1);
+    await page.click(`${r} [data-undo]`);
+    await count(page, `${r} [data-forest] button`, 2, 'nodes after one undo');
+    await out('yours', /^not finished$/);
+    if (await page.locator(`${r} [data-codes-table]`).isVisible()) throw new Error('the code table is shown for an unfinished tree');
+    await page.click(`${r} [data-reset]`);
+    await count(page, `${r} [data-forest] button`, 6, 'nodes after starting again');
+    // Lightest first: a with h, that with the space, e with l, s with the three, and the last two.
+    await merge(5, 4);
+    await said(/^Merged weights 1 and 2 into 3\. They were the two lightest on the bench\.$/);
+    await merge(6, 3); await merge(1, 2); await merge(0, 7); await merge(8, 9);
+    await said(/The tree is finished: 49 bits, and the best possible is 49\. No code of this kind can beat yours\.$/);
+    await expectText(page, `${r} [data-codes] tr >> nth=0`, /^s\s+6\s+[01]{2}\s+12$/);
+    await ticks(page, r, 2);
+    await page.selectOption(`${r} [data-preset]`, 'flat');
+    await count(page, `${r} [data-forest] button`, 8, 'nodes for the flat text');
+    for (const [a, b] of [[0, 1], [2, 3], [4, 5], [6, 7], [8, 9], [10, 11], [12, 13]]) await merge(a, b);
+    await out('yours', /^48$/); await out('fixed', /^48$/); await out('floor', /^48\.0$/);
+    await ticks(page, r, 3);
+    // A text with one kind of character is refused in words, and the bench keeps what it had.
+    await page.selectOption(`${r} [data-preset]`, 'own');
+    await page.fill(`${r} [data-own]`, 'aaaa');
+    await page.click(`${r} [data-load]`);
+    await said(/^The text needs at least two different characters, or there is nothing to tell apart\.$/);
+    await expectText(page, `${r} [data-text]`, /^The text: "abcdefghabcdefgh"/);
+    await page.fill(`${r} [data-own]`, 'a banana bandana');
+    await page.click(`${r} [data-load]`);
+    await expectText(page, `${r} [data-text]`, /^The text: "a banana bandana" \(16 characters/);
+    // The squeezer.
+    const squeeze = async (bits) => { await page.fill(`${r} [data-file]`, bits); await page.click(`${r} [data-squeeze]`); };
+    await squeeze('0101');
+    await expectText(page, `${r} [data-squeezed]`, /^Type exactly 12 bits: you have 4\.$/);
+    await squeeze('000000000000');
+    await expectText(page, `${r} [data-squeezed]`, /^000000000000 \(12 bits\) became 0000101 \(7 bits\): 5 bits shorter\. Undone, it gives back 000000000000\.$/);
+    await ticks(page, r, 3);
+    await squeeze('010101010101');
+    await expectText(page, `${r} [data-squeezed]`, /\(37 bits\): 25 bits longer\. Undone, it gives back 010101010101\.$/);
+    await ticks(page, r, 4);
+    await notFinished(page, r);
+    await page.click(`${r} [data-all]`);
+    await expectText(page, `${r} [data-tally]`, /^All 4,096 files of 12 bits: 98 came out shorter, 0 the same length, 3,998 longer\. The shortest output was 7 bits, the longest 37, and the average 20\.6\. There are only 4,095 files shorter than 12 bits in existence/);
+    await finished(page, r, 5);
+  });
+}
+
 await browser.close();
 server?.kill();
 

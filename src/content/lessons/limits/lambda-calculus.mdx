@@ -1,0 +1,220 @@
+---
+title: Computing with nothing but functions
+summary: In December 2020 Excel gained one new function, and researchers behind it wrote that the spreadsheet had become Turing-complete. That function is a 1930s idea called lambda. Add two and three with no numbers, make a choice with no if, and see why the order you work in can decide whether you ever finish.
+minutes: 25
+xp: 65
+tiers: [browser]
+builds_on: [limits/turing-machines]
+sources:
+  - title: Andy Gordon and Simon Peyton Jones, Microsoft Research - LAMBDA, The ultimate Excel worksheet function (25 January 2021; archived copy)
+    url: https://web.archive.org/web/20231226051735/https://www.microsoft.com/en-us/research/blog/lambda-the-ultimatae-excel-worksheet-function/
+  - title: Stanford Encyclopedia of Philosophy - The Lambda Calculus (Alama and Korbmacher; revised July 2023)
+    url: https://plato.stanford.edu/entries/lambda-calculus/
+  - title: Stanford Encyclopedia of Philosophy - The Church-Turing Thesis (Copeland; revised December 2023)
+    url: https://plato.stanford.edu/entries/church-turing/
+  - title: Python documentation - Expressions (Lambdas, and Calls)
+    url: https://docs.python.org/3/reference/expressions.html
+---
+
+In December 2020, Microsoft announced a new function for Excel. It was called LAMBDA, and it let people define their own functions in Excel's formula language. A month later two of the researchers behind it, Andy Gordon and Simon Peyton Jones, wrote about what it meant: "With LAMBDA, Excel has become Turing-complete. You can now, in principle, write any computation in the Excel formula language."
+
+**Turing-complete** means able to compute whatever a Turing machine can, given enough memory. By [the last lesson's](/learn/limits/turing-machines/) thesis, that's everything that can be computed at all. It's a large claim for one new function.
+
+The name wasn't Microsoft's. The same article speaks of "Church's lambda notation": Alonzo Church, the man who named the Turing machine. In the 1930s, at the same time as Turing and independently of him, Church gave his own answer to the question of what can be computed. There's no tape in it, no head and no states. There are only functions. The Stanford Encyclopedia of Philosophy describes it as "at heart, a simple notation for functions and application."
+
+It's called the **lambda calculus**, and this lesson builds arithmetic and logic out of it from nothing.
+
+## Three kinds of thing, and one rule
+
+Everything you can write in the lambda calculus is a **term**, and there are only three kinds.
+
+- A **variable**: a name, such as `x`.
+- A **function**: `λx. body`. Read it as "the function that takes `x` and gives back `body`". The `λ` is the Greek letter lambda.
+- An **application**: two terms side by side, `f a`, meaning "give `a` to `f`".
+
+Python has the same idea, spelled out. Its documentation says "Lambda expressions (sometimes called lambda forms) are used to create anonymous functions." Where the calculus writes `λx. x`, Python writes `lambda x: x`.
+
+There is one rule for computing. When a function is applied to an argument, replace the application by the function's body, with the argument put in wherever the variable stood:
+
+```text
+(λx. x) y            becomes   y
+(λx. f x x) a        becomes   f a a
+(λx. λy. x) a        becomes   λy. a
+```
+
+That's all. There are no numbers, no `if`, no loops, and nothing else to learn about how it works. The rule is called **beta reduction**, and a term with nowhere left to apply it is in **normal form**: it's finished.
+
+The third line shows something worth noticing. Functions here take exactly one argument, and that isn't a restriction. A function of two arguments is written as a function that takes the first and gives back a function waiting for the second. This is called **currying**. Here it is in Python:
+
+<CodeLab code={`add = lambda a: lambda b: a + b
+
+add_three = add(3)
+print(add_three(4), add(10)(5))
+
+twice = lambda f: lambda x: f(f(x))
+print(twice(add_three)(0))
+print(list(map(add_three, [1, 2, 3])))
+`} />
+
+Two ideas from everyday programming are already here. `add_three` is a function that was made by another function and still remembers the 3 it was made with: that's a **closure**. And `twice` and `map` take a function as their argument: a function that takes or returns functions is called a **higher-order function**.
+
+## A choice, with no if
+
+Python's `add` cheated: it used `+` and numbers. The calculus has neither. It has to build them, and it starts with true and false.
+
+What is a truth value **for**? It's for choosing between two things. So let a truth value be a function that does the choosing:
+
+```text
+TRUE   =  λt. λf. t        takes two things, keeps the first
+FALSE  =  λt. λf. f        takes two things, keeps the second
+```
+
+Now "if `c` then `p` else `q`" needs no special machinery. It's `c p q`: hand both to `c`, and `c` picks. And the logic of [the logic lesson](/learn/math/logic/) can be written as terms:
+
+```text
+NOT  =  λb. b FALSE TRUE       if b then FALSE else TRUE
+AND  =  λa. λb. a b FALSE      if a then b else FALSE
+```
+
+These names are shorthand for us. The calculus has no names, only the terms they stand for.
+
+## Counting, with no numbers
+
+What is a number for? One answer: for doing something that many times. So let the number 3 be the function that takes `f` and `x`, and applies `f` to `x` three times.
+
+```text
+0  =  λf. λx. x
+1  =  λf. λx. f x
+2  =  λf. λx. f (f x)
+3  =  λf. λx. f (f (f x))
+```
+
+These are the **Church numerals**. Adding one means applying `f` once more, and adding `m` to `n` means doing `f` first `n` times and then `m` times more:
+
+```text
+SUCC  =  λn. λf. λx. f (n f x)
+PLUS  =  λm. λn. λf. λx. m f (n f x)
+```
+
+The same definitions run in Python, with a helper at the end to turn a numeral back into something you can read:
+
+<CodeLab code={`zero = lambda f: lambda x: x
+succ = lambda n: lambda f: lambda x: f(n(f)(x))
+plus = lambda m: lambda n: lambda f: lambda x: m(f)(n(f)(x))
+
+two = succ(succ(zero))
+three = succ(two)
+five = plus(two)(three)
+
+to_int = lambda n: n(lambda k: k + 1)(0)
+print(to_int(two), to_int(three), to_int(five))
+print(five(lambda s: s + "*")(""))
+`} />
+
+Only `to_int` and the last line use anything of Python's beyond functions. `five` itself is functions all the way down, and it will do anything five times: add one, or stick on a star.
+
+## Try it
+
+The lab rewrites a term one step at a time, by the one rule. It knows the names above and a few more, and writes each out in full before it starts.
+
+<LambdaLab />
+
+<Callout kind="trap">
+"Put the argument where the variable was" hides one trap. Take `(λx. λy. x) y`: a function that keeps its first argument and ignores its second, handed a `y`. Substitute carelessly and you get `λy. y`, which returns whatever it's given: a different function. The `y` that was passed in has been **captured** by an inner function that happened to use the same name. The fix is to rename the inner variable first, which changes nothing about what it means: the lab gives `λy1. y`. Tools that rewrite programs, from compilers to find-and-replace on source code, have the same trap to avoid.
+</Callout>
+
+## The order can decide whether you finish
+
+A term can have several places where the rule applies at once. Which do you do first?
+
+For the answer, it doesn't matter. The encyclopedia states the result, the Church-Rosser theorem, as: "no matter how we diverge" from a term by reductions, "we can always converge again to a common term." So a term can't have two different finished forms, apart from the names of its variables.
+
+For **getting** an answer, it matters a great deal. Here is a term that rewrites to itself:
+
+```text
+OMEGA  =  (λx. x x) (λx. x x)
+```
+
+Apply the rule and you get the same term back, for ever. Now look at `(λx. y) OMEGA`. The function ignores its argument and returns `y`. There are two ways to go:
+
+- **Outermost first.** Apply the outer function straight away. The argument is thrown away unread, and the answer is `y` in one step.
+- **Arguments first.** Work out the argument before passing it in. The argument is `OMEGA`, so you never finish.
+
+The first order is the safe one. The encyclopedia: "The leftmost strategy, whereby we always choose to reduce the leftmost β-redex", meaning the leftmost place the rule applies, "is normalizing". In plain words: if a term has a finished form at all, that order will find it.
+
+Programming languages make this choice too. Python works out arguments first. Its documentation says so: "All argument expressions are evaluated before the call is attempted." That's usually cheaper, since an argument used three times is worked out once. Leaving an argument alone until it's needed is called **lazy evaluation**. Python's `and` and `or` do a little of it: they skip their second half when the first has settled the answer.
+
+## Nothing ever changes
+
+Look at what the calculus doesn't have. No variable is ever assigned a new value. Nothing is stored, printed or overwritten. A function's result depends on its argument and on nothing else, so the same term always has the same meaning, wherever it appears and however many times it's worked out.
+
+Programming in that style, with functions that only compute a result and values that are never modified once made, is called **functional programming**. A function that changes nothing outside itself is said to have no **side effects**, and data that can't be modified is **immutable**. The pay-off is the one [the sets and functions lesson](/learn/math/sets-and-functions/) pointed at: when a function really is a function, you can replace a call by its result, save an answer and reuse it, or work out two parts at the same moment, and nothing can go wrong.
+
+## As powerful as the tape
+
+Church proposed that the functions definable in his calculus were exactly the ones that could be calculated by following rules. Turing learned of that proposal while preparing his own paper for publication. The encyclopedia's article on the Church-Turing thesis tells what he did: he "quickly established that the concept of λ-definability and his concept of computability are equivalent".
+
+So the tape machine and the calculus of functions compute exactly the same things. Two people started from pictures that have nothing in common, a clerk with a strip of paper and a notation for functions, and reached the same boundary. That agreement is a large part of the evidence for the thesis.
+
+It's also why the Excel article could make its claim. Its authors list what makes their LAMBDA the real thing: "you can define the Church numerals; lambdas can return lambdas, so you can do currying", and you can write functions that call themselves. By the thesis, a system that can do those things can compute anything computable. And a system that can do that has inherited the Turing machine's problem as well as its power: `OMEGA` is the calculus's machine that never halts.
+
+<Callout kind="real">
+Real languages don't compute this way. A Church numeral for a million has a million `f`s in it, and real functional languages use the machine's own numbers. Python's `lambda` isn't the pure calculus either: it sits in a language with numbers, assignment and statements, and Python evaluates arguments first. The lab has its limits too. It stops after 2,000 steps or when a term passes 20,000 symbols, and says that it stopped, which is different from saying the term has no answer. It lists only the first steps of a long run. And its "arguments first" is one of several orders that go by similar names: it rewrites inside function bodies as well, which a real language's evaluator doesn't do until the function is called.
+</Callout>
+
+<GoDeeper title="Recursion without names, pairs, and the rules' proper names">
+A function in the calculus has no name, so it can't call itself by name. Recursion still works, by a term that hands a function to itself:
+
+```text
+Y  =  λf. (λx. f (x x)) (λx. f (x x))
+```
+
+The encyclopedia calls it "Curry's paradoxical combinator". `Y g` rewrites to `g (Y g)`, in effect: `g` gets, as its argument, the means to run itself again. In the lab, `Y (λr. λn. ISZERO n 1 (MULT n (r (PRED n)))) 3` is the factorial of 3, and outermost-first it reaches the numeral 6 in 646 steps. With arguments first it never finishes, because `Y` keeps unfolding before anything asks it to stop. Languages that evaluate arguments first use a slightly different term for the same job, and the Excel article mentions using one as an early test of LAMBDA.
+
+Data structures are functions too. A pair is a function that holds two things and hands them to whatever asks: `PAIR = λa. λb. λs. s a b`, with `FIRST = λp. p TRUE` and `SECOND = λp. p FALSE`. Subtracting one from a numeral, `PRED`, is far harder than adding one, and the standard trick walks a pair up from zero.
+
+The rule in this lesson is **beta reduction**. Renaming a bound variable, which the trap above needed, is **alpha conversion**, and two terms that differ only by such renaming count as the same term. The encyclopedia puts it as normal forms being "unique up to changes of bound variables". One way to make the names disappear is to write each variable as a number, the count of `λ`s between it and the one that binds it. This lesson's tests check the lab's reducer against a second one written that way.
+
+Look at `FALSE` and the numeral `0` above. They're the same term: a function that takes two things and keeps the second. Nothing in the calculus says which one a term "is". The encyclopedia's article goes on to versions of the calculus with **types**, which add rules about what may be applied to what.
+</GoDeeper>
+
+<Quiz
+  id="limits-lambda-1"
+  q="What does (λx. f x x) a become in one step?"
+  options={["f x x a", "f a a", "λx. f a a"]}
+  answer={1}
+  explain="The rule replaces the whole application by the function's body, with the argument put in for every occurrence of the variable. The λx is used up, and both x's become a."
+/>
+
+<Quiz
+  id="limits-lambda-2"
+  q="TRUE is λt. λf. t and FALSE is λt. λf. f. With no if in the language, how does a term choose between p and q?"
+  options={["It can't: choosing needs a built-in if", "Apply the truth value to both: TRUE p q rewrites to p and FALSE p q rewrites to q, so the truth value does the choosing itself", "By comparing p with q"]}
+  answer={1}
+  explain="A truth value here is a function that takes two things and keeps one. 'If c then p else q' is the term c p q. That's why NOT can be written as λb. b FALSE TRUE: if b then FALSE, else TRUE."
+/>
+
+<Quiz
+  id="limits-lambda-3"
+  q="A function ignores its argument and returns y. It is applied to a term that rewrites to itself for ever. What happens?"
+  options={["It never finishes, whichever order you work in", "Outermost first, it finishes in one step with y, because the argument is thrown away unread. Arguments first, it never finishes", "Arguments first finishes and outermost first does not"]}
+  answer={1}
+  explain="The order never changes what the answer is, but it can decide whether you reach it. Applying the outer function first discards the endless argument. Working on the argument first means never getting back to the function that would have discarded it."
+/>
+
+<Quiz
+  id="limits-lambda-4"
+  q="Why can't (λx. λy. x) y be rewritten to λy. y?"
+  options={["Because a function can't be given a variable as its argument", "Because the y passed in would be captured by the inner λy and become a different variable. The inner variable has to be renamed first, giving a function that still returns the outer y", "It can: λy. y is the right answer"]}
+  answer={1}
+  explain="The function keeps its first argument and ignores its second. Its first argument here is a y from outside. After a careless substitution that y would refer to the inner function's own parameter, and the result would return its argument, which is a different function. Renaming the inner variable to something unused keeps the meaning."
+/>
+
+## What to remember
+
+- The lambda calculus has variables, functions of one argument and applications, and one rule: replace a function applied to an argument by its body with the argument substituted in.
+- Truth values, numbers, pairs and choice can all be built as functions. A truth value picks one of two things, and a numeral applies a function that many times.
+- The order of rewriting never changes the answer. It can decide whether you get one: outermost first finds an answer whenever there is one.
+- Substitution has to rename variables where needed, or a variable gets captured and the meaning changes.
+- Functions with no side effects and values that never change are the heart of functional programming.
+- Church's functions and Turing's machines compute exactly the same things, which is the best evidence that both captured what computing is.

@@ -1,0 +1,144 @@
+---
+import '../styles/widgets.css';
+import '../styles/limits-b.css';
+import { LAYOUTS } from '../lib/limits/approx.ts';
+---
+<div class="widget card lb tourlab" data-tourlab>
+  <div class="widget-head">
+    <strong>Round Trip Lab</strong>
+    <span class="pill info">every length is a whole number, added exactly in this page</span>
+  </div>
+  <div class="lb-grid">
+    <div class="lb-main">
+      <div class="controls">
+        <label>Layout
+          <select data-layout>{LAYOUTS.map((l) => <option value={l.id}>{l.label}</option>)}</select>
+        </label>
+        <label>Start <select data-start></select></label>
+      </div>
+      <div class="lb-stage">
+        <svg viewBox="-8 -8 116 116" aria-hidden="true" focusable="false" data-svg></svg>
+      </div>
+      <p class="lb-note" data-desc role="status"></p>
+      <div class="controls">
+        <button class="btn small" type="button" data-do="every">Every ordering</button>
+        <button class="btn small" type="button" data-do="bound">Branch and bound</button>
+        <button class="btn small" type="button" data-do="nearest">Nearest neighbour</button>
+        <button class="btn small" type="button" data-do="twoopt">Improve with 2-opt</button>
+        <button class="btn small" type="button" data-do="tree">Tree-doubling</button>
+      </div>
+      <p class="lb-note" data-said role="status">Nothing run yet on this layout.</p>
+      <div class="lb-scroll">
+        <table class="lb-table">
+          <caption class="sr-only">Each method run on this layout: the length of the trip it found, the work it counted, and what it promises about the answer.</caption>
+          <thead><tr><th scope="col">Method</th><th scope="col" class="num">Trip length</th><th scope="col" class="num">Work</th><th scope="col">Promise</th></tr></thead>
+          <tbody data-rows></tbody>
+        </table>
+      </div>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { COPING_MISSION } from '../lib/limits/b-missions.ts';
+  import { layoutById, showTour, treeDoubling, type Result } from '../lib/limits/approx.ts';
+  import { mountMission, el } from '../lib/ui.ts';
+
+  const n = (x: number) => x.toLocaleString('en-GB');
+  const SVG = 'http://www.w3.org/2000/svg';
+  const svgEl = (tag: string, attrs: Record<string, string | number>, text?: string) => {
+    const e = document.createElementNS(SVG, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  const METHODS: { id: string; label: string; promise: string }[] = [
+    { id: 'every', label: 'Every ordering', promise: 'The best there is: it compared them all.' },
+    { id: 'bound', label: 'Branch and bound', promise: 'The best there is: it skipped only trips that could not win.' },
+    { id: 'nearest', label: 'Nearest neighbour', promise: 'Nothing.' },
+    { id: 'twoopt', label: '2-opt', promise: 'No single swap shortens it. Nothing more.' },
+    { id: 'tree', label: 'Tree-doubling', promise: 'At most twice the best.' },
+  ];
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-tourlab]')) {
+    const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = COPING_MISSION.setup();
+    const lab = state.lab;
+    const refresh = mountMission(q('[data-mission-panel]'), COPING_MISSION, () => state);
+    const layoutSel = q<HTMLSelectElement>('[data-layout]'), startSel = q<HTMLSelectElement>('[data-start]');
+    const svg = root.querySelector('[data-svg]')!;
+    // The table's rows are built once and updated in place.
+    const rows = new Map(METHODS.map((m) => {
+      const len = el('td', { class: 'num' }), work = el('td', { class: 'num' });
+      q('[data-rows]').append(el('tr', { 'data-row': m.id }, el('th', { scope: 'row' }, m.label), len, work, el('td', {}, m.promise)));
+      return [m.id, { len, work }] as const;
+    }));
+    let trip: SVGElement | null = null;
+
+    // A new layout is a new picture: this runs when the learner changes layout, never on a timer.
+    const drawLayout = () => {
+      const l = layoutById(lab.layout);
+      svg.replaceChildren();
+      for (const [a, b] of l.roads ?? []) svg.append(svgEl('line', { class: 'tl-road', x1: l.at[a][0], y1: l.at[a][1], x2: l.at[b][0], y2: l.at[b][1] }));
+      trip = svgEl('polygon', { class: 'tl-trip', points: '' });
+      svg.append(trip);
+      l.at.forEach(([x, y], i) => { svg.append(svgEl('circle', { class: 'tl-town', cx: x, cy: y, r: 3.4 }), svgEl('text', { class: 'tl-name', x, y: y + 1.6, 'text-anchor': 'middle' }, l.names[i])); });
+      startSel.replaceChildren(...l.names.map((name, i) => el('option', { value: String(i) }, name)));
+    };
+    const best = (r: Result) => { const e = lab.exact(); return e === null ? '' : r.length === e ? ' (the best)' : ` (${((r.length / e - 1) * 100).toFixed(0)}% over the best)`; };
+    const paint = () => {
+      const l = layoutById(lab.layout);
+      for (const m of METHODS) {
+        const r = lab.get(m.id), row = rows.get(m.id)!;
+        row.len.textContent = r ? `${n(r.length)}${best(r)}` : lab.refused.has(lab.layout) && m.id === 'every' ? 'refused' : 'not run';
+        row.work.textContent = r ? `${n(r.work)} ${r.unit}` : '';
+      }
+      const shown = lab.shown;
+      trip!.setAttribute('points', shown ? shown.tour.map((c) => l.at[c].join(',')).join(' ') : '');
+      const what = l.roads
+        ? `${l.names.length} towns. The thin lines are the ${l.roads.length} roads: a leg along a road costs 1, and any other leg costs 2.`
+        : `${l.names.length} towns. A leg costs the straight-line distance, rounded up to a whole number.`;
+      q('[data-desc]').textContent = shown ? `${what} Trip on screen, length ${n(shown.length)}: ${showTour(l, shown.tour)}.` : `${what} No trip drawn yet.`;
+      refresh();
+    };
+    const say = (t: string) => { q('[data-said]').textContent = t; };
+    const disguise = (r: Result) => {
+      const l = layoutById(lab.layout);
+      if (!l.roads) return '';
+      return r.length === l.names.length
+        ? ` The best trip costs ${r.length}, which is the number of towns, so every leg is a road: this map has a round trip along its roads.`
+        : ` The best trip costs ${r.length}, more than the ${l.names.length} towns, so at least one leg is not a road: this map has no round trip along its roads.`;
+    };
+    const guard = (fn: () => void) => () => {
+      try { fn(); }
+      catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        if (/This page stops at|no trip on screen/.test(msg)) say(`${msg[0].toUpperCase()}${msg.slice(1)}.`);
+        else { say(`This is a bug in this page's lab, not something you did. Details for a bug report: ${msg}`); console.error(`The round trip lab failed: ${msg}`); }
+      }
+      paint();
+    };
+    const actions: Record<string, () => void> = {
+      every: () => { const r = lab.every(); say(`Tried all ${n(r.work)} orderings that start at A. The shortest trip is ${n(r.length)}.${disguise(r)}`); },
+      bound: () => { const r = lab.bound(); say(`Branch and bound looked at ${n(r.work)} partial trips and proved the shortest is ${n(r.length)}.${disguise(r)}`); },
+      nearest: () => { const l = layoutById(lab.layout), r = lab.nearest(); say(`From ${l.names[lab.start]}, always going to the nearest town not yet visited, the trip is ${n(r.length)}.`); },
+      twoopt: () => { const before = lab.shown?.length, r = lab.improve(); say(before !== undefined && r.length < before ? `2-opt shortened the trip on screen from ${n(before)} to ${n(r.length)}, and stopped when no single swap helped.` : `2-opt found no swap that shortens the trip on screen. It stays at ${n(r.length)}. That does not make it the best.`); },
+      tree: () => {
+        const l = layoutById(lab.layout), r = lab.tree(), t = treeDoubling(l.dist).tree;
+        say(`The cheapest tree joining all the towns weighs ${n(t)}. Walking round it and skipping repeats gives a trip of ${n(r.length)}. The best trip is at least ${n(t)} and this one is at most ${n(2 * t)}, so it is within twice the best whatever the best is.`);
+      },
+    };
+    for (const b of root.querySelectorAll<HTMLButtonElement>('[data-do]')) b.addEventListener('click', guard(actions[b.dataset.do!]));
+    layoutSel.addEventListener('change', guard(() => { lab.choose(layoutSel.value); drawLayout(); say('Nothing run yet on this layout.'); }));
+    startSel.addEventListener('change', guard(() => lab.setStart(Number(startSel.value))));
+    drawLayout(); paint();
+  }
+</script>
+
+<style is:global>
+  .tourlab .tl-road { stroke: var(--muted); stroke-width: 0.5; stroke-dasharray: 1.5 1.5; }
+  .tourlab .tl-trip { fill: none; stroke: var(--bamboo); stroke-width: 1.3; stroke-linejoin: round; }
+  .tourlab .tl-town { fill: var(--panel); stroke: var(--ink); stroke-width: 0.7; }
+  .tourlab .tl-name { font: 700 4px var(--sans); fill: var(--ink); }
+</style>

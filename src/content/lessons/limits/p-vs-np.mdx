@@ -1,0 +1,222 @@
+---
+title: Easy to check, hard to find
+summary: The number of ways to pick 100 students from 400 has 97 digits, and any one pick can be checked against the dean's list of clashes with 4,950 look-ups. Learn what P and NP mean, why NP does not stand for "not polynomial", what NP-complete adds, and exactly which parts of the most famous open question in computing are proved, believed or unknown.
+minutes: 26
+xp: 60
+tiers: [browser]
+builds_on: [algorithms/growth-classes, limits/turing-machines]
+sources:
+  - title: Clay Mathematics Institute - P vs NP (the Millennium Prize problem page)
+    url: https://www.claymath.org/millennium/p-vs-np/
+  - title: Clay Mathematics Institute - The Millennium Prize Problems (the prize fund)
+    url: https://www.claymath.org/millennium-problems/
+  - title: Stephen Cook - The P versus NP Problem, the official problem description (written about 2000)
+    url: https://www.claymath.org/wp-content/uploads/2022/06/pvsnp.pdf
+  - title: Jeff Erickson - Algorithms, chapter 12, NP-Hardness (free book)
+    url: https://jeffe.cs.illinois.edu/teaching/algorithms/book/12-nphard.pdf
+  - title: William Gasarch - The Third P=?NP Poll (SIGACT News, 2019)
+    url: https://www.cs.umd.edu/users/gasarch/BLOGPAPERS/pollpaper3.pdf
+  - title: Wolfram MathWorld - Grötzsch Graph
+    url: https://mathworld.wolfram.com/GroetzschGraph.html
+---
+
+The Clay Mathematics Institute named seven Millennium Prize Problems, with one million dollars set aside for the solution of each. One of them it introduces with a housing problem:
+
+"Suppose that you are organizing housing accommodations for a group of four hundred university students. Space is limited and only one hundred of the students will receive places in the dormitory. To complicate matters, the Dean has provided you with a list of pairs of incompatible students, and requested that no pair from this list appear in your final choice."
+
+Suppose a colleague hands you a list of a hundred names. Is it acceptable? You can find out without any cleverness: go through the pairs of names on it and look each pair up in the Dean's list. Now suppose nobody hands you anything, and you must produce an acceptable hundred yourself, or report that there is none. The plain way is to try groups of a hundred until one passes.
+
+<CodeLab code={`def choose(n, k):
+    total = 1
+    for i in range(1, k + 1):
+        total = total * (n - k + i) // i
+    return total
+
+ways = choose(400, 100)
+print(ways)
+print(len(str(ways)), "digits")
+print(choose(100, 2), "pairs to look up when checking one list")
+`} />
+
+Checking one proposed list means looking up 4,950 pairs. The number of lists you might have to try has 97 digits. Clay's page puts it this way: "the total number of ways of choosing one hundred students from the four hundred applicants is greater than the number of atoms in the known universe!"
+
+Then comes the sentence the prize is about. Perhaps the difficulty "may only reflect the lack of ingenuity of your programmer". Problems like this one "certainly seem to be of this kind, but so far no one has managed to prove that any of them really are so hard as they appear".
+
+That is the whole question. **If an answer is easy to check, must it also be easy to find?** Most people who have studied it think not. Nobody has proved it.
+
+## Check one, or find one
+
+A smaller problem with the same shape. A school has some exams to fit into three time slots. Two exams that share a student can't be in the same slot. Draw a circle for each exam and a line between any two that share a student, and give each slot a colour. The job is to colour every circle so that no line has the same colour at both ends. Mathematicians call a drawing like this a graph, and the problem **graph colouring**.
+
+The lab does both jobs and counts its work. When you colour a timetable, it checks you by looking at every line once. When you press **Try every colouring**, it does what the name says, in counting order, and reports how many it went through.
+
+<ColourLab />
+
+Here is how the two jobs grow. Checking looks at lines, and `n` exams have at most `n(n - 1) / 2` pairs that could be joined by one. Trying every colouring means up to `3ⁿ` of them. The last column uses an invented, round speed of a billion colourings a second.
+
+| Exams | Pairs to check, at most | Colourings to try, at most | At a billion a second |
+|---|---|---|---|
+| 10 | 45 | 59,049 | instant |
+| 20 | 190 | 3,486,784,401 | 3.5 seconds |
+| 40 | 780 | about 1.2 × 10¹⁹ | 385 years |
+| 80 | 3,160 | about 1.5 × 10³⁸ | 4.7 × 10²¹ years |
+
+[The growth-classes lesson](/learn/algorithms/growth-classes/) called this the difference no faster machine can rescue. The left-hand job is a polynomial. The right-hand one has `n` in the exponent.
+
+Be careful what that table shows. It shows that *one method*, trying everything, is hopeless on big timetables. It doesn't show that the *problem* is hopeless. Much better methods are known, and [the next lesson](/learn/limits/coping-with-hard-problems/) builds one. What no one has is a method for three-colouring that is guaranteed to finish in a polynomial number of steps on every timetable, or a proof that there can't be one.
+
+## Two classes of problem
+
+To say this exactly we need three terms.
+
+A **decision problem** is a question with a yes or no answer for each input. "Can these exams be coloured with three colours?" is one. "Is there an acceptable list of a hundred students?" is another.
+
+An algorithm runs in **polynomial time** if the number of steps it takes, in the worst case, is at most some fixed power of the size of its input: `n²`, or `n³`, or `n¹⁰`. Steps are counted on a Turing machine, and the choice of machine matters less than you would expect. Stephen Cook's official description of the problem notes that Turing machines can simulate more convenient models of a computer "by at most squaring or cubing the computation time", and the square or cube of a polynomial is still a polynomial.
+
+Now the two classes. Cook: "Informally the class P is the class of decision problems solvable by some algorithm within a number of steps bounded by some fixed polynomial in the length of the input." And Erickson's textbook, for the other one: "NP is the set of decision problems with the following property: If the answer is Yes, then there is a proof of this fact that can be checked in polynomial time."
+
+- **P**: a yes or no answer can be *found* in polynomial time.
+- **NP**: when the answer is yes, there is a piece of evidence, no longer than a fixed power of the input's size, that lets the yes be *checked* in polynomial time. The evidence is called a **certificate**. For the exams it is a colouring. For the dormitory it is a list of a hundred names.
+
+Three-colouring a graph is in NP: you were the certificate-maker in the lab, and the page was the checker. Whether it is in P is unknown.
+
+<Callout kind="trap" title="NP does not mean 'not polynomial'">
+Cook again: "The notation NP stands for 'nondeterministic polynomial time'". The name comes from an older definition using machines that are allowed to guess, which the Go deeper section explains.
+
+Every problem in P is also in NP. Erickson states it flatly: "Every decision problem in P is also in NP." If you can find the answer quickly, you can check a claimed yes quickly, by finding the answer yourself and ignoring the certificate. The yes-or-no questions behind everyday fast programs, such as "is this name in the list?" and "is there a route shorter than 10 km?", are all in NP. So "this problem is in NP" is not a statement that it is hard. It is a statement that its yes answers are easy to check.
+</Callout>
+
+So P sits inside NP. The question is whether there is anything in NP outside P.
+
+## The hardest problems in NP
+
+In 1971 Stephen Cook found something unexpected about NP, and Leonid Levin found it independently in the Soviet Union. Some problems in NP are **NP-complete**: every other problem in NP can be translated into them, in polynomial time, so that the answer to the translation is the answer to the original. Translations like that are called reductions, and the next lesson is about them.
+
+The consequence is all-or-nothing. Erickson: "A polynomial-time algorithm for even one NP-complete problem would immediately imply a polynomial-time algorithm for every NP-complete problem." Find a fast method for one of them and you have a fast method for everything in NP, so P would equal NP.
+
+Cook's first examples included questions about logical formulas. He records that "A year later Karp" used those results "to show that 20 other natural problems are NP-complete". The list has kept growing: Cook writes of "the other thousand or so known NP-complete problems". Colouring a graph with three colours is one of them, and so is the dormitory problem in its general form, with any number of students and any list of pairs. Scheduling, packing, routing and circuit design are full of them.
+
+A related word is **NP-hard**: at least as hard as everything in NP, in the same translating sense, whether or not the problem is itself in NP. An NP-complete problem is one that is NP-hard *and* in NP.
+
+## What is known, and what isn't
+
+This is a subject where confident sentences get repeated without their qualifiers. Here they are, sorted.
+
+**Proved:**
+
+- P is inside NP.
+- NP-complete problems exist, and there are a great many of them.
+- If any one NP-complete problem is in P, then P = NP. If any one of them is provably not in P, then P ≠ NP.
+- Every problem in NP can be solved, given enough time, by trying every possible certificate. Certificates have a limit on their length, so there are finitely many to try.
+
+**Believed by most researchers, and not proved:**
+
+- That P ≠ NP: some problems with easily checked answers have no polynomial-time method for finding them. Cook: "Most complexity theorists believe that P ≠ NP." William Gasarch has polled researchers three times. In the poll published in 2019, 109 of 124 respondents, 88%, said P ≠ NP. It was 83% in 2012 and 61% in 2002.
+
+**Not known:**
+
+- Whether P = NP. Erickson's verdict on attempts to prove that they differ: "there has been little or no real progress toward a proof for decades." Clay's prize has been on offer since 2000.
+- Whether any NP-complete problem needs exponential time. That is a stronger claim than P ≠ NP, and it is not proved either.
+
+A vote is not a proof, and the reasons for the belief are worth knowing. Cook gives one: "a vast number of programmers and engineers have attempted to find efficient algorithms for NP-complete problems over the past 30 years, without success." That is evidence of the kind [the proof lesson](/learn/math/proof/) warned about: a long run of failures to find something is not a proof that it isn't there.
+
+<Callout kind="trap" title="Four sentences that sound right and aren't">
+**"NP-complete problems can't be solved."** They can. Every one of them can be solved by search, and the lab solved three. The open question is how the cost grows.
+
+**"NP-complete problems take exponential time."** Nobody has proved that. Every method known takes more than polynomial time on its worst inputs, which is a statement about what we know.
+
+**"If it's NP-complete, your instance is hopeless."** The definitions are about the worst case as inputs grow. Plenty of large instances of NP-complete problems are solved every day, because they are not the worst ones. The next lesson is about how.
+
+**"A quantum computer would crack them."** Not known. The famous quantum speed-up is for factoring, which is not known to be NP-complete, and [the qubits lesson](/learn/computer/qubits/) says of the two best-known quantum algorithms that neither solves every hard problem.
+</Callout>
+
+## Why it matters outside mathematics
+
+**Cryptography leans on it.** Finding the factors of a large number is a search with an easy check: multiply the factors back together. Cook says factoring is "thought unlikely to be solvable in polynomial time", and that "an efficient factoring algorithm would break the RSA public key encryption scheme". Factoring is in NP. It is not known to be in P, and it is not known to be NP-complete either. If P = NP, it and every scheme like it would fall: Cook's words are that "these assumptions are all false". The reverse does not hold. P ≠ NP would not by itself make any particular scheme safe.
+
+**It tells you when to stop looking.** If your problem turns out to be NP-complete, a fast exact method that works on every input would be a result the whole field has failed to find. That is a good reason to aim for something else: a method that is fast on your kind of input, or an answer that is close to best.
+
+Here is the lab's 7-exam timetable as a program, so you can see how little there is to the checker and how much to the search.
+
+<CodeLab code={`names = "ABCDEFG"
+lines = [("A", "B"), ("A", "C"), ("A", "D"), ("A", "E"), ("A", "F"), ("A", "G"),
+           ("B", "C"), ("C", "D"), ("D", "E"), ("E", "F"), ("F", "G"), ("G", "B")]
+
+def works(colour):
+    for a, b in lines:
+        if colour[a] == colour[b]:
+            return False
+    return True
+
+def try_every(k):
+    tried = 0
+    first = None
+    valid = 0
+    for t in range(k ** len(names)):
+        colour = {}
+        rest = t
+        for name in names:
+            colour[name] = rest % k
+            rest = rest // k
+        tried += 1
+        if works(colour):
+            valid += 1
+            if first is None:
+                first = tried
+    return first, valid, tried
+
+print(try_every(3))
+print(try_every(2))
+`} rows={28} />
+
+With three colours, the first colouring that works is the 276th of 2,187, and 6 work in all. With two colours none of the 128 works. Two colours are an easy case for any graph, and for a different reason: colour one exam, and the colour of every exam joined to it is then forced, and so on outwards. You either finish or hit a clash without ever having had a choice to regret. With three colours there is a choice at every step, and that is where the trouble starts.
+
+<Callout kind="real" title="What the lab does and doesn't show">
+The lab's search is the crudest method there is, chosen because its cost is easy to count. Its three timetables are tiny. Nothing in it is evidence that three-colouring is hard: a table of small cases can't show how a cost grows without limit, and the hardness of this problem is exactly the thing nobody has proved.
+
+The third timetable is the Grötzsch graph, which MathWorld describes as "the smallest triangle-free graph with chromatic number four": no three of its exams all clash with one another, and it still can't be done in three colours. The page confirmed that by trying all 177,147 colourings. For a "yes" it could have shown you one colouring. For the "no" it had nothing shorter to offer than the whole search, and that lopsidedness is another open question, described in Go deeper.
+</Callout>
+
+<GoDeeper title="Guessing machines, the other direction, and problems proved hard">
+**Where "nondeterministic" comes from.** A Turing machine as you met it has one possible move at each step. A *nondeterministic* one may have several, and it accepts its input if at least one sequence of choices leads to an accepting state. Think of it as a machine that guesses a certificate and then checks it. NP was first defined as the problems such a machine can decide in polynomial time. Cook's description says that definition came first and that it is now "customary to give an equivalent definition" by checking, which is the one in this lesson. Nobody has built a guessing machine. It is a way of defining a class.
+
+**Formally.** Cook defines the time a Turing machine `M` takes as a function of input length: the largest number of steps on any input of length `n`. `M` runs in polynomial time if that is at most `nᵏ + k` for some fixed `k`. A language `L` is in NP if there is a polynomial-time checker `R` and a `k` such that `w` is in `L` exactly when some certificate `y`, no longer than `|w|ᵏ`, makes `R(w, y)` true.
+
+**The "no" answers.** NP asks for short evidence when the answer is yes. The class **co-NP** asks for short evidence when the answer is no. Is there always a short, checkable reason that a graph can't be three-coloured? Erickson, about a similar problem: "as far as we know, there is no short proof that a boolean circuit is not satisfiable." Whether NP = co-NP is open, and he adds that it is "generally believed" that they differ.
+
+**NP-hard and not in NP.** The halting problem from [the previous lesson](/learn/limits/halting/) is NP-hard. Take any problem in NP and an input. Write a program that tries every certificate in turn, stops when one passes the checker, and loops forever if it runs out of certificates without one passing. It halts exactly when the answer is yes, so a halting checker would answer every NP problem. The halting problem is not in NP, since it can't be solved at all. "NP-hard" is a lower bound on difficulty, with no upper bound attached.
+
+**Some problems are proved to be hard.** Cook mentions a logical theory of whole-number addition for which Fischer and Rabin "proved that any Turing machine deciding the theory must use at least" a doubly exponential number of steps in the worst case. So it is possible to prove a problem needs more than polynomial time. No one has managed it for any problem in NP.
+</GoDeeper>
+
+<Quiz
+  id="limits-pnp-1"
+  q="What does it mean to say a decision problem is in NP?"
+  options={["It can't be solved in polynomial time", "When the answer is yes, there is evidence that can be checked in polynomial time", "It is at least as hard as every other problem"]}
+  answer={1}
+  explain="NP is about checking, and the letters stand for nondeterministic polynomial time. Every problem in P is in NP too, so being in NP says nothing about being hard. 'At least as hard as everything in NP' is what NP-hard means."
+/>
+
+<Quiz
+  id="limits-pnp-2"
+  q="Which of these is a proved fact?"
+  options={["P is not equal to NP", "If one NP-complete problem has a polynomial-time algorithm, they all do, and P = NP", "NP-complete problems need exponential time"]}
+  answer={1}
+  explain="That is what NP-complete means: everything in NP translates into each of them. P ≠ NP is what most researchers believe, 88% in Gasarch's 2019 poll, and nobody has proved it. Exponential time for NP-complete problems would be a stronger claim still, and it isn't proved either."
+/>
+
+<Quiz
+  id="limits-pnp-3"
+  q="Your scheduling problem turns out to be NP-complete. What follows?"
+  options={["It can't be solved, so stop", "No method is known that is fast on every input, so aim for one that is fast on your inputs or gives a nearly best answer", "You need a quantum computer"]}
+  answer={1}
+  explain="NP-complete is a statement about the worst case as inputs grow, and about what is known. It rules out expecting a fast exact method for every input. It doesn't stop your instances being solvable, and it doesn't make a quantum computer the answer."
+/>
+
+## What to remember
+
+- P: a yes or no answer can be found in polynomial time. NP: a yes answer can be checked in polynomial time, given the right evidence.
+- NP stands for nondeterministic polynomial time. P is inside NP, so "in NP" does not mean hard.
+- NP-complete problems are the hardest in NP: a fast method for one would be a fast method for all of NP.
+- Whether P = NP is open. Most researchers believe P ≠ NP. That is a belief backed by decades of failed attempts, and not a theorem.
+- NP-complete does not mean unsolvable, and it does not mean every instance is hard.

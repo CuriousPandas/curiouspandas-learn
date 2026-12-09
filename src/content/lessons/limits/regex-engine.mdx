@@ -1,0 +1,185 @@
+---
+title: Build a regex engine, and meet what it cannot match
+summary: In 2019 one pattern in one firewall rule exhausted the processors serving web traffic across Cloudflare's network, and sites behind it were down for 27 minutes. Write a small matcher and find the same fault in it, run patterns the way that can't blow up, and then meet a simple job that no regular expression can do.
+minutes: 26
+xp: 60
+tiers: [browser]
+builds_on: [limits/finite-automata]
+sources:
+  - title: John Graham-Cumming, Cloudflare - Details of the Cloudflare outage on July 2, 2019 (12 July 2019)
+    url: https://blog.cloudflare.com/details-of-the-cloudflare-outage-on-july-2-2019/
+  - title: Russ Cox - Regular Expression Matching Can Be Simple And Fast (January 2007)
+    url: https://swtch.com/~rsc/regexp/regexp1.html
+  - title: Brian Kernighan - A Regular Expression Matcher, code by Rob Pike (draft, January 2007)
+    url: https://www.cs.princeton.edu/courses/archive/spr09/cos333/beautiful.html
+  - title: Python documentation - re, Regular expression operations
+    url: https://docs.python.org/3/library/re.html
+  - title: Anil Maheshwari and Michiel Smid - Introduction to Theory of Computation, sections 2.7 to 2.9 (free textbook)
+    url: https://cglab.ca/~michiel/TheoryOfComputation/TheoryOfComputation.pdf
+---
+
+On 2 July 2019, an engineer at Cloudflare deployed a small change to a firewall rule. Cloudflare sits in front of a large number of websites, and its **web application firewall** inspects requests on their way in, looking for attacks. Many of its rules are **regular expressions**: short patterns that describe text.
+
+Cloudflare's own account, written ten days later by John Graham-Cumming, says what happened next: "we deployed a new rule in our WAF Managed Rules that caused CPUs to become exhausted on every CPU core that handles HTTP/HTTPS traffic on the Cloudflare network worldwide." The change went out at 13:42. Visitors to sites behind Cloudflare got an error page, and the account puts the outage at 27 minutes.
+
+The cause was one pattern, which "backtracked enormously". The account quotes it in full, and then boils the dangerous part down to seven characters:
+
+```text
+.*.*=.*
+```
+
+Nothing was wrong with what this pattern matches. It means "anything, then anything, then an equals sign, then anything", and it gave correct answers. The rule had passed its tests. Among the causes Cloudflare lists is that "The test suite didn't have a way of identifying excessive CPU consumption."
+
+The trouble was in **how** the engine went about matching. And the account says of the cure: "The solution to this problem has been known since 1968".
+
+This lesson builds the kind of engine that failed, then the kind that can't fail that way, and then finds something neither can do.
+
+## A small language for describing text
+
+Brian Kernighan describes regular expressions as "a notation for describing patterns of text, in effect a special-purpose language for pattern matching". A small language built for one job like this is called a **domain-specific language**. SQL, the language for asking questions of a database, is another.
+
+Most characters in a pattern stand for themselves. A few have a special meaning, and three ideas do nearly all the work:
+
+| Idea | Written | Example | Matches |
+|---|---|---|---|
+| One thing after another | side by side | `cat` | `cat` |
+| A choice | `\|` | `cat\|dog` | `cat` or `dog` |
+| Any number of repeats, including none | `*` | `a*` | nothing at all, `a`, `aa`, `aaa`, ... |
+
+Brackets group, as in arithmetic: `(ab)*` repeats the pair, where `ab*` repeats only the `b`.
+
+The rest is shorthand for those three. `a+` means one or more, the same as `aa*`. `a?` means one or none. `.` stands for any single character, and `[abc]` for any one of the characters listed.
+
+A pattern has two sides, as every language does. Its **syntax** is the characters you type. Its **semantics**, its meaning, is a set: all the strings it matches. `a|b` and `[ab]` are different syntax with the same meaning. And the meaning is exactly a *language* in the sense of [the last lesson](/learn/limits/finite-automata/): a set of strings, often an infinite one, described by something finite.
+
+## Build one
+
+Here is a matcher for the smallest useful pattern language: letters, `.` and `*`. It's adapted from one Rob Pike wrote in C for a book he and Kernighan were writing in 1998. In Kernighan's telling, Pike "appeared again in no more than an hour or two with the 30 lines of C code".
+
+Read `match` before you run it. It's a program whose input is another program: the pattern. Each call looks at the front of the pattern, deals with it, and hands the rest of the pattern and the rest of the text to itself. (If a function calling itself is new, [the recursion lesson](/learn/programming/recursion/) covers it.) One part is missing.
+
+<CodeLab mission="limits-regex-star" grow="slow" growArg="n" sizes="10,20,40,80" rows={22} />
+
+What you wrote has a name. `match_star` picks a number of copies, tries the rest of the pattern, and if that fails it comes back and picks again. That's **backtracking**. Python's own `re` module works this way too, and its documentation describes the very case the mission tested: `a*a` matches `aaaa` because "the expression is backtracked so that in the end the a* ends up matching 3 'a's total, and the fourth 'a' is matched by the final 'a'."
+
+The last step of the mission ran your engine on Cloudflare's seven characters, against text with no `=` in it. Before it can say no, it has to try every way of sharing the text between the first two stars. In this code lab's own count, each doubling of the text multiplied the work by between about four and five.
+
+Cloudflare measured the same shape with a tool that counts an engine's steps. Their account gives 23 steps to match `x=x`, 33 for `x=xx`, 45 for `x=xxx`, and 555 with twenty x's after the equals sign. "That's not linear", it says. Those four are for text that matches. For the case your engine was given, twenty x's and no `=` at all, the account's figure is 4,067 steps "to find the pattern doesn't match".
+
+## The other way to run a pattern
+
+The last lesson ended with a machine that guesses, and a way to run it without guessing: keep the **set** of states it could be in, and move the whole set forward one symbol at a time.
+
+A pattern is one of those machines written sideways. Kernighan again: "Regular expressions were invented by Stephen Kleene in the mid-1950's as a notation for finite automata, and in fact they are equivalent to finite automata in what they represent." Going from a pattern to a machine is mechanical:
+
+- A character becomes a state that waits to read that character.
+- A choice becomes a fork: a move that reads nothing and can go either way.
+- A star becomes a loop, with a fork that can go round again or carry on.
+
+So an engine has a second option. It can turn the pattern into a guessing machine and track every place the machine could be, all at once. Russ Cox, whose article is the standard account of this, puts it this way: "This multi-state approach tries both paths at the same time, reading the input only once."
+
+The engine never backs up, because it never committed to one path in the first place. Each character of the text is read once, and the work done for it is bounded by the size of the pattern. This is the 1968 solution Cloudflare's account refers to, from a paper by Ken Thompson.
+
+## Try it
+
+The lab compiles your pattern into a machine and runs it both ways. A **finger** marks each place in the pattern where the machine is waiting to read a character. Watch how many fingers there are, and notice that they only ever move forward through the text.
+
+<RegexLab />
+
+## How bad it gets
+
+The slow example in the lab is Cox's. The pattern is `a?` written n times, then `a` written n times, and the text is n a's. It does match: every `a?` has to match nothing, leaving the a's for the second half. A backtracking engine tries "one" before "none" at each `a?`, so it works through a great many wrong combinations before it reaches the right one.
+
+Here are this lab's two engines on it. Both count the same unit: one each time the engine enters a state of the machine. The engine that follows every path also counts one each time it tests a character, so if anything its column is overstated:
+
+| n | Backtracking | Following every path at once |
+|---|---|---|
+| 5 | 174 | 91 |
+| 10 | 8,190 | 331 |
+| 15 | 344,062 | 721 |
+| 18 | 3,145,726 | 1,027 |
+| 20 | 13,631,486 | 1,261 |
+
+Each extra character roughly doubles the left column. The right column grows about as n × n here, and only because the pattern itself gets longer as n does: for a fixed pattern it grows in step with the text. The lab's backtracking engine stops at 5,000,000 steps, so at n = 20 it gives up, and the figure in the table comes from the formula its tests hold it to.
+
+Cox measured real engines in 2007 on the same example. Perl, he found, "requires over sixty seconds to match a 29-character string", where an engine built Thompson's way "requires twenty microseconds".
+
+So why did so many engines backtrack? Partly because backtracking is easy to write, as you saw. And partly because of features. A **backreference** such as `\1` means "the same text that the first bracketed group matched, again". Cox's example is `(cat|dog)\1`, which matches `catcat` and `dogdog` and not `catdog`. No finite machine can do that for groups of any length, and Cox is blunt about it: "As far as the theoretical term is concerned, regular expressions with backreferences are not regular expressions."
+
+Cloudflare's account says it would move to an engine of the other kind, "either the re2 or Rust regex engine which both have run-time guarantees".
+
+<Callout kind="trap">
+A pattern can be correct and still be the thing that takes the service down. Tests that check what a pattern matches say nothing about how much work matching takes, and the slow cases are often the ones that almost match. On a backtracking engine, be wary of two repeats that can share the same text, such as `.*.*`, or a repeat inside a repeat, such as `(a+)+`. In the lab, `(a+)+b` against ten a's costs the backtracking engine 5,116 steps and the other one 70, and at twenty a's the backtracking engine gives up. And remember who chooses the text: for a pattern applied to web requests, it's whoever sends the request.
+</Callout>
+
+## What no pattern can match
+
+Now a job that sounds easy. Accept `ab`, `aabb`, `aaabbb` and so on: some a's, then **exactly as many** b's. Reject everything else.
+
+You tried it in the lab, and the lab found a string your pattern got wrong. It will find one for any pattern you give it. Here's why.
+
+A pattern is a finite machine. Say it has 20 states. Feed it a's, one at a time, and after each one write down the set of states it could be in. There are only so many different sets, so somewhere two different counts of a's must leave it with the same set. Say that happens after 4 a's and again after 7.
+
+From that moment the machine can't tell which of the two happened. Whatever it does next with `bbbb`, it does in both cases. So it gives the same answer to `aaaabbbb` and to `aaaaaaabbbb`. One of those is balanced and the other isn't, so one of its two answers is wrong.
+
+Nothing in that argument depended on the pattern. It used only one fact: a fixed number of states, and more counts than states. That's the [pigeonhole principle](/learn/math/counting/), and it's the limit the last lesson ended on. A finite machine can't count without bound.
+
+There's a second way to see the same thing. If a machine reads a string longer than its number of states, it has to pass through some state twice. The stretch of input between the two visits is a loop, and a loop can be gone round again, or skipped, without the machine noticing. Repeating that stretch is called **pumping** the string. In `aaaabbbb` with a small enough machine, the loop falls among the a's, and pumping it adds a's without adding b's. A machine that accepts the original has to accept the pumped one too.
+
+Listing cases doesn't escape. `ab|aabb|aaabbb` is right about every string up to six characters and wrong about `aaaabbbb`. Add that, and it's wrong about the next one.
+
+This is why checking that brackets balance, or that every opening tag in a web page has its closing tag at the right depth, is beyond a regular expression in the strict sense. [The parsing lesson](/learn/computer/tiny-compiler-parse/) hit the same wall from the other side. What's missing is memory that can grow, and the next lesson adds the smallest amount that works: a stack.
+
+<Callout kind="real">
+This lab's engine is small. It always matches the whole text against the whole pattern, where most tools search for the pattern anywhere inside a text. It has no `^` and `$`, no counted repeats like `{3}`, no backreferences, and it doesn't report which part of the text each group matched. Its "steps" are its own unit, one per state entered and, for the engine that follows every path, one more per character tested, and can't be compared with Cloudflare's or Cox's numbers, which came from other engines counting other things. Its backtracking engine also refuses to go round a loop that has read nothing, which real backtracking engines such as Python's `re` don't all do: `(a*)*b` is quick here and slow there. Real engines of both kinds are heavily optimised, and a backtracking engine is fast on most patterns that people write. The guarantee is the difference: one kind has a worst case that grows in step with the text, and the other doesn't.
+</Callout>
+
+<GoDeeper title="Kleene's theorem, the pumping lemma, and where the engines differ">
+The equivalence runs both ways, and it's a theorem. Maheshwari and Smid state it as: "Let L be a language. Then L is regular if and only if there exists a regular expression that describes L." Pattern to machine is the construction this lesson used, usually called Thompson's construction. Machine to pattern works by removing states one at a time and writing what each removed state did onto the arrows that passed through it. The result can be much longer than the machine.
+
+The pumping argument has an exact form, the **pumping lemma** for regular languages. Maheshwari and Smid: "Let A be a regular language. Then there exists an integer p ≥ 1, called the pumping length, such that the following holds: Every string s in A, with |s| ≥ p, can be written as s = xyz, such that" y is not empty, |xy| ≤ p, and for all i ≥ 0, the string x yⁱ z is in A. To show a language is not regular, assume it is, take the p that the lemma promises, and exhibit one string that can't be pumped. For the balanced strings take a^p b^p: since |xy| ≤ p, the part y lies among the a's, and x y² z has more a's than b's. The lemma is a one-way test. Some languages that aren't regular satisfy it anyway, so passing it proves nothing.
+
+The lab's machine uses moves that read nothing, written ε. Following every path at once is the subset construction of the last lesson, done one step at a time as the text arrives, so only the sets that this text really reaches are ever built. Building the whole ordinary machine in advance is faster per character and can be exponentially bigger, which is the trade the last lesson measured.
+
+A pattern with n characters gives a machine with at most n + 1 states in this lab, and matching a text of m characters by following every path takes work proportional to n × m at worst. Cox gives the same bound for Thompson's method.
+</GoDeeper>
+
+<Quiz
+  id="limits-regex-1"
+  q="A firewall rule's pattern gives the right answer on all 500 strings in its test suite. What does that tell you about how it will behave in production?"
+  options={["It is safe: a pattern that is correct on 500 strings is correct", "It tells you what the pattern matches on those strings, and nothing about how much work the engine does, which on a backtracking engine can grow enormously for text chosen to nearly match", "It will be slow, because 500 tests is too few"]}
+  answer={1}
+  explain="Cloudflare's rule passed its tests. Their account lists, as a cause, that the test suite had no way of noticing excessive CPU use. What a pattern matches and what it costs to match are separate questions, and only the first was being asked."
+/>
+
+<Quiz
+  id="limits-regex-2"
+  q="An engine follows every path through the pattern's machine at once, keeping a set of places it could be. Why can't a pattern make it take exponentially long?"
+  options={["Because it guesses the right path first", "Because it reads each character of the text once, and the set it keeps can never hold more places than the pattern has, so the work per character is bounded by the pattern's size", "Because it refuses patterns that contain a star"]}
+  answer={1}
+  explain="It never commits to one path, so it never has to back up. The cost is a little more bookkeeping per character, bounded by the size of the pattern, and that bound holds for every pattern and every text."
+/>
+
+<Quiz
+  id="limits-regex-3"
+  q="Someone offers the pattern ab|aabb|aaabbb|aaaabbbb as a way to accept 'some a's, then exactly as many b's'. What's the right verdict?"
+  options={["It works, because it accepts only balanced strings", "It accepts only balanced strings and misses every balanced string with five or more a's. Adding more cases moves the failure further out and never removes it", "It fails because the bar can only be used once in a pattern"]}
+  answer={1}
+  explain="Every string it accepts is balanced, so it never says yes wrongly. But the job is to accept all of them, and there are infinitely many. A finite pattern is a finite machine, and a finite machine runs out of ways to remember the count of a's."
+/>
+
+<Quiz
+  id="limits-regex-4"
+  q="Which of these jobs is beyond a regular expression in the strict sense?"
+  options={["Checking that a text is a date written as four digits, a dash, two digits, a dash and two digits", "Checking that every opening bracket in a text has a matching closing bracket, to any depth of nesting", "Checking that a text contains the word 'error' somewhere"]}
+  answer={1}
+  explain="The first needs a fixed amount of memory: where in the ten characters it is. The third needs to remember how much of 'error' it has seen. Brackets nested to any depth need a count with no upper limit, which is the same problem as the a's and b's."
+/>
+
+## What to remember
+
+- A regular expression is a small language for describing sets of strings, built from three ideas: one thing after another, a choice, and repetition.
+- A pattern and a finite machine are two ways of writing the same thing, and each can be turned into the other.
+- A backtracking engine tries one path at a time. It's easy to write, and some patterns make its work explode on text that nearly matches.
+- Following every path at once reads each character once, with work bounded by the pattern's size. A correct pattern can still be a dangerous one on the other kind of engine.
+- No regular expression accepts exactly "some a's then as many b's". A finite machine has to confuse two different counts, and then it gets one of them wrong.

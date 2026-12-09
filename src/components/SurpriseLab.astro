@@ -1,0 +1,149 @@
+---
+import '../styles/widgets.css';
+import '../styles/limits-b.css';
+import { GAME_SIZE, MAX_WEIGHT, OUTCOMES, PRESETS } from '../lib/limits/entropy.ts';
+---
+<div class="widget card lb surpriselab" data-surpriselab>
+  <div class="widget-head">
+    <strong>Surprise Lab</strong>
+    <span class="pill info">bits worked out in this page</span>
+  </div>
+  <div class="lb-grid">
+    <div class="lb-main">
+      <p class="lb-h">1. Sixteen numbers, one hidden, yes/no questions only</p>
+      <ol class="sl-nums" data-nums aria-label="The numbers 1 to 16. Those ruled out are marked.">
+        {Array.from({ length: GAME_SIZE }, (_, i) => <li data-num={i + 1}>{i + 1}</li>)}
+      </ol>
+      <div class="controls">
+        <label>Is it <select data-m aria-label="Is it this number or less?"></select> or less?</label>
+        <button class="btn small primary" type="button" data-ask>Ask</button>
+        <button class="btn small" type="button" data-new>New round</button>
+      </div>
+      <p class="lb-note" data-preview></p>
+      <p class="lb-note" data-game role="status"></p>
+      <ol class="lb-note sl-log" data-log aria-label="Questions asked this round"></ol>
+
+      <p class="lb-h">2. A source with up to four outcomes</p>
+      <div class="controls">
+        <label>Start from
+          <select data-preset>
+            {PRESETS.map((p) => <option value={p.id}>{p.label}</option>)}
+          </select>
+        </label>
+      </div>
+      <div class="controls">
+        {OUTCOMES.map((o, i) => <label>{o} <input type="number" min="0" max={MAX_WEIGHT} step="1" value={i < 2 ? 1 : 0} data-w={i} aria-label={`Weight of outcome ${o}`} /></label>)}
+      </div>
+      <p class="lb-note">Each box is a weight from 0 to {MAX_WEIGHT}. An outcome's probability is its weight over the total.</p>
+      <div class="lb-scroll">
+        <table class="lb-table">
+          <caption class="sr-only">Each outcome's probability, its surprise in bits, and its share of the entropy.</caption>
+          <thead><tr><th scope="col">Outcome</th><th scope="col" class="num">Probability</th><th scope="col" class="num">Surprise, bits</th><th scope="col" class="num">Probability × surprise</th></tr></thead>
+          <tbody data-rows></tbody>
+          <tfoot><tr><th scope="row">Entropy: the last column added up</th><td></td><td></td><td class="num" data-out="entropy"></td></tr></tfoot>
+        </table>
+      </div>
+      <p class="lb-note" data-facts role="status"></p>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { INFO_MISSION } from '../lib/limits/b-missions.ts';
+  import { GAME_SIZE, MAX_WEIGHT, OUTCOMES, PRESETS, SAME, binaryEntropy, halvingSentence } from '../lib/limits/entropy.ts';
+  import { mountMission, el } from '../lib/ui.ts';
+
+  const f = (x: number, d = 3) => x.toFixed(d);
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-surpriselab]')) {
+    const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = INFO_MISSION.setup();
+    const lab = state.lab;
+    const refresh = mountMission(q('[data-mission-panel]'), INFO_MISSION, () => state);
+    const mSel = q<HTMLSelectElement>('[data-m]');
+    const boxes = [...root.querySelectorAll<HTMLInputElement>('[data-w]')];
+    const rows = OUTCOMES.map((o) => {
+      const p = el('td', { class: 'num' }), bits = el('td', { class: 'num' }), share = el('td', { class: 'num' });
+      q('[data-rows]').append(el('tr', { 'data-row': o }, el('th', { scope: 'row' }, o), p, bits, share));
+      return { p, bits, share };
+    });
+
+    const preview = () => {
+      const r = lab.round;
+      if (r.found) { q('[data-preview]').textContent = ''; return; }
+      const m = Number(mSel.value), yes = m - r.lo + 1, no = r.left - yes;
+      q('[data-preview]').textContent = `Of the ${r.left} numbers still possible, "yes" would leave ${yes} and "no" would leave ${no}. On average over both answers, this question is worth ${f(binaryEntropy(yes / r.left))} bits.`;
+    };
+    const paintGame = () => {
+      const r = lab.round;
+      for (const li of root.querySelectorAll<HTMLElement>('[data-num]')) {
+        const v = Number(li.dataset.num), out = v < r.lo || v > r.hi;
+        li.className = out ? 'out' : r.found ? 'found' : '';
+        li.setAttribute('aria-label', `${v}${out ? ', ruled out' : r.found ? ', the hidden number' : ''}`);
+      }
+      // The menu lists only questions whose answer is not already known. It changes when a question is answered, not on a timer.
+      const keep = mSel.value;
+      mSel.replaceChildren(...Array.from({ length: Math.max(0, r.hi - r.lo) }, (_, i) => el('option', { value: String(r.lo + i) }, String(r.lo + i))));
+      if ([...mSel.options].some((o) => o.value === keep)) mSel.value = keep;
+      mSel.disabled = r.found; q<HTMLButtonElement>('[data-ask]').disabled = r.found;
+      q('[data-game]').textContent = r.found
+        ? `Found it: ${r.lo}, in ${r.asked.length} question${r.asked.length === 1 ? '' : 's'}. The bits you collected add up to ${f(r.bits, 2)}, which is what one number in ${GAME_SIZE} holds, whatever you asked.`
+        : `${r.left} numbers still possible: ${r.lo} to ${r.hi}. Bits collected so far: ${f(r.bits, 2)} of the 4 that one number in ${GAME_SIZE} holds.`;
+      preview();
+    };
+    const paintBench = () => {
+      const b = lab.now();
+      b.rows.forEach((r, i) => {
+        rows[i].p.textContent = r.shown;
+        rows[i].bits.textContent = r.bits === null ? 'never happens' : f(r.bits);
+        rows[i].share.textContent = f(r.share);
+      });
+      q('[data-out="entropy"]').textContent = `${f(b.entropy)} bits`;
+      const most = Math.abs(b.entropy - b.max) < SAME;
+      q('[data-facts]').textContent = b.live === 1
+        ? 'Only one outcome can happen, so nothing is learned by seeing it: 0 bits, and no questions needed.'
+        : `${b.live} outcomes can happen. The most ${b.live} outcomes can carry is ${f(b.max)} bits, when they are equally likely${most ? ', as these are' : ''}. Asking "is it the likeliest? the next likeliest?" takes ${f(b.inTurn)} questions on average. ${halvingSentence(b.live)} Neither can average under the entropy, ${f(b.entropy)}.`;
+    };
+    const guard = (where: string, fn: () => void) => () => {
+      try { fn(); }
+      catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        // A refused setting leaves the table on the last weights that worked, and the page says so: boxes and table disagreeing in silence would read as a wrong sum.
+        const stale = where === '[data-facts]' ? ' The table still shows the last weights that worked.' : '';
+        q(where).textContent = /weights|at least one outcome|ask about a number|already known/.test(msg) ? `${msg[0].toUpperCase()}${msg.slice(1)}.${stale}` : `This is a bug in this page's lab, not something you did. Details for a bug report: ${msg}`;
+        if (!/weights|at least one outcome|ask about a number|already known/.test(msg)) console.error(`The surprise lab failed: ${msg}`);
+      }
+      refresh();
+    };
+    q('[data-ask]').addEventListener('click', guard('[data-game]', () => {
+      const a = lab.ask(Number(mSel.value));
+      q('[data-log]').append(el('li', {}, `Is it ${a.m} or less? ${a.answer ? 'Yes' : 'No'}. ${a.before} possible became ${a.after}: ${f(a.bits, 2)} bits from this answer. The question was worth ${f(a.average, 2)} bits on average.`));
+      paintGame();
+    }));
+    q('[data-new]').addEventListener('click', guard('[data-game]', () => { lab.newRound(); q('[data-log]').replaceChildren(); paintGame(); }));
+    mSel.addEventListener('change', preview);
+    const readBoxes = () => boxes.map((b) => (b.value.trim() === '' ? NaN : Number(b.value)));
+    for (const b of boxes) b.addEventListener('input', guard('[data-facts]', () => {
+      const w = readBoxes();
+      if (w.some((x) => !Number.isInteger(x) || x < 0 || x > MAX_WEIGHT)) throw new Error(`weights are whole numbers from 0 to ${MAX_WEIGHT}`);
+      lab.setWeights(w); paintBench();
+    }));
+    q<HTMLSelectElement>('[data-preset]').addEventListener('change', guard('[data-facts]', () => {
+      const p = PRESETS.find((x) => x.id === q<HTMLSelectElement>('[data-preset]').value)!;
+      boxes.forEach((b, i) => { b.value = String(p.weights[i]); });
+      lab.setWeights(p.weights); paintBench();
+    }));
+    paintGame(); paintBench(); refresh();
+  }
+</script>
+
+<style is:global>
+  .surpriselab .sl-nums { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
+  .surpriselab .sl-nums li { text-align: center; padding: 6px 0; border: 2px solid var(--ink-2); border-radius: 8px; font: 700 0.9rem var(--mono); color: var(--ink); background: var(--panel); }
+  /* Ruled out is a dashed, lighter box with a line through the number: never faded text. */
+  .surpriselab .sl-nums li.out { border: 1px dashed var(--line-2); color: var(--muted); text-decoration: line-through; font-weight: 400; background: transparent; }
+  .surpriselab .sl-nums li.found { background: var(--bamboo); color: var(--bamboo-ink); border-color: var(--bamboo); }
+  .surpriselab .sl-log { padding-left: 1.4em; display: grid; gap: 2px; }
+  .surpriselab .sl-log:empty { display: none; }
+</style>
