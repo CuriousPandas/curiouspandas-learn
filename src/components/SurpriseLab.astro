@@ -51,7 +51,7 @@ import { GAME_SIZE, MAX_WEIGHT, OUTCOMES, PRESETS } from '../lib/limits/entropy.
 
 <script>
   import { INFO_MISSION } from '../lib/limits/b-missions.ts';
-  import { GAME_SIZE, MAX_WEIGHT, OUTCOMES, PRESETS, SAME, binaryEntropy } from '../lib/limits/entropy.ts';
+  import { GAME_SIZE, MAX_WEIGHT, OUTCOMES, PRESETS, SAME, binaryEntropy, halvingSentence } from '../lib/limits/entropy.ts';
   import { mountMission, el } from '../lib/ui.ts';
 
   const f = (x: number, d = 3) => x.toFixed(d);
@@ -103,7 +103,7 @@ import { GAME_SIZE, MAX_WEIGHT, OUTCOMES, PRESETS } from '../lib/limits/entropy.
       const most = Math.abs(b.entropy - b.max) < SAME;
       q('[data-facts]').textContent = b.live === 1
         ? 'Only one outcome can happen, so nothing is learned by seeing it: 0 bits, and no questions needed.'
-        : `${b.live} outcomes can happen. The most ${b.live} outcomes can carry is ${f(b.max)} bits, when they are equally likely${most ? ', as these are' : ''}. Asking "is it the likeliest? the next likeliest?" takes ${f(b.inTurn)} questions on average. Halving the list of outcomes each time takes ${b.halving}. Neither can average under the entropy, ${f(b.entropy)}.`;
+        : `${b.live} outcomes can happen. The most ${b.live} outcomes can carry is ${f(b.max)} bits, when they are equally likely${most ? ', as these are' : ''}. Asking "is it the likeliest? the next likeliest?" takes ${f(b.inTurn)} questions on average. ${halvingSentence(b.live)} Neither can average under the entropy, ${f(b.entropy)}.`;
     };
     const guard = (where: string, fn: () => void) => () => {
       try { fn(); }

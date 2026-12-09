@@ -299,3 +299,87 @@ test('the round trip lab keeps results per layout, refuses loudly, and never imp
   assert.equal(lab.nearest().length, nearest(layoutById('fourteen').dist, 3).length);
   assert.throws(() => lab.choose('nowhere'), /no layout/);
 });
+
+// ---- claims the review found wrong, pinned by running them ---------------------------------------
+
+/** Every round trip from town 0 with its length, by trying every ordering. Small inputs only. */
+function everyTrip(dist: number[][]): { trip: number[]; length: number }[] {
+  const n = dist.length, out: { trip: number[]; length: number }[] = [];
+  const go = (trip: number[]) => {
+    if (trip.length === n) { out.push({ trip, length: tourLength(dist, trip) }); return; }
+    for (let t = 1; t < n; t++) if (!trip.includes(t)) go([...trip, t]);
+  };
+  go([0]);
+  return out;
+}
+
+test('towns on one straight road: a shortest round trip need not visit them in order (review finding L2-01)', () => {
+  // The lesson once said sorting reduces to the salesman's problem by placing the numbers along a road, because
+  // "the shortest round trip visits them in order". Every trip that goes out and back without doubling back is
+  // as short as any other, so a solver may hand back an order that is not sorted.
+  const onRoad = (xs: number[]) => xs.map((a) => xs.map((b) => Math.abs(a - b)));
+  const sortedRound = (xs: number[], trip: number[]) => {
+    const seq = trip.map((i) => xs[i]), k = seq.indexOf(Math.min(...seq)), turn = [...seq.slice(k), ...seq.slice(0, k)];
+    const up = [...seq].sort((a, b) => a - b);
+    return turn.join() === up.join() || [turn[0], ...turn.slice(1).reverse()].join() === up.join();
+  };
+  for (const [xs, shortest, inOrder] of [[[1, 2, 3, 4], 4, 2], [[3, 1, 4, 15, 9, 2], 16, 2]] as const) {
+    const all = everyTrip(onRoad([...xs])), best = Math.min(...all.map((t) => t.length));
+    assert.equal(best, 2 * (Math.max(...xs) - Math.min(...xs)));
+    assert.equal(best, heldKarp(onRoad([...xs])));
+    const winners = all.filter((t) => t.length === best);
+    assert.equal(winners.length, shortest);
+    assert.equal(winners.filter((t) => sortedRound([...xs], t.trip)).length, inOrder);
+  }
+  // The plainest case: 1, 3, 4, 2 is as short as 1, 2, 3, 4.
+  const d = onRoad([1, 2, 3, 4]);
+  assert.equal(tourLength(d, [0, 2, 3, 1]), tourLength(d, [0, 1, 2, 3]));
+  // And it is the rule, not an accident of two lists: with four or more towns there is always an unsorted winner.
+  const r = rng(11);
+  for (let trial = 0; trial < 100; trial++) {
+    const xs = new Set<number>(); const want = 4 + Math.floor(r() * 4);
+    while (xs.size < want) xs.add(Math.floor(r() * 100));
+    const list = [...xs], all = everyTrip(onRoad(list)), best = Math.min(...all.map((t) => t.length));
+    assert.ok(all.some((t) => t.length === best && !sortedRound(list, t.trip)), list.join());
+  }
+});
+
+test('hardness of approximation: a missing road of n + 2 separates the cases, and n + 1 does not (review finding L2-03)', () => {
+  // The Go deeper section once used n + 1 and said "exactly n, or at least 2n, so a factor-two method tells them
+  // apart". A factor-two method may answer 2n on a map that has a round trip, and 2n is also the best on a map
+  // that has none, so the two cases can give the same number. With n + 2 they cannot.
+  const table = (n: number, roads: number[][], missing: number) => Array.from({ length: n }, (_, a) => Array.from({ length: n }, (_, b) => (a === b ? 0 : roads.some(([x, y]) => (x === a && y === b) || (x === b && y === a)) ? 1 : missing)));
+  const ringAndChord = [[0, 1], [1, 2], [2, 3], [3, 0], [0, 2]], path = [[0, 1], [1, 2], [2, 3]];
+  const lengths = (roads: number[][], missing: number) => [...new Set(everyTrip(table(4, roads, missing)).map((t) => t.length))].sort((a, b) => a - b);
+  // n + 1 = 5: the map with a round trip has a trip of cost 8 = 2n, within a factor of two of its best, 4.
+  assert.deepEqual(lengths(ringAndChord, 5), [4, 8]);
+  // The map with none has 8 as its best. Same number, opposite answers.
+  assert.deepEqual(lengths(path, 5), [8, 12, 16]);
+  // n + 2 = 6: nothing a factor-two method may return on the first map (at most 8) is possible on the second.
+  assert.deepEqual(lengths(ringAndChord, 6), [4, 9]);
+  assert.deepEqual(lengths(path, 6), [9, 14, 19]);
+  // In general, on random maps of 4 to 8 towns: best is n with a round trip on roads, and at least 2n + 1 without.
+  const r = rng(12);
+  let yes = 0, no = 0;
+  for (let trial = 0; trial < 120; trial++) {
+    const n = 4 + Math.floor(r() * 5), roads: number[][] = [];
+    for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) if (r() < 0.45) roads.push([a, b]);
+    const hasRoadTrip = heldKarp(table(n, roads, 2)) === n, best = heldKarp(table(n, roads, n + 2));
+    if (hasRoadTrip) { yes++; assert.equal(best, n); } else { no++; assert.ok(best >= 2 * n + 1, `${best} on ${n} towns`); }
+  }
+  assert.ok(yes >= 20 && no >= 20, `both kinds of map were tried: ${yes} with a round trip, ${no} without`);
+});
+
+test('2-opt in the lab only ever takes a swap that shortens the trip, so on whole-number distances it stops', () => {
+  // The lesson says this about the lab and claims nothing about other inputs (review finding L2-05).
+  const r = rng(13);
+  for (const l of LAYOUTS) {
+    for (const row of l.dist) for (const x of row) assert.ok(Number.isInteger(x));
+    for (let trial = 0; trial < 20; trial++) {
+      const start = Array.from({ length: l.dist.length }, (_, i) => i);
+      for (let i = start.length - 1; i > 1; i--) { const j = 1 + Math.floor(r() * i); [start[i], start[j]] = [start[j], start[i]]; }
+      const before = tourLength(l.dist, start), after = twoOpt(l.dist, start);
+      assert.ok(isTour(l.dist.length, after.tour) && after.length <= before);
+    }
+  }
+});

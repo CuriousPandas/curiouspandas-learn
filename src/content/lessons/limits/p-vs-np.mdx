@@ -42,7 +42,7 @@ Checking one proposed list means looking up 4,950 pairs. The number of lists you
 
 Then comes the sentence the prize is about. Perhaps the difficulty "may only reflect the lack of ingenuity of your programmer". Problems like this one "certainly seem to be of this kind, but so far no one has managed to prove that any of them really are so hard as they appear".
 
-That is the whole question. **If an answer is easy to check, must it also be easy to find?** Nearly everyone who has studied it thinks not. Nobody has proved it.
+That is the whole question. **If an answer is easy to check, must it also be easy to find?** Most people who have studied it think not. Nobody has proved it.
 
 ## Check one, or find one
 
@@ -76,7 +76,7 @@ An algorithm runs in **polynomial time** if the number of steps it takes, in the
 Now the two classes. Cook: "Informally the class P is the class of decision problems solvable by some algorithm within a number of steps bounded by some fixed polynomial in the length of the input." And Erickson's textbook, for the other one: "NP is the set of decision problems with the following property: If the answer is Yes, then there is a proof of this fact that can be checked in polynomial time."
 
 - **P**: a yes or no answer can be *found* in polynomial time.
-- **NP**: when the answer is yes, there is a piece of evidence that lets the yes be *checked* in polynomial time. The evidence is called a **certificate**. For the exams it is a colouring. For the dormitory it is a list of a hundred names.
+- **NP**: when the answer is yes, there is a piece of evidence, no longer than a fixed power of the input's size, that lets the yes be *checked* in polynomial time. The evidence is called a **certificate**. For the exams it is a colouring. For the dormitory it is a list of a hundred names.
 
 Three-colouring a graph is in NP: you were the certificate-maker in the lab, and the page was the checker. Whether it is in P is unknown.
 
@@ -107,7 +107,7 @@ This is a subject where confident sentences get repeated without their qualifier
 - P is inside NP.
 - NP-complete problems exist, and there are a great many of them.
 - If any one NP-complete problem is in P, then P = NP. If any one of them is provably not in P, then P ≠ NP.
-- Every problem in NP can be solved, given enough time, by trying every possible certificate.
+- Every problem in NP can be solved, given enough time, by trying every possible certificate. Certificates have a limit on their length, so there are finitely many to try.
 
 **Believed by most researchers, and not proved:**
 
@@ -184,7 +184,7 @@ The third timetable is the Grötzsch graph, which MathWorld describes as "the sm
 
 **The "no" answers.** NP asks for short evidence when the answer is yes. The class **co-NP** asks for short evidence when the answer is no. Is there always a short, checkable reason that a graph can't be three-coloured? Erickson, about a similar problem: "as far as we know, there is no short proof that a boolean circuit is not satisfiable." Whether NP = co-NP is open, and he adds that it is "generally believed" that they differ.
 
-**NP-hard and not in NP.** The halting problem from [the previous lesson](/learn/limits/halting/) is NP-hard. Take any problem in NP and an input. Write a program that tries every certificate in turn and stops when one passes the checker. It halts exactly when the answer is yes, so a halting checker would answer every NP problem. The halting problem is not in NP, since it can't be solved at all. "NP-hard" is a lower bound on difficulty, with no upper bound attached.
+**NP-hard and not in NP.** The halting problem from [the previous lesson](/learn/limits/halting/) is NP-hard. Take any problem in NP and an input. Write a program that tries every certificate in turn, stops when one passes the checker, and loops forever if it runs out of certificates without one passing. It halts exactly when the answer is yes, so a halting checker would answer every NP problem. The halting problem is not in NP, since it can't be solved at all. "NP-hard" is a lower bound on difficulty, with no upper bound attached.
 
 **Some problems are proved to be hard.** Cook mentions a logical theory of whole-number addition for which Fischer and Rabin "proved that any Turing machine deciding the theory must use at least" a doubly exponential number of steps in the worst case. So it is possible to prove a problem needs more than polynomial time. No one has managed it for any problem in NP.
 </GoDeeper>

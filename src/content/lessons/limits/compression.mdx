@@ -56,7 +56,7 @@ For `she sells sea shells` the counts are s 6, e 4, l 4, space 3, h 2, a 1. The 
 3 + 6 + 8 + 12 + 20 = 49 bits
 ```
 
-A fixed-length code needs 3 bits for each of six different characters: 60 bits. One byte per character is 160. And the floor from the last lesson, the text's length times the entropy of its characters, is 48.2 bits. Huffman's 49 is within one bit of the floor on the whole text.
+A fixed-length code needs 3 bits for each of six different characters: 60 bits. One byte per character is 160. And the last lesson's floor, applied to this text, is its length times the entropy of its characters: 48.2 bits. It is a floor for codes that give each character its own code, for a text with these character counts. Huffman's 49 is within one bit of it on the whole text.
 
 The same computation as a program:
 
@@ -89,7 +89,7 @@ So the rule is not a heuristic. RFC 1951, the specification of the DEFLATE compr
 Read the brackets carefully, because that is the limit of the claim. Best among *prefix codes that give each character its own code*. The last lesson's theorem says how good that is: the average bits per character is at least the entropy and less than the entropy plus 1.
 
 <Callout kind="trap" title="Where Huffman's code falls short">
-**It can't spend less than one bit on a character.** The lab's text of fifteen `a`s and one `b` has an entropy floor of 5.4 bits for the whole text. Huffman's code uses 16, one per character, because a code can't be shorter than a single bit. The "plus 1" in the theorem is real, and it hurts most when one character dominates. Methods that code several characters at once get closer, and the Go deeper section names them.
+**It can't spend less than one bit on a character.** For the lab's text of fifteen `a`s and one `b`, the floor for codes that give each character its own code is 5.4 bits for the whole text. Huffman's code uses 16, one per character, because a code can't be shorter than a single bit. The "plus 1" in the theorem is real, and it hurts most when one character dominates. Methods that code several characters at once are not held to one bit per character, and the Go deeper section names them.
 
 **It only uses how often each character occurs.** In `abcdefghabcdefgh` every character is equally common, so Huffman's code is the fixed-length one and saves nothing. A person sees at once that the second half repeats the first. A method that looks for repeats would too.
 
@@ -102,7 +102,7 @@ Real compressors stack these ideas. RFC 1951 describes a format, the one the gzi
 
 In April 1992 the newsletter *Byte Week* carried an announcement. The comp.compression newsgroup's list of frequently asked questions preserves the report: a company called WEB Technologies "says it has developed a utility that will compress files of greater than 64KB in size to about 1/16th their original length. Furthermore, WEB says its DataFiles/16 program can shrink files it has already compressed." The company's flier went further: "virtually any amount of computer data can be compressed to under 1024 bytes" by running the program on its own output, and "NO DATA WILL BE LOST".
 
-The FAQ follows the story to its end. In August 1992 a caller was told there would be no product. And it quotes the magazine's last word, from 1995: the test version "compressed files, but when decompressed, those files bore no resemblance to their originals", and later "the company's phone had been disconnected."
+The FAQ follows the story to its end. In August 1992 a caller was told there would be no product. And it quotes *Byte* magazine's last word, from November 1995: the test version "compressed files, but when decompressed, those files bore no resemblance to their originals", and later "the company's phone had been disconnected."
 
 No program could have kept that promise. The same document gives the reason, and it needs nothing but counting.
 
@@ -144,8 +144,10 @@ The squeezer is a deliberately plain run-length scheme, and it does badly: it le
 Everything here is about **lossless** compression, where you get back exactly what you put in. Methods that give back something merely close to the original are not bound by the counting argument, because many inputs are allowed to share one output.
 </Callout>
 
-<GoDeeper title="Closer to the floor, ties, and the shortest program that prints a file">
-**Getting under one bit per character.** Huffman's code spends a whole number of bits on each character. Code characters in pairs, or in blocks of ten, and the "plus 1" is shared across the whole block, so the cost per character approaches the entropy. The price is a table that grows quickly with the block size. **Arithmetic coding** gets the same effect with no blocks, by treating the whole message as one number between 0 and 1 and narrowing an interval as each character arrives. MacKay's book covers both in its chapters on symbol codes and stream codes.
+<GoDeeper title="Closer to the entropy, ties, and the shortest program that prints a file">
+**Getting under one bit per character.** Huffman's code spends a whole number of bits on each character. Code characters in pairs, or in blocks of ten, and the "plus 1" is shared across the whole block. For a source that produces each character independently with fixed probabilities, the average cost per character then approaches the entropy, and no method averages under it. The price is a table that grows quickly with the block size. **Arithmetic coding** gets the same effect with no blocks, by treating the whole message as one number between 0 and 1 and narrowing an interval as each character arrives. MacKay's book covers both in its chapters on symbol codes and stream codes.
+
+**One short text is not a source.** The floor of length times entropy binds codes that give each character its own code. A code for the text as a whole can go under it. Suppose the reader is told the character counts, which Huffman's reader needs as well. Fifteen `a`s and one `b` can be arranged in 16 ways, so 4 bits say where the `b` is, against the 5.4 above. The characters of `she sells sea shells` can be arranged in 488,864,376,000 ways, so 39 bits pick out the text, against 48.2. The theorem is not broken: it is about the average over everything a source might produce.
 
 **Ties.** When several nodes share the lightest weight, the rule doesn't say which to take, and different choices give different trees. They all have the same total. The exchange argument never asked which of two equal nodes was moved.
 
@@ -161,7 +163,7 @@ It is the perfect measure of compressibility, and no program can compute it. If 
   q="On the bench you have nodes weighing 1, 2, 3, 4, 4 and 6. Which two does Huffman's rule merge next?"
   options={["The 6 and a 4: handle the most common characters first", "The 1 and the 2: the two lightest", "Any two: every order gives the same total"]}
   answer={1}
-  explain="Always the two lightest. Every merge adds one bit to each character beneath it, so the characters merged earliest end up with the longest codes, and those should be the rarest. Other orders still give a code that works, with a longer total: the bench lets you check."
+  explain="Always the two lightest. Every merge adds one bit to each character beneath it, so the characters merged earliest end up with the longest codes, and those should be the rarest. Other orders still give a code that works, and most give a longer total: the bench lets you check."
 />
 
 <Quiz
@@ -177,7 +179,7 @@ It is the perfect measure of compressibility, and no program can compute it. If 
   q="A text has an entropy of 0.34 bits per character, counted from its character frequencies. Huffman's code for it uses 1 bit per character. Is something wrong?"
   options={["Yes: Huffman's code is optimal, so it should reach the entropy", "No: a code can't be shorter than one bit per character, and the theorem only promises less than the entropy plus 1", "Yes: the entropy must have been worked out wrongly"]}
   answer={1}
-  explain="Huffman's code is the best among codes that give each character its own whole number of bits. That family can't go below 1 bit per character, and the lab's text of fifteen a's and one b shows exactly this gap: 16 bits against a floor of 5.4. Coding several characters together closes it."
+  explain="Huffman's code is the best among codes that give each character its own whole number of bits. That family can't go below 1 bit per character, and the lab's text of fifteen a's and one b shows exactly this gap: 16 bits, against a floor of 5.4 for codes of one code per character. Coding several characters together is the way under one bit per character."
 />
 
 ## What to remember

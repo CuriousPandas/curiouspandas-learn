@@ -4,8 +4,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
-  GAME_SIZE, GuessRound, InfoLab, MAX_WEIGHT, PRESETS, SAME, bench, binaryEntropy, entropy, fraction, halvingQuestions, inTurnQuestions,
+  GAME_SIZE, GuessRound, InfoLab, MAX_WEIGHT, PRESETS, SAME, bench, binaryEntropy, entropy, fraction, halvingQuestions, halvingSentence, inTurnQuestions,
   probabilities, rng, sawExactFit, surprise,
 } from '../src/lib/limits/entropy.ts';
 import {
@@ -309,4 +310,31 @@ test('the compression lab records only finished trees and real squeezes', () => 
   assert.equal(lab.built.length, 0, 'an unfinished tree is not recorded');
   while (!lab.bench.finished) lab.mergeLightest();
   assert.deepEqual(lab.built, [{ text: 'she sells sea shells', yours: 49, best: 49 }]);
+});
+
+test('the bench says "up to" when the outcomes cannot be halved every time (review finding L2-11)', () => {
+  // The page once printed "Halving the list of outcomes each time takes 2" with three outcomes. Three cannot be
+  // halved: any first question splits them 1 against 2, so one outcome costs 1 question and the others 2, and the
+  // average is under 2 for every weighting.
+  assert.equal(halvingSentence(2), 'Halving the list of outcomes each time takes 1.');
+  assert.equal(halvingSentence(4), 'Halving the list of outcomes each time takes 2.');
+  assert.match(halvingSentence(3), /^Halving the list of outcomes each time takes up to 2: 3 outcomes can't be split into equal halves every time, so some are found sooner\.$/);
+  for (const n of [5, 6, 7, 9, 15]) assert.match(halvingSentence(n), new RegExp(`takes up to ${halvingQuestions(n)}: ${n} outcomes`));
+  for (const n of [8, 16]) assert.doesNotMatch(halvingSentence(n), /up to/);
+  let settings = 0;
+  for (let a = 1; a <= MAX_WEIGHT; a++) for (let b = 1; b <= MAX_WEIGHT; b++) for (let c = 1; c <= MAX_WEIGHT; c++) {
+    const total = a + b + c;
+    // Whichever outcome is asked about alone, the cost is 1 question for it and 2 for the other two.
+    for (const alone of [a, b, c]) {
+      const average = (alone * 1 + (total - alone) * 2) / total;
+      assert.ok(average < 2 && average >= entropy([a, b, c]) - SAME);
+    }
+    assert.equal(bench([a, b, c, 0]).halving, 2, 'the figure itself is the most it can take');
+    settings++;
+  }
+  assert.equal(settings, MAX_WEIGHT ** 3);
+  // The component prints the sentence from the library, not a figure of its own.
+  const page = readFileSync('src/components/SurpriseLab.astro', 'utf8');
+  assert.match(page, /\$\{halvingSentence\(b\.live\)\}/);
+  assert.doesNotMatch(page, /each time takes \$\{b\.halving\}/);
 });

@@ -12,6 +12,10 @@ sources:
     url: https://www.math.uwaterloo.ca/tsp/pla85900/compute/compute.htm
   - title: William Cook, University of Waterloo - Milestones in the Solution of TSP Instances
     url: https://www.math.uwaterloo.ca/tsp/history/milestone.html
+  - title: William Cook, University of Waterloo - 109,399 Stars in HYG Database (a later, larger instance solved exactly)
+    url: https://www.math.uwaterloo.ca/tsp/star/hyg.html
+  - title: William Cook, University of Waterloo - Shortest-possible walking tour to 81,998 bars in South Korea (2025)
+    url: https://www.math.uwaterloo.ca/tsp/korea/index.html
   - title: Jeff Erickson - Algorithms, chapter 12, NP-Hardness (free book)
     url: https://jeffe.cs.illinois.edu/teaching/algorithms/book/12-nphard.pdf
   - title: Jeff Erickson - Algorithms, chapter 2, Backtracking (free book)
@@ -22,11 +26,11 @@ sources:
 
 A salesman has a list of towns. He wants the shortest round trip that visits each one once and comes home. This is the **travelling salesman problem**, and Jeff Erickson's notes give its standing in one line: "the traveling salesman problem is NP-hard".
 
-Now read this, from the University of Waterloo's pages on the problem: "The largest solved instance of the traveling salesman problem consists of a tour through 85,900 cities in a VLSI application that arose in Bell Laboratories in the late 1980s." VLSI is the making of computer chips. "The computation with Concorde was carried out in 2005/06", and the result was not a good route but the best one: "the shortest possible tour for the problem has length 142,382,641 units."
+Now read this, from the University of Waterloo's pages on the problem, about a computation finished in 2006: "The largest solved instance of the traveling salesman problem consists of a tour through 85,900 cities in a VLSI application that arose in Bell Laboratories in the late 1980s." VLSI is the making of computer chips. "The computation with Concorde was carried out in 2005/06", and the result was not a good route but the best one: "the shortest possible tour for the problem has length 142,382,641 units." (That was the record when the page was written. The same site has reported larger ones since, and they are listed near the end of this lesson.)
 
 Trying every route was never an option. The number of different round trips through 85,900 points has 386,522 digits. Yet somebody found the shortest one and proved that nothing beats it.
 
-Both statements are true together, and seeing why is the point of this lesson. "NP-hard" says no method is known that is fast on *every* input. It says nothing about *this* input. The same site lists the record sizes solved exactly, "moving from Dantzig, Fulkerson, and Johnson's solution of a 49-city problem in 1954 up through the solution of a 85,900-point problem 52 years later."
+Both statements are true together, and seeing why is the point of this lesson. "NP-hard" means at least as hard as every problem in NP. As things stand, that comes with a consequence: no method is known that is exact and fast on *every* input. Neither the meaning nor the consequence says anything about *this* input. The same site lists the record sizes solved exactly, "moving from Dantzig, Fulkerson, and Johnson's solution of a 49-city problem in 1954 up through the solution of a 85,900-point problem 52 years later."
 
 ## Turning one problem into another
 
@@ -83,7 +87,7 @@ The ring comes out at 5, the number of towns, so it has a round trip on its road
 <Callout kind="trap" title="Which way round?">
 A reduction from A to B shows that **B is at least as hard as A**: anything that solves B solves A. So to show your problem is hard, you reduce a known hard problem *to yours*, not yours to it. Erickson suggests tattooing the rule on the back of your hand: "To prove that problem A is NP-hard, reduce a known NP-hard problem to A."
 
-The other direction proves nothing about hardness. Sorting can be reduced to the salesman's problem: place the numbers as towns along one straight road, and the shortest round trip visits them in order. That does not make sorting hard. It is only a very slow way to sort.
+The other direction proves nothing about hardness. Finding the smallest number in a list can be reduced to sorting: sort the list, then take the first. That does not make finding the smallest as hard as sorting. One pass through the list does it, and sorting first is only a slower way to get there. In the same way, translating your problem into the salesman's shows that yours is no harder than his, and says nothing about whether it is hard.
 
 The translation has to be cheap as well. The table above has `n²` entries, each filled in by one look at the map, so building it takes polynomial time. A translation that took exponential time would hide the difficulty inside itself.
 </Callout>
@@ -163,6 +167,8 @@ A **heuristic** is a rule that usually does well and promises nothing. **Nearest
 
 **2-opt** is a repair rule. Look for two legs of the trip that can be swapped for two shorter ones by reversing the stretch between them, do it, and repeat until no swap helps. This is **local search**: keep making small improvements until you are stuck. On the 14 towns it takes nearest neighbour's 503 down to 404. The best is 390. Being stuck is not the same as being best, and local search has no way to tell you which you are.
 
+Nor does it come with a promise about time. In the lab every distance is a whole number, so each swap shortens the trip by at least 1 and the swapping has to stop. That is a fact about the lab's distances. This lesson makes no claim about how many swaps local search can need on other inputs.
+
 A common fix is to run the heuristic many times from different or random starts and keep the best. That improves the odds and still promises nothing.
 
 ### 4. Fast, with a promise: approximation
@@ -197,7 +203,7 @@ Sometimes the hard problem isn't the one you have.
 |---|---|---|---|
 | Try everything | yes | no | the best, on tiny inputs |
 | Branch and bound | yes | no | the best, often on large inputs, with no promise about time |
-| Heuristic or local search | no | yes | usually a good answer, and no way to know how good |
+| Heuristic or local search | no | nearest neighbour yes; local search with no promise | usually a good answer, and no way to know how good |
 | Approximation | within a proved factor | yes | a bound you can state in advance |
 | Special case | yes | yes | the best, if your inputs really are that case |
 
@@ -214,13 +220,13 @@ The lab's largest layout has 14 towns, and its distances are straight lines roun
 
 The "work" column counts different things in different rows: orderings, partial trips, comparisons. It is fair to compare a method with itself as the towns grow, and rough to compare one row with another.
 
-The Waterloo page calls 85,900 the largest instance solved. That is the page's own statement, and this lesson has not checked whether a larger one has been solved since.
+The Waterloo page that calls 85,900 "the largest solved instance" describes a computation from 2005/06. Later pages on the same site report larger instances solved exactly, and each record comes with its own qualifier. A tour of 109,399 stars, with distances measured in three dimensions, "has a claim as the largest test instance of the TSP to be solved to exact optimality", and the page adds that the full set of 119,614 stars "was also solved optimally". A walking tour of 81,998 bars in South Korea, computed "between December 2024 and March 2025", is "the largest road-map instance of the TSP that has been solved to provable optimality". This lesson has not looked for records beyond that site.
 </Callout>
 
 <GoDeeper title="Decision and optimisation, hardness of approximation, and what was left out">
 **Yes/no and best.** NP is a class of yes/no questions, and "find the shortest trip" is not one. The matching decision problem is "is there a trip of length at most L?". A yes has an easy certificate, the trip, so it is in NP, and the reduction above shows it is NP-hard, so it is NP-complete. The optimisation problem is called NP-hard and not NP-complete, because nobody knows a short certificate that a trip is the *shortest*. If you could answer the yes/no version quickly you could find the best length quickly too, by halving the range of L as in [binary search](/learn/algorithms/searching/).
 
-**Why general distances can't be approximated.** Repeat the road-map reduction, but give a missing road the distance `n + 1` in place of 2. Now the shortest trip costs exactly `n` if the map has a round trip on its roads, and at least `2n` if not. A method promising to get within a factor of two would tell the two cases apart, and so would solve an NP-complete problem. Erickson's notes push the same idea to any factor. Distances of `n + 1` and 1 break the triangle rule, which is why the rule is needed.
+**Why general distances can't be approximated.** Repeat the road-map reduction, but give a missing road the distance `n + 2` in place of 2. Now the shortest trip costs exactly `n` if the map has a round trip on its roads. If it has none, every trip uses at least one missing road, so it costs at least `(n - 1) + (n + 2)`, which is `2n + 1`. A method promising a trip within a factor of two of the best would return one costing at most `2n` on the first kind of map, and could not on the second. So it would tell the two cases apart, and that would solve an NP-complete problem. Stretching the missing roads further does the same for any factor, which is the theorem from Erickson's notes quoted above. Distances of `n + 2` and 1 break the triangle rule, which is why the rule is needed.
 
 **The lab's road maps obey the triangle rule.** With distances of only 1 and 2, going direct costs at most 2 and going via a third town costs at least 2. So tree-doubling's promise holds on them as well.
 
@@ -254,7 +260,7 @@ The Waterloo page calls 85,900 the largest instance solved. That is the page's o
 ## What to remember
 
 - A reduction turns one problem into another. Reducing a known hard problem *to yours* shows yours is hard. The other direction shows nothing about hardness.
-- NP-hard means no method is known that is exact and fast on every input. It does not mean your input can't be solved.
+- NP-hard means at least as hard as every problem in NP. As things stand, no method is known for such a problem that is exact and fast on every input. That does not mean your input can't be solved.
 - Backtracking and branch and bound stay exact and give up the promise of speed.
-- Heuristics and local search stay fast and give up any promise about the answer.
+- Heuristics and local search aim for speed and give up any promise about the answer.
 - An approximation algorithm stays fast and promises a bound, under stated conditions such as the triangle rule.

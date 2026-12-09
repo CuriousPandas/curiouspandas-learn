@@ -154,6 +154,19 @@ test('halting: the lab figures quoted, the finite-memory arithmetic, and what th
   // The usual telling appears once, in quotation marks, as the telling the lesson corrects.
   says('halting', '"Turing proved the halting problem undecidable in 1936" is how the story is usually told, and the careful version is');
   never('halting', /(?<!")Turing (proved|showed) (that )?the halting problem/i);
+  // "Thesis" is kept for the claim about every method whatever. That a Turing machine can do what a program does is
+  // a theorem, proved by simulation, and the lesson once cited the thesis for it (L2-13).
+  says('halting', 'anything a program can compute a Turing machine can too, and the other way round, since each can be made to imitate the other step by step');
+  never('halting', /by the Church-Turing thesis from that lesson/);
+  // Rice's theorem is claimed only for questions about input and output. "Reaches line 40" is not one, and is
+  // undecidable by the wrapper argument, which is what the lesson now cites for it (L2-12).
+  says('halting', "For questions about a program's input and output, the general result is Rice's theorem");
+  // Read with the quizzes left in: the sentence was in a quiz explanation, which never() does not look at.
+  assert.ok(!read('halting').includes("so by Rice's theorem it is undecidable"));
+  says('halting', "(If a crash counts as an output, Rice's theorem says the same.)");
+  // Two conditions that were missing: recursion loops as well as loops do, and only a sound checker never misses (L2-14).
+  says('halting', 'If a language has no unbounded loops and no recursion, every program in it halts');
+  says('halting', 'A sound type checker works this way');
 });
 
 // ---- P versus NP ----------------------------------------------------------------------------
@@ -191,7 +204,14 @@ test('p-vs-np: the poll figures, and the statements that must stay hedged', () =
   says('p-vs-np', '109 of 124 respondents, 88%, said P ≠ NP. It was 83% in 2012 and 61% in 2002');
   assert.equal(Math.round(109 / 124 * 100), 88); assert.equal(109 + 15, 124); assert.equal(Math.round(126 / 152 * 100), 83);
   // Open, and said to be open; believed, and said to be believed.
-  says('p-vs-np', 'Nearly everyone who has studied it thinks not. Nobody has proved it.');
+  // "Most", as everywhere else in the lesson: the poll is 88%, and the lesson once said "nearly everyone" here (L2-15).
+  says('p-vs-np', 'Most people who have studied it think not. Nobody has proved it.');
+  never('p-vs-np', /nearly everyone/i);
+  // A certificate has a length limit, which is what makes "try them all" finish, and the program that reduces an NP
+  // problem to halting has to be told to loop when the certificates run out, or it halts on a no as well (L2-08).
+  says('p-vs-np', 'there is a piece of evidence, no longer than a fixed power of the input\'s size, that lets the yes be *checked* in polynomial time');
+  says('p-vs-np', 'Certificates have a limit on their length, so there are finitely many to try.');
+  says('p-vs-np', 'and loops forever if it runs out of certificates without one passing. It halts exactly when the answer is yes');
   says('p-vs-np', 'Whether it is in P is unknown.');
   says('p-vs-np', 'Believed by most researchers, and not proved:');
   says('p-vs-np', 'Whether P = NP.');
@@ -262,15 +282,38 @@ test('coping: the lab figures quoted, the reduction arithmetic, and the hedges',
   assert.deepEqual([treeDoubling(fourteen).tree, treeDoubling(fourteen).length], [332, 535]);
   // Quiz 3: 1,000 <= 2 x best, and best <= 1,000.
   assert.equal(1000 / 2, 500);
-  // The reduction: n legs cost at least n, and a trip with one missing road at distance n + 1 costs at least 2n.
-  for (const n of [5, 10, 50]) assert.equal((n - 1) + (n + 1), 2 * n);
+  // The reduction: n legs cost at least n, and a trip with one missing road at distance n + 2 costs at least 2n + 1,
+  // which a factor-two answer on a yes-map (at most 2n) can never equal. The cases are run in limits-b-hard.test.ts.
+  for (const n of [5, 10, 50]) assert.equal((n - 1) + (n + 2), 2 * n + 1);
+  says('coping-with-hard-problems', 'give a missing road the distance `n + 2` in place of 2');
+  says('coping-with-hard-problems', 'which is `2n + 1`');
+  never('coping-with-hard-problems', /`n \+ 1`/);
   // With distances of only 1 and 2 the triangle rule holds.
   for (const a of [1, 2]) for (const b of [1, 2]) for (const c of [1, 2]) assert.ok(a <= b + c);
   // NP-hard is never "unsolvable", exact methods are never promised to be fast, and the record is the page's claim.
-  says('coping-with-hard-problems', '"NP-hard" says no method is known that is fast on *every* input. It says nothing about *this* input.');
+  // NP-hard is defined as in p-vs-np, with "no method is known" as a consequence and not as the meaning (L2-04).
+  says('coping-with-hard-problems', '"NP-hard" means at least as hard as every problem in NP. As things stand, that comes with a consequence: no method is known that is exact and fast on *every* input.');
+  says('coping-with-hard-problems', 'says anything about *this* input.');
+  says('coping-with-hard-problems', '- NP-hard means at least as hard as every problem in NP.');
+  never('coping-with-hard-problems', /NP-hard"? (says|means) no method is known/);
+  // Local search is not promised to be fast: the lesson has no source for that, and says so (L2-05).
+  says('coping-with-hard-problems', '| Heuristic or local search | no | nearest neighbour yes; local search with no promise |');
+  says('coping-with-hard-problems', 'This lesson makes no claim about how many swaps local search can need on other inputs.');
+  never('coping-with-hard-problems', /local search stay fast/);
   says('coping-with-hard-problems', 'It is still exponential in the worst case.');
   says('coping-with-hard-problems', 'If P ≠ NP, no row can say "yes, yes" for an NP-hard problem on all inputs.');
-  says('coping-with-hard-problems', "That is the page's own statement, and this lesson has not checked whether a larger one has been solved since.");
+  // The record is given with the later ones from the same site, each under the qualifier its own page uses (L2-02).
+  says('coping-with-hard-problems', '"has a claim as the largest test instance of the TSP to be solved to exact optimality"');
+  says('coping-with-hard-problems', 'A tour of 109,399 stars'); says('coping-with-hard-problems', 'the full set of 119,614 stars "was also solved optimally"');
+  says('coping-with-hard-problems', 'A walking tour of 81,998 bars in South Korea, computed "between December 2024 and March 2025", is "the largest road-map instance of the TSP that has been solved to provable optimality"');
+  says('coping-with-hard-problems', 'That was the record when the page was written.');
+  for (const u of ['https://www.math.uwaterloo.ca/tsp/star/hyg.html', 'https://www.math.uwaterloo.ca/tsp/korea/index.html']) assert.ok(read('coping-with-hard-problems').includes(`    url: ${u}\n`), u);
+  // Outside the pages' own quoted words, nothing is called the largest without saying of what.
+  never('coping-with-hard-problems', /(?<!")the largest (solved )?instance(?! of the TSP)/i);
+  // The wrong-way reduction is one that is true. The lesson once said towns on a straight road come back in sorted
+  // order from a salesman solver, which they do not (L2-01, run in limits-b-hard.test.ts).
+  says('coping-with-hard-problems', 'Finding the smallest number in a list can be reduced to sorting: sort the list, then take the first.');
+  never('coping-with-hard-problems', /Sorting can be reduced to the salesman/i);
   says('coping-with-hard-problems', 'To prove that problem A is NP-hard, reduce a known NP-hard problem to A.');
   never('coping-with-hard-problems', /NP-hard (problems )?(cannot|can't) be solved/i);
 });
@@ -308,7 +351,12 @@ test('information: every figure in the prose and tables, and both programs', () 
   assert.equal(Math.log2(64) * 10, 60);
   // Shannon's "roughly 75%" and "about three quarters" agree, and the lesson does not turn an estimate into a fact.
   says('information', 'So about three quarters of what is on this page is');
-  says('information', 'his "one bit" is a rough figure with a range around it');
+  says('information', 'His "one bit" is a rough figure with a range around it');
+  // 4.7 and 4.14 are Shannon's 26-letter figures; the guessing experiment behind "one bit" used 27 symbols (L2-16).
+  says('information', 'The 4.7 and 4.14 are for 26 letters, and the guessing experiment counted the space as a 27th.');
+  // Entropy is given to sources and never to one string, which the same callout says two lines later (L2-07).
+  says('information', 'A source of fair coin tosses has the highest entropy any source of 0s and 1s can have');
+  never('information', /highest entropy a string/);
 });
 
 // ---- compression ------------------------------------------------------------------------------
@@ -320,9 +368,42 @@ test('compression: the worked merge, the programs, the counting, and the claims 
   says('compression', '3 + 6 + 8 + 12 + 20 = 49 bits'); assert.equal(3 + 6 + 8 + 12 + 20, 49);
   const bench = new CodeBench('she sells sea shells'); while (!bench.finished) bench.mergeLightest();
   const s = bench.summary();
-  says('compression', '60 bits. One byte per character is 160. And the floor from the last lesson, the text\'s length times the entropy of its characters, is 48.2 bits');
+  says('compression', '60 bits. One byte per character is 160. And the last lesson\'s floor, applied to this text, is its length times the entropy of its characters: 48.2 bits. It is a floor for codes that give each character its own code, for a text with these character counts.');
   assert.deepEqual([s.yours, s.fixed, s.bytes, s.floor.toFixed(1)], [49, 60, 160, '48.2']);
-  says('compression', 'has an entropy floor of 5.4 bits for the whole text. Huffman\'s code uses 16');
+  says('compression', 'the floor for codes that give each character its own code is 5.4 bits for the whole text. Huffman\'s code uses 16');
+  // Length times entropy is a floor for one code per character and not for the text: told the counts, a code for the
+  // whole text names one arrangement of its characters, and goes under it. The lesson once called it "the floor" with no
+  // condition and said block methods "get closer" to it (L2-06).
+  const fact = (k: number): bigint => { let f = 1n; for (let i = 2n; i <= BigInt(k); i++) f *= i; return f; };
+  const arrangements = (cs: number[]) => cs.reduce((t, c) => t / fact(c), fact(cs.reduce((x, y) => x + y, 0)));
+  const bitsFor = (ways: bigint) => (ways - 1n).toString(2).length;
+  assert.equal(arrangements([6, 4, 4, 3, 2, 1]), 488864376000n); assert.equal(bitsFor(488864376000n), 39);
+  assert.equal(arrangements([15, 1]), 16n); assert.equal(bitsFor(16n), 4);
+  assert.ok(39 < 20 * entropy([6, 4, 4, 3, 2, 1]) && 4 < 16 * entropy([15, 1]));
+  says('compression', 'can be arranged in 16 ways, so 4 bits say where the `b` is, against the 5.4 above');
+  says('compression', 'can be arranged in 488,864,376,000 ways, so 39 bits pick out the text, against 48.2');
+  // Every sentence of the lesson that names a floor says what it is a floor for, or points at the sentence that does.
+  for (const sentence of prose('compression').split(/(?<=[.:?!])\s+/).filter((x) => /\bfloor\b/.test(x))) {
+    const m = [sentence];
+    assert.match(m[0], /each character its own code|one code per character|last lesson's floor|It is a floor for/, `a floor named without its condition: ${m[0]}`);
+  }
+  never('compression', /several characters at once get closer/);
+  assert.match(readFileSync('src/components/HuffmanLab.astro', 'utf8'), /<th scope="row">The entropy floor for one code per character<\/th>/);
+  // Quiz 1: most other merge orders are longer, not all. Of the 2,700 orders for these counts 12 reach 49, and 11 of
+  // those break "the two lightest" somewhere (L2-17).
+  let orders = 0, best = 0, offRule = 0;
+  const merge = (forest: number[], cost: number, onRule: boolean) => {
+    if (forest.length === 1) { orders++; if (cost === 49) { best++; if (!onRule) offRule++; } return; }
+    const two = [...forest].sort((x, y) => x - y).slice(0, 2);
+    for (let i = 0; i < forest.length; i++) for (let j = i + 1; j < forest.length; j++) {
+      const pair = [forest[i], forest[j]].sort((x, y) => x - y);
+      merge([...forest.filter((_, k) => k !== i && k !== j), pair[0] + pair[1]], cost + pair[0] + pair[1], onRule && pair[0] === two[0] && pair[1] === two[1]);
+    }
+  };
+  merge([6, 4, 4, 3, 2, 1], 0, true);
+  assert.deepEqual([orders, best, offRule], [2700, 12, 11]);
+  says('compression', 'Other orders still give a code that works, and most give a longer total');
+  says('compression', 'And it quotes *Byte* magazine\'s last word, from November 1995');
   assert.equal((16 * entropy([15, 1])).toFixed(1), '5.4');
   // Quiz 3's 0.34 bits per character is that text.
   assert.equal(entropy([15, 1]).toFixed(2), '0.34');

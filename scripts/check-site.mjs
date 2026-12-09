@@ -6431,6 +6431,9 @@ for (const deck of Object.values(DECKS).filter((d) => d.id.startsWith('tool-')))
     await page.selectOption(`${r} [data-preset]`, 'four');
     await out(/^2\.000 bits$/);
     if (await page.locator(`${r} [data-w="3"]`).inputValue() !== '1') throw new Error('choosing a preset did not fill the boxes');
+    // Three outcomes cannot be halved every time. The page once printed "takes 2" for them as if that were the cost.
+    await set([5, 2, 1, 0]);
+    await expectText(page, `${r} [data-facts]`, /^3 outcomes can happen\. .* Halving the list of outcomes each time takes up to 2: 3 outcomes can't be split into equal halves every time, so some are found sooner\. Neither can average under the entropy, 1\.299\.$/);
     await set([0, 0, 0, 0]);
     await expectText(page, `${r} [data-facts]`, /^At least one outcome needs a weight above 0\. The table still shows the last weights that worked\.$/);
   });
@@ -6450,6 +6453,8 @@ for (const deck of Object.values(DECKS).filter((d) => d.id.startsWith('tool-')))
     };
     await count(page, `${r} [data-forest] button`, 6, 'nodes on the bench to begin with');
     await out('yours', /^not finished$/); await out('best', /^49$/); await out('fixed', /^60$/); await out('bytes', /^160$/); await out('floor', /^48\.2$/);
+    // The floor's row says what it is a floor for: a code for the whole text can go under this figure.
+    await expectText(page, `${r} tr:has([data-out="floor"]) th`, /^The entropy floor for one code per character$/);
     if (!await page.locator(`${r} [data-merge]`).isDisabled()) throw new Error('Merge is offered with nothing selected');
     // Heaviest first: a working code, and a longer one.
     await merge(0, 1);

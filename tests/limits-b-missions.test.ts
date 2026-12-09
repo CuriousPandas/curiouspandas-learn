@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Mission } from '../src/lib/missions.ts';
 import { COMPRESSION_MISSION, COPING_MISSION, HALTING_MISSION, INFO_MISSION, NP_MISSION } from '../src/lib/limits/b-missions.ts';
-import { CHECKERS } from '../src/lib/limits/halting.ts';
+import { CHECKERS, SAMPLES, checkerById, report } from '../src/lib/limits/halting.ts';
 import { graphById, search } from '../src/lib/limits/np.ts';
 import { factorial } from '../src/lib/limits/approx.ts';
 import { entropy } from '../src/lib/limits/entropy.ts';
@@ -254,4 +254,31 @@ test('the halting debrief claims only what the lab computed', () => {
   assert.match(HALTING_MISSION.debrief, /halts a few steps after the checker gives up/);
   // "It is wrong on the diagonal" is the lab's table; "any checker at all" is attributed to the lesson's argument, not the lab.
   assert.match(HALTING_MISSION.debrief, /The lesson's argument is that this is not a fact about these six/);
+});
+
+test('halting step 4 asks only for what the page can judge, and what it says about the table is true (review finding L2-10)', () => {
+  // The step once read 'Find a sample it gets wrong' and ticked as soon as a "say it loops" checker was chosen:
+  // nothing had been found, and the page had no way to know whether anything had. It now asks the learner to
+  // choose the checker and read its table, which is what choosing it puts on screen.
+  const step = HALTING_MISSION.steps[3];
+  assert.doesNotMatch(step.text, /\bfind\b/i);
+  assert.match(step.text, /^Choose a checker that runs the program for a while and then says "loops", and read its table/);
+  const s = HALTING_MISSION.setup();
+  assert.equal(step.done(s), false, 'not before a checker of that kind is on screen');
+  s.lab.view('run1000-halts'); s.lab.view('no');
+  assert.equal(step.done(s), false, 'a checker that says "halts" on giving up, or never runs anything, is not the one asked for');
+  s.lab.view('run100-loops');
+  assert.equal(step.done(s), true);
+  // What the step tells the learner the table shows: wrong on exactly the samples that halt after more steps than it waits.
+  for (const [id, limit] of [['run100-loops', 100], ['run1000-loops', 1000]] as const) {
+    const cases = report(checkerById(id));
+    assert.equal(cases.length, SAMPLES.reduce((n, x) => n + x.inputs.length, 0));
+    let slow = 0;
+    for (const c of cases) {
+      const isSlow = c.truth.halts === true && c.truth.steps > limit;
+      assert.equal(c.right === false, isSlow, `${id} on ${c.program} ${c.input}`);
+      if (isSlow) slow++;
+    }
+    assert.ok(slow >= 1, 'the table has a wrong row to read');
+  }
 });

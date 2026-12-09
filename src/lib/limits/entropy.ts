@@ -53,6 +53,17 @@ export function halvingQuestions(outcomes: number): number {
   return Math.ceil(Math.log2(outcomes));
 }
 
+/** How the bench words that figure. Only a power of two can be halved every time; otherwise some
+ *  split is uneven, the outcomes on its smaller side are found a question sooner, and the figure
+ *  is the most it can take. The page once printed "takes 2" for three outcomes, where the cost is
+ *  1 question for one outcome and 2 for the other two, as if 2 were the cost (review finding L2-11). */
+export function halvingSentence(outcomes: number): string {
+  const most = halvingQuestions(outcomes);
+  return 2 ** most === outcomes
+    ? `Halving the list of outcomes each time takes ${most}.`
+    : `Halving the list of outcomes each time takes up to ${most}: ${outcomes} outcomes can't be split into equal halves every time, so some are found sooner.`;
+}
+
 export type Row = { name: string; weight: number; p: number; shown: string; bits: number | null; share: number };
 export type Bench = { rows: Row[]; entropy: number; max: number; live: number; inTurn: number; halving: number };
 

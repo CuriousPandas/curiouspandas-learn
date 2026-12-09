@@ -61,7 +61,7 @@ That gives three kinds of knowledge about a program and an input, and they are e
 - **"It is still running after k steps."** You can get this by running it too, and it tells you almost nothing. A program that needs k + 1 steps and a program that never stops look identical at step k.
 - **"It never halts."** No amount of running gives you this. You get it only from an argument, like the remainders on dividing by 9.
 
-(From [the Turing machine lesson](/learn/limits/turing-machines/): a machine **halts** when it reaches a state with nothing more to do. Everything here is said about programs, because a program is easier to read than a transition table, and by the Church-Turing thesis from that lesson anything a program can compute, a Turing machine can.)
+(From [the Turing machine lesson](/learn/limits/turing-machines/): a machine **halts** when it reaches a state with nothing more to do. Everything here is said about programs, because a program is easier to read than a transition table. Nothing is lost by that: anything a program can compute a Turing machine can too, and the other way round, since each can be made to imitate the other step by step.)
 
 The first part of the lab below lets you feel the difference. It runs small programs one loop at a time, up to a limit you choose.
 
@@ -153,18 +153,18 @@ def wrapped():
 
 That move is a **reduction**: turning any case of one problem into a case of another, so that a solver for the second would solve the first. Here it shows a problem is impossible. In [a later lesson](/learn/limits/coping-with-hard-problems/) the same move shows that a problem is hard.
 
-The trick works for almost any question about what a program *does*. Does it ever divide by zero? Does it ever reach line 40? Do these two programs always give the same output? Wrap the program so that the thing happens exactly when some other program halts. The general result is **Rice's theorem**, from 1953. Møller and Schwartzbach state it as: "all interesting questions about the input/output behavior of programs (written in Turing-complete programming languages) are undecidable." A language is Turing-complete when it can express anything a Turing machine can. "Interesting" has a precise meaning: a question about behaviour that has the answer yes for some programs and no for others.
+The trick works for almost any question about what a program *does* when it runs. Does it ever divide by zero? Does it ever reach line 40? Do these two programs always give the same output? Wrap the program so that the thing happens exactly when some other program halts. For questions about a program's input and output, the general result is **Rice's theorem**, from 1953. Møller and Schwartzbach state it as: "all interesting questions about the input/output behavior of programs (written in Turing-complete programming languages) are undecidable." A language is Turing-complete when it can express anything a Turing machine can. "Interesting" has a precise meaning: a question about behaviour that has the answer yes for some programs and no for others.
 
 Questions about a program's *text* are a different matter. "Does it contain the words `while True`?" and "Is it longer than 100 lines?" are easy to decide. They are also not what you wanted to know.
 
 ## What tools do instead
 
-Compilers, type checkers and bug-finders all answer questions about what programs do, and by Rice's theorem none of them can answer exactly. The same book draws the conclusion: "This means that automated reasoning of software generally must involve approximation." There are only a few ways to approximate, and every real tool picks from them:
+Compilers, type checkers and bug-finders all answer questions about what programs do, and by the wrapper argument and Rice's theorem none of them can answer exactly. The same book draws the conclusion: "This means that automated reasoning of software generally must involve approximation." There are only a few ways to approximate, and every real tool picks from them:
 
-- **Say "maybe".** The tool answers "definitely fine" only when it can show it, and warns in every other case. Such a tool never misses the problem it looks for, and the price is false alarms. The book calls an analyzer **sound** "if it never gives incorrect results (but it may answer maybe)". A type checker works this way: it rejects some programs that would have run without trouble, because it could not show they would.
+- **Say "maybe".** The tool answers "definitely fine" only when it can show it, and warns in every other case. Such a tool never misses the problem it looks for, and the price is false alarms. The book calls an analyzer **sound** "if it never gives incorrect results (but it may answer maybe)". A sound type checker works this way: it rejects some programs that would have run without trouble, because it could not show they would.
 - **Report only what you are sure is wrong.** Many bug-finders do this. Whatever they report is worth reading, and silence from them proves nothing.
 - **Give up after a while.** The code lab on this page does this with its step budget, and it says so in its message. So does a test suite with a timeout.
-- **Use a smaller language.** If a language has no unbounded loops, every program in it halts and the question disappears. The matchers in [the finite automata lesson](/learn/limits/finite-automata/) are like this: they read their input once, left to right, and stop. The price is that some programs can't be written in it at all.
+- **Use a smaller language.** If a language has no unbounded loops and no recursion, every program in it halts and the question disappears. The matchers in [the finite automata lesson](/learn/limits/finite-automata/) are like this: they read their input once, left to right, and stop. The price is that some programs can't be written in it at all.
 
 Here is the proof's construction as real Python. `my_checker` is yours to rewrite. It has to return `True` or `False`.
 
@@ -223,7 +223,7 @@ One more limit of the theorem itself. It is about machines with as much memory a
   q="A team wants a tool that reads any program and reports, with no false alarms and no misses, whether it can ever crash by dividing by zero. What should you tell them?"
   options={["It is possible, but needs a faster computer", "No such tool can exist for all programs. A real tool has to accept false alarms, or misses, or sometimes no answer", "It is impossible to find any division-by-zero bug automatically"]}
   answer={1}
-  explain="'Does it ever divide by zero?' is a question about behaviour that is true of some programs and not others, so by Rice's theorem it is undecidable. That rules out the perfect tool, not useful ones: a sound checker warns whenever it can't rule the crash out, and a bug-finder reports the cases it is sure of."
+  explain="'Does it ever divide by zero?' is a question about what a program does when it runs, so the wrapper argument applies: wrap any program so that the division happens exactly when it halts, and a perfect tool would decide halting. (If a crash counts as an output, Rice's theorem says the same.) That rules out the perfect tool, not useful ones: a sound checker warns whenever it can't rule the crash out, and a bug-finder reports the cases it is sure of."
 />
 
 ## What to remember
@@ -232,4 +232,4 @@ One more limit of the theorem itself. It is about machines with as much memory a
 - A halting checker would have to always answer and always be right. No program does both for every program and input.
 - The proof builds a program that asks the checker about itself and does the opposite. Whatever the checker answers is wrong.
 - It rules out one method for all programs. It does not stop anyone settling particular programs.
-- By Rice's theorem the same holds for nearly every question about what programs do, which is why real analysis tools approximate: false alarms, misses, or giving up.
+- The same holds for nearly every question about what programs do, by wrapping one program in another, and Rice's theorem makes that general for questions about input and output. That is why real analysis tools approximate: false alarms, misses, or giving up.
