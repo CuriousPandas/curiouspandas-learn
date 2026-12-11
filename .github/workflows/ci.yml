@@ -80,7 +80,19 @@ jobs:
         with:
           name: dist
           path: dist/
-      - run: npx playwright install --with-deps ${{ matrix.engine }}
+      # Three tries. --with-deps installs from apt mirrors this repo does not
+      # control: packages.microsoft.com answered 403 once on main, the Firefox
+      # job failed before checking a single page, verify failed with it and the
+      # merged change was not deployed until someone reran the job by hand. A
+      # third failure still fails the job; only the passing blip is absorbed.
+      - name: Install ${{ matrix.engine }}
+        run: |
+          for try in 1 2 3; do
+            npx playwright install --with-deps ${{ matrix.engine }} && exit 0
+            echo "::warning::browser install failed (try $try of 3)"
+            sleep $((try * 20))
+          done
+          exit 1
       # Renders every page and drives every widget. A green build with a page
       # whose scripts throw is exactly what this exists to catch.
       - run: npm run check:site

@@ -73,6 +73,8 @@ const nav = [
     </footer>
     <script>
       import { store, rank, streak } from '../lib/progress.ts';
+      import { watchScrollers } from '../lib/scroll-focus.ts';
+      watchScrollers(document.querySelector('main')!);
       const s = store();
       const xpEl = document.querySelector('[data-xp]')!;
       const rankEl = document.querySelector('[data-rank]')!;
