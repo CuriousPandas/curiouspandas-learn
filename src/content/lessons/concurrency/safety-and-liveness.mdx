@@ -73,14 +73,12 @@ What this lab is and isn't. It is two processes and at most four lines each, so 
 
 Here is what checking every state finds for each protocol:
 
-| Protocol | States | Never both inside | Never stuck | Whoever tries gets in |
-|---|---|---|---|---|
-| Check the lock, then take it | 13 | broken in 4 steps | holds | broken by a loop |
-| Raise my flag, then wait for yours to drop | 8 | holds | broken in 2 steps | broken: it stops |
-| Raise my flag, and back off if yours is up | 15 | holds | holds | broken by a loop |
-| Peterson's algorithm | 20 | holds | holds | holds, if scheduling is fair |
+- **Check the lock, then take it** (13 states). Never both inside: broken in 4 steps. Never stuck: holds. Whoever tries gets in: broken by a loop.
+- **Raise my flag, then wait for yours to drop** (8 states). Never both inside: holds. Never stuck: broken in 2 steps. Whoever tries gets in: broken: it stops.
+- **Raise my flag, and back off if yours is up** (15 states). Never both inside: holds. Never stuck: holds. Whoever tries gets in: broken by a loop.
+- **Peterson's algorithm** (20 states). Never both inside: holds. Never stuck: holds. Whoever tries gets in: holds, if scheduling is fair.
 
-Look at the third row. It never lets two in. It never gets stuck. A reviewer checking for the bugs from earlier lessons would pass it. And two processes running it in step with each other will be polite for ever and neither will get in.
+Look at the third one. It never lets two in. It never gets stuck. A reviewer checking for the bugs from earlier lessons would pass it. And two processes running it in step with each other will be polite for ever and neither will get in.
 
 ## One schedule is not enough
 

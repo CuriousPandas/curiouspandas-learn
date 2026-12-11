@@ -28,7 +28,7 @@ That was one machine disagreeing with itself. Put two machines in the picture an
 
 ## Two machines cannot share a clock
 
-In [the last lesson](/learn/concurrency/message-passing/) processes shared nothing and talked only by messages, which could be delayed, reordered or lost. A clock reading is one more thing they cannot share. Machine A can tell machine B what its clock says, but the message takes an unknown time to arrive, so B learns only what A's clock said some time ago.
+In [the message-passing lesson](/learn/concurrency/message-passing/) processes shared nothing and talked only by messages, which could be delayed, reordered or lost. A clock reading is one more thing they cannot share. Machine A can tell machine B what its clock says, but the message takes an unknown time to arrive, so B learns only what A's clock said some time ago.
 
 So suppose two machines each write "12:00:00.250" beside an event in their logs. Which came first? If one clock runs a quarter of a second ahead of the other, the log says the opposite of what happened. And the Cloudflare story shows that a clock can be adjusted while a program is running.
 

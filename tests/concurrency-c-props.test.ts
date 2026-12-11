@@ -220,7 +220,7 @@ test('the lesson gives the definitions as their authors do', () => {
   for (const id of ['check', 'flags', 'polite', 'peterson']) {
     const r = check(protocolById(id));
     const live = !r.starve.some(Boolean) ? 'holds, if scheduling is fair' : r.starve[0]?.loop ? 'broken by a loop' : 'broken: it stops';
-    says(`| ${protocolById(id).label} | ${r.states} | ${r.mutex ? `broken in ${r.mutex.length} steps` : 'holds'} | ${r.deadlock ? `broken in ${r.deadlock.length} steps` : 'holds'} | ${live} |`);
+    says(`- **${protocolById(id).label}** (${r.states} states). Never both inside: ${r.mutex ? `broken in ${r.mutex.length} steps` : 'holds'}. Never stuck: ${r.deadlock ? `broken in ${r.deadlock.length} steps` : 'holds'}. Whoever tries gets in: ${live}.`);
   }
   says('the largest protocol here has 20');
   const body = lesson.replace(/<Quiz[\s\S]*?\/>/g, '');
