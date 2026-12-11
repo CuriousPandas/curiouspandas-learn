@@ -5,10 +5,11 @@ finished: `async-and-event-loops`, `message-passing`, `speedup`, `map-reduce`.
 
 ## Broken, unverified or needing the merger
 
-- **Dead link until writer a merges.** Three lessons link to
-  `/learn/concurrency/threads-and-races/` (their `builds_on`), which does not exist in this
-  worktree. `scripts/check-site.mjs` reports "links to ... which is not a page" for those
-  pages here. `tests/concurrency-b-lessons.test.ts` allows exactly that one awaited link.
+- **Dead link until writer a merges.** `async-and-event-loops` and `message-passing` link in
+  their text to `/learn/concurrency/threads-and-races/`, which does not exist in this
+  worktree (three lessons name it in `builds_on`). The full `scripts/check-site.mjs` run
+  (Chromium, 281 pages, 215 scenarios, all scenarios passing) ended with exactly these 2
+  problems: "links to /learn/concurrency/threads-and-races/, which is not a page". `tests/concurrency-b-lessons.test.ts` allows exactly that one awaited link.
 - **`tests/tool-paths.test.ts` fails here for the same reason**: "builds_on
   concurrency/threads-and-races, which does not exist", three times. It should pass once
   writer a's lesson is merged; if it does not, that is a real fault.
