@@ -132,7 +132,12 @@ test('what a crash does and does not redo', () => {
   run.step();
   assert.equal(run.phase, 'reduce');
   // After the shuffle: the reduce tasks already hold the pairs.
-  assert.match(run.crash(3), /had already fetched its pairs, so nothing needs to be redone\.$/);
+  // The message used to end "so nothing needs to be redone", as if that were MapReduce's rule.
+  // The paper's master resets a failed worker's completed map tasks regardless (review C2-15),
+  // so the lab says its answer no longer depends on the worker and owns up to the shortcut.
+  const late = run.crash(3);
+  assert.ok(late.endsWith("had already fetched its pairs, so the answer no longer depends on it. (The paper's master would still mark its map task to be run again. This lab skips that.)"), late);
+  assert.ok(!late.includes('nothing needs to be redone'));
   assert.equal(run.reruns, 1);
   run.runAll();
   assert.ok(run.correct);

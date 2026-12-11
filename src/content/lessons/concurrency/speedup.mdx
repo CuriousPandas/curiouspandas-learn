@@ -111,7 +111,7 @@ Divide the work by both and you get the two ceilings on speedup: it can't pass `
 
 For pairs of pairs, it is 15 / 4 = 3.75, reached at 8 cores. The lab's 16 cores finish in the same 4 ticks, and half of them never do anything.
 
-There is good news on the other side. Blelloch reports a result of Brent's: knowing work and depth "is good enough to place reasonable bounds on running time for any fixed number of processors." A scheduler that never leaves a core idle while a step is ready will finish within `work / p + span` ticks. So when the span is small next to `work / p`, you get close to `p` times faster. His example: a million numbers on 1,000 processors, summed "in somewhere between 1000 and 1020 cycles".
+There is good news on the other side. Blelloch reports a result of Brent's: knowing work and depth "is good enough to place reasonable bounds on running time for any fixed number of processors." A scheduler that never leaves a core idle while a step is ready will finish within `work / p + span` ticks. So when the span is small next to `work / p`, you get close to `p` times faster. His example: a million numbers on 1,000 processors, summed in somewhere between 1,000 and 1,020 cycles, by his count.
 
 ## Amdahl's argument is the same argument
 
@@ -127,7 +127,7 @@ Put a serial part in the lab to see it. Choose **Setup first: 5 steps**: think o
 | 8 | 9 | 2.22 |
 | 16 | 9 | 2.22 |
 
-Five steps out of twenty are serial, a quarter of the job, and the speedup stalls at 20 / 9 = 2.22. Make the job bigger while keeping the setup at a quarter of it, and the tree's own short chain matters less and less: the ceiling approaches 1 divided by the serial share, which at a quarter is 4. That is the formula usually called **Amdahl's law**, and [the multicore lesson](/learn/computer/many-small-brains/) has it with a lab of its own. `work / span` is the same idea without assuming the job splits cleanly into a serial part and a perfectly parallel part.
+Five steps out of twenty are serial, a quarter of the job, and the speedup stalls at 20 / 9 = 2.22. Make the job bigger while keeping the setup at a quarter of it, and the tree's own short chain matters less and less: the ceiling approaches 1 divided by the serial share, which at a quarter is 4. That is the formula usually called **Amdahl's law**, and [the multicore lesson](/learn/computer/many-small-brains/) has it with a lab of its own. (Mind the letters: that lesson writes `n` for the number of cores and uses `p` for the share of the job that can run in parallel.) `work / span` is the same idea without assuming the job splits cleanly into a serial part and a perfectly parallel part.
 
 <Callout kind="trap" title="More threads is not more cores">
 A thread is a request to be run. A core is what does the running. If the threads all need one lock, or one disk, or one connection, they queue for it, and the queue is a chain: the span goes up to the length of the queue.

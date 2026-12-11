@@ -20,7 +20,7 @@ import { TRACKS } from '../src/data/tracks.ts';
 import { LoopSim, counter, everyOrder, orders, report } from '../src/lib/concurrency/evloop.ts';
 import { explore, NO_OPTIONS } from '../src/lib/concurrency/msg.ts';
 import { measure, schedule, sumGraph } from '../src/lib/concurrency/par-graph.ts';
-import { MapReduceRun } from '../src/lib/concurrency/par-mapreduce.ts';
+import { LINES, MapReduceRun, partition } from '../src/lib/concurrency/par-mapreduce.ts';
 import { python, runPython } from './helpers/python.ts';
 
 python();
@@ -150,7 +150,7 @@ test('event loop: the figures in the prose are the lab\'s', () => {
   says('async-and-event-loops', 'Notice the order they finished in: B, C, A.');
   assert.deepEqual(['A', 'B', 'C'].sort((x, y) => l.doneAt(x)! - l.doneAt(y)!), ['B', 'C', 'A']);
   const worst = (how: Parameters<typeof report>[0]) => { const s = new LoopSim(report(how), 'loop').runAll(); return Math.max(s.latency('quick 1')!, s.latency('quick 2')!); };
-  says('async-and-event-loops', 'the slower quick request takes 219 ms to get a 4 ms job done. Cut into 50 ms pieces it still takes 101 ms. Cut into 10 ms pieces it takes 29 ms. Handed to a worker thread, 24 ms.');
+  says('async-and-event-loops', 'the slower quick request takes 219 ms to do a job that needs 4 ms of the thread and a 20 ms database answer: 24 ms if nothing were in the way. Cut into 50 ms pieces it still takes 101 ms. Cut into 10 ms pieces it takes 29 ms. Handed to a worker thread, 24 ms.');
   assert.deepEqual([worst('one'), worst('chunks50'), worst('chunks10'), worst('worker')], [219, 101, 29, 24]);
   says('async-and-event-loops', 'With a wait between the read and the write, the counter can end on 1 or 2. With none, it ends on 2 in every order.');
   assert.deepEqual([everyOrder(counter(0, true)), everyOrder(counter(0, false))], [[1, 2], [2]]);
@@ -295,8 +295,26 @@ test('map-reduce: the figures in the prose are the lab\'s and the paper\'s arith
   assert.equal(Math.round((1283 / 891 - 1) * 100), 44);
   assert.equal(10 ** 10 * 100, 10 ** 12, '10 billion records of 100 bytes is a terabyte');
   // Go deeper's two averages.
-  assert.deepEqual([((2 + 4) / 2 + 6) / 2, (2 + 4 + 6) / 3], [4.5, 4]);
-  says('map-reduce', 'the average of (the average of 2 and 4) and 6 is 4.5, and the average of 2, 4 and 6 is 4');
+  // Go deeper's averages. It once set one grouping against the three-way average, which does
+  // not test associativity; both groupings of the same two-number average are needed (C2-05).
+  assert.deepEqual([((2 + 4) / 2 + 6) / 2, (2 + (4 + 6) / 2) / 2, (2 + 4 + 6) / 3], [4.5, 3.5, 4]);
+  says('map-reduce', 'the average of (the average of 2 and 4) and 6 is 4.5, the average of 2 and (the average of 4 and 6) is 3.5, and the average of all three is 4');
+  // Skew: the lab's key rule is itself uneven over keys, and the lesson now says so (C2-16).
+  {
+    const words = LINES.words.flatMap((l) => l.split(' '));
+    const keys = [...new Set(words)];
+    assert.equal(keys.length, 13);
+    assert.deepEqual([0, 1, 2].map((r) => keys.filter((k) => partition(k, 3) === r).length), [7, 5, 1]);
+    assert.equal(words.filter((w) => w === 'the' || w === 'bamboo').length, 14);
+    assert.equal(partition('the', 3), partition('bamboo', 3));
+    says('map-reduce', 'Fourteen of the 22 are for two words, `the` and `bamboo`.');
+    says('map-reduce', 'deals the 13 different words out unevenly, 7, 5 and 1');
+  }
+  // An average of averages can be right with unequal groups, so "only when" was wrong (C2-02).
+  assert.equal(((2 + 4) / 2 + 3) / 2, (2 + 4 + 3) / 3);
+  says('map-reduce', 'An average of averages is only guaranteed to equal the true average when every group is the same size.');
+  // The time for a quick request with nothing in the way is 24 ms, not 4 (C2-06).
+  assert.equal(2 + 20 + 2, 24);
   // The bounds of the lab's check are stated.
   says('map-reduce', 'That is a check on six lines, within those bounds, and not a proof about clusters.');
 });

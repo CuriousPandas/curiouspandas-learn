@@ -14,6 +14,8 @@ sources:
     url: https://www.erlang.org/doc/system/conc_prog.html
   - title: Erlang/OTP documentation - Reference Manual, Processes
     url: https://www.erlang.org/doc/system/ref_man_processes.html
+  - title: Akka documentation - How the Actor Model Meets the Needs of Modern, Distributed Systems
+    url: https://doc.akka.io/libraries/akka-core/current/typed/guide/actors-intro.html
   - title: Python 3.12 documentation - queue, a synchronized queue class
     url: https://docs.python.org/3.12/library/queue.html
   - title: Andrew Birrell and Bruce Nelson - Implementing Remote Procedure Calls (ACM Transactions on Computer Systems, February 1984)
@@ -34,7 +36,7 @@ That is not sloppy programming by the shop. It is a property of every program th
 
 ## Give the variable one owner
 
-[The last lesson](/learn/concurrency/threads-and-races/) lost an update because two threads could both reach the same counter. Locks are one answer: keep sharing, and take turns. There is another: **stop sharing**.
+The first lesson of this trail, [two threads and one counter](/learn/concurrency/threads-and-races/), lost an update because two threads could both reach the same counter. Locks are one answer: keep sharing, and take turns. There is another: **stop sharing**.
 
 Put the counter inside one thread of execution and let nothing else touch it. Anything else that wants it changed has to ask, by sending a **message**. The owner takes its messages one at a time, so no two changes can overlap. There is nothing to lock because there is nothing two parties can reach.
 
@@ -63,7 +65,7 @@ doSomethingForAWhile()
 
 Receiving is also how the two sides get in step. The guide again: "Receivers always block until there is data to receive. If the channel is unbuffered, the sender blocks until the receiver has received the value." A **buffered** channel has room for some values, and the sender waits only when the room is full.
 
-Python's standard library has the same thing under the name `queue.Queue`. Here four threads each send 100,000 messages saying "add 1", and one thread owns the total. This is real Python with real threads, which this page's Python does not have. We ran it with Python 3.11 on a real machine and it printed `400000`.
+Python's standard library has the same thing under the name `queue.Queue`. Here four threads each send 100,000 messages saying "add 1", and one thread owns the total. This is real Python with real threads, which this page's Python does not have. We ran it with Python 3.11 and 3.12 on real machines and it printed `400000`. Be patient with it: one run took about 10 seconds and another 45.
 
 ```python
 import queue, threading
@@ -98,7 +100,7 @@ Only `owner` ever touches `total`, so there is no lost update to have. One hones
 <Callout kind="trap" title="Share nothing does not mean no races">
 Suppose the counter's owner understands two messages, "get" and "set". A client that wants to add 1 sends "get", receives "value is 0", adds 1 in its own memory and sends "set 1".
 
-Two clients doing that at once is the last lesson's bug again, moved onto the wire: both can be told 0, and both then send "set 1". No memory was shared at any point.
+Two clients doing that at once is that lost update again, moved onto the wire: both can be told 0, and both then send "set 1". No memory was shared at any point.
 
 The cure is to send the whole intention in one message. "add 1" can't be split, because the owner handles a message from start to finish before it looks at the next.
 </Callout>
@@ -181,12 +183,12 @@ All the caller can do is stop waiting after a while. That is a **timeout**, and 
 
 One observation, three different worlds. **A timeout tells you that no answer has arrived yet. It does not tell you that the request failed.**
 
-Birrell and Nelson wrote that limit into their guarantee in 1984. If the call returns, the procedure ran "precisely once". Otherwise "the procedure will have been invoked either once or not at all--the user is not told which."
+Birrell and Nelson wrote that limit into their guarantee in 1984. If the call returns, the procedure ran "precisely once". Otherwise "the procedure will have been invoked either once or not at all", and "the user is not told which."
 
 So the caller has two choices after a timeout, and both have a name:
 
 - **Give up.** The request was carried out **at most once**. It may not have happened.
-- **Send it again.** The request was carried out **at least once**. It may have happened twice.
+- **Send it again, and keep sending until an answer comes.** Once you have an answer, the request was carried out **at least once**, and maybe more than once. If you stop retrying before an answer comes, you are back to not knowing whether it happened at all.
 
 Try both in the lab's last scenario. The page will also try every sequence of delivering, losing and timing out for you: with retries and nothing else, the bank can end having taken 0, 10, 20 or 30 for one 10 payment.
 
@@ -227,7 +229,7 @@ And the lab has one payment. With many clients, the request numbers need to be u
 </Callout>
 
 <GoDeeper title="Rendezvous, mailboxes, and why exactly-once delivery can't be had">
-**Two styles of channel.** In Hoare's 1978 design a send and its matching receive happen together: "an input or output command is delayed until the other process is ready with the corresponding output or input." This meeting is often called a rendezvous, and Go's unbuffered channels behave the same way. Erlang attaches the queue to the receiver instead. Its reference manual says processes communicate "by sending and receiving asynchronous signals", and a received message "can be fetched from the message queue by the receiving process". A design where every process has its own mailbox like this is commonly called the **actor** model. Both styles keep the rule that matters here: state has one owner.
+**Two styles of message passing.** In Hoare's 1978 design, where a process names the process it is sending to, a send and its matching receive happen together: "an input or output command is delayed until the other process is ready with the corresponding output or input." This meeting is often called a rendezvous, and Go's unbuffered channels behave the same way. Erlang attaches the queue to the receiver instead. Its reference manual says processes communicate "by sending and receiving asynchronous signals", and a received message "can be fetched from the message queue by the receiving process". Units that each keep their own state and their own queue of incoming messages have a name, the **actor** model. The Akka documentation lists what its actors have, starting with "A mailbox (the queue where messages end up)". Both styles keep the rule that matters here: state has one owner.
 
 **Why not always share nothing?** *Effective Go* itself says the approach "can be taken too far. Reference counts may be best done by putting a mutex around an integer variable, for instance." A message is a copy, a queue, and a hand-over to another thread. For a single number that is a lot of machinery.
 
@@ -266,5 +268,5 @@ And the lab has one payment. With many clients, the request numbers need to be u
 - Messages don't end races by themselves. Read-then-write over two messages is still a lost update. Send the whole intention in one message.
 - Between machines a message can be delayed, reordered or lost.
 - A remote call looks like a local one and differs in latency, in copying its arguments, and above all in partial failure.
-- A timeout means "no answer yet", never "it failed". Give up and it happened at most once. Retry and it happened at least once.
+- A timeout means "no answer yet", never "it failed". Give up and it happened at most once. Keep retrying until an answer comes and it happened at least once, perhaps twice.
 - Retries are safe when the operation is idempotent. A request number that the server remembers makes it so.

@@ -1,6 +1,6 @@
 ---
 title: "One thread, many waits: the event loop"
-summary: A server spends most of each request waiting for something else to answer. Give every waiting request its own thread and you run out of threads. See how one thread can serve them all by never waiting for anything, what that costs when one handler hogs it, and why the race from the last lesson comes back at every await.
+summary: A server spends most of each request waiting for something else to answer. Give every waiting request its own thread and you run out of threads. See how one thread can serve them all by never waiting for anything, what that costs when one handler hogs it, and why the race from the first lesson of this trail comes back at every await.
 minutes: 24
 xp: 60
 tiers: [browser]
@@ -10,6 +10,8 @@ sources:
     url: https://www.kegel.com/c10k.html
   - title: MDN - JavaScript execution model (job queue and event loop, run-to-completion)
     url: https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Execution_model
+  - title: MDN - Promise
+    url: https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise
   - title: Node.js - Don't Block the Event Loop (or the Worker Pool)
     url: https://nodejs.org/en/learn/asynchronous-work/dont-block-the-event-loop
   - title: Python 3.12 documentation - Developing with asyncio
@@ -24,7 +26,7 @@ The bottleneck was a habit in the software. The obvious way to write a server is
 
 Ten thousand clients, 512 threads. His page is a catalogue of ways round that, and most of them share one idea: "Serve many clients with each thread".
 
-[The last lesson](/learn/concurrency/threads-and-races/) had two threads working at the same time. This one is about the opposite trick: many jobs in progress at once, on a single thread.
+The first lesson of this trail, [two threads and one counter](/learn/concurrency/threads-and-races/), had two threads working at the same time. This one is about the opposite trick: many jobs in progress at once, on a single thread.
 
 ## Most of a request is waiting
 
@@ -134,7 +136,9 @@ console.log('2 end of script');
 
 A timer of zero milliseconds does not mean "now". It means "put this on the queue", and nothing on the queue runs until the code that is running has finished. MDN states the rule: "Each job is processed completely before any other job is processed." It calls this **run-to-completion**.
 
-Writing every next step as a separate callback gets hard to read. So modern languages let you write the steps in order and mark the places where the function hands control back to the loop. In Python and JavaScript that mark is the word `await`. A function that can pause like this is a **coroutine**.
+The third line uses a **promise**. MDN describes a promise as an object that "represents the eventual completion (or failure) of an asynchronous operation and its resulting value": a stand-in for an answer that has not arrived yet. `.then(...)` attaches a callback to run as a job once the answer is there. Python's `asyncio` has the same idea under the name **future**, which "represents an eventual result of an asynchronous operation".
+
+Writing every next step as a separate callback gets hard to read. So modern languages let you write the steps in order and mark the places where the function can hand control back to the loop. In Python and JavaScript that mark is the word `await`, and the thing awaited is a promise or a future (in Python it can also be another coroutine). A function that can pause like this is a **coroutine**.
 
 The next sample is real Python using the `asyncio` library. This page's Python has no `asyncio`, so it is shown here with the output we got from Python 3.11 on a real machine.
 
@@ -161,12 +165,12 @@ rice served
 soup served
 ```
 
-Three waits of 0.3, 0.1 and 0.2 seconds, and the whole run took 0.3 seconds, not 0.6. Each `await` is a place where one order steps aside and the loop runs another.
+Three waits of 0.3, 0.1 and 0.2 seconds, and the whole run took 0.3 seconds, not 0.6. Each `await` here is a place where one order steps aside and the loop runs another. (In Python an `await` only hands control back if the thing awaited really has to wait. Awaiting a coroutine that never waits runs straight through.)
 
 <Callout kind="trap" title="Nothing interrupts a handler">
 On threads, the operating system can stop one thread and run another at any moment. An event loop has no such referee. A handler runs until it finishes or awaits, and until then nobody else gets a turn.
 
-Choose the lab's second scenario. A report needs 200 ms of sums, and two quick requests arrive while it runs. With the report in one piece, the slower quick request takes 219 ms to get a 4 ms job done. Cut into 50 ms pieces it still takes 101 ms. Cut into 10 ms pieces it takes 29 ms. Handed to a worker thread, 24 ms.
+Choose the lab's second scenario. A report needs 200 ms of sums, and two quick requests arrive while it runs. With the report in one piece, the slower quick request takes 219 ms to do a job that needs 4 ms of the thread and a 20 ms database answer: 24 ms if nothing were in the way. Cut into 50 ms pieces it still takes 101 ms. Cut into 10 ms pieces it takes 29 ms. Handed to a worker thread, 24 ms.
 
 Node's documentation puts the duty where it lies: "The fair treatment of clients is thus the responsibility of your application." Python's says the same about asyncio: "Blocking (CPU-bound) code should not be called directly. For example, if a function performs a CPU-intensive calculation for 1 second, all concurrent asyncio Tasks and IO operations would be delayed by 1 second."
 
@@ -175,9 +179,9 @@ The two cures are the ones in the lab, and Node's guide names them: "partitionin
 
 ## The race comes back at every await
 
-One thread, so no two handlers ever run at the same instant. Does that end the lost update from the last lesson?
+One thread, so no two handlers ever run at the same instant. Does that end the lost update from [the first lesson of this trail](/learn/concurrency/threads-and-races/)?
 
-It ends one version of it. Between two awaits, a handler can't be interrupted, so a read and a write with nothing between them are safe without a lock. But an `await` is exactly a place where other code runs. The lab's third scenario has two requests that each read a counter, wait for a log line to be written, then write back one more. Both read 0. Both write 1.
+It ends one version of it. Between two awaits, a handler can't be interrupted, so a read and a write with nothing between them are safe without a lock. But an `await` is exactly a place where other code may run. The lab's third scenario has two requests that each read a counter, wait for a log line to be written, then write back one more. Both read 0. Both write 1.
 
 The same thing in real Python, with the output we got:
 
@@ -258,9 +262,9 @@ Try making request B do `work(100)` inside `reply`, and read what happens to C a
 <Callout kind="real" title="What the lab leaves out">
 The lab's clock is a number, so its timings are exact and the same on every run. A real loop's are not: a timer's handler runs when the loop next gets round to it, and the trap above shows how late that can be.
 
-Real loops have more than one queue. In a browser, promise jobs run before timers, which is why `3 promise job` printed before `4 timer fired` above. The lab has one queue, in the order things became ready.
+Real loops have more than one queue. In a browser and in Node, promise jobs run before timers, which is why `3 promise job` printed before `4 timer fired` above. The lab has one queue, in the order things became ready.
 
-Real servers often run an event loop and threads together. Node's guide describes its own design as "an Event Loop for orchestration and a Worker Pool for expensive tasks". And one loop is one thread, so it uses one core. To use eight cores you run eight loops, and then the last lesson's problems apply between them.
+Real servers often run an event loop and threads together. Node's guide describes its own design as "an Event Loop for orchestration and a Worker Pool for expensive tasks". And one loop is one thread, so it uses one core. To use eight cores you run eight loops, and then the problems of threads that share memory apply between them.
 
 An event loop is the right tool when the work is mostly waiting. When the work is mostly computing, it gives you nothing: there is no waiting to overlap.
 </Callout>
@@ -303,6 +307,6 @@ An event loop is the right tool when the work is mostly waiting. When the work i
 
 - Most of a request is waiting. A thread that sleeps through the wait is a thread nobody can use.
 - An event loop is one thread taking events from a queue and running each handler to the end. Handlers never wait: they ask to be told.
-- `await` marks the places where a function hands control back to the loop.
+- `await` marks the places where a function can hand control back to the loop.
 - Nothing interrupts a handler, so one slow handler delays everyone. Cut long work into pieces or move it off the loop.
 - Code between two awaits can't be interleaved. Anything read before an await may be stale after it.

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Mission } from '../src/lib/missions.ts';
 import { EVENT_LOOP_MISSION, MAPREDUCE_MISSION, MESSAGE_MISSION, SPEEDUP_MISSION, type GraphRun, type LoopState, type MapReduceState, type MsgState, type SpeedupState } from '../src/lib/concurrency/b-missions.ts';
-import { LoopSim, build, finishedRun, type LabConfig } from '../src/lib/concurrency/evloop.ts';
+import { LoopSim, build, finishedRun, report, type LabConfig } from '../src/lib/concurrency/evloop.ts';
 import { MsgWorld, NO_OPTIONS, type Move, type Options, type ScenarioId } from '../src/lib/concurrency/msg.ts';
 import { measure, schedule, sumGraph, type Shape } from '../src/lib/concurrency/par-graph.ts';
 import { MapReduceRun, type Config } from '../src/lib/concurrency/par-mapreduce.ts';
@@ -70,7 +70,15 @@ test('event loop: the intended route, and the routes that must not pass', () => 
   assert.equal(ticked(m, t), 4);
   // The figures the debrief quotes.
   assert.match(m.debrief, /from 132 ms to 64/);
-  assert.match(m.debrief, /200 ms of sums in one piece/);
+  assert.match(m.debrief, /200 ms of sums in one piece kept every other customer waiting until it was over/);
+  // The debrief once said the report "held every other customer for 200 ms". Neither was held
+  // that long: they arrive at 5 and 50 ms and are first served at 200 and 202 (review C2-17).
+  assert.ok(!m.debrief.includes('for 200 ms'));
+  {
+    const s = new LoopSim(report('one'), 'loop').runAll();
+    const firstServed = (name: string) => parseInt(s.log.find((l) => l.includes(`${name}: read the request`))!, 10);
+    assert.deepEqual([firstServed('quick 1') - 5, firstServed('quick 2') - 50], [195, 152]);
+  }
 });
 
 // ---- Messages ----------------------------------------------------------------------------------

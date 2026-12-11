@@ -183,7 +183,10 @@ export class MapReduceRun {
     if (this.finished) throw new Error('the job has finished');
     this.crashes++;
     const dead = this.mapWorker[i];
-    if (this.reduceIn !== null) return this.say(`Worker ${dead} died. The reduce tasks had already fetched its pairs, so nothing needs to be redone.`);
+    // A modelling shortcut, and the message has to own up to it: the paper's master resets every
+    // map task a failed worker completed, whether or not its output is still needed. The message
+    // once read "nothing needs to be redone", which passed the shortcut off as how MapReduce works.
+    if (this.reduceIn !== null) return this.say(`Worker ${dead} died. The reduce tasks had already fetched its pairs, so the answer no longer depends on it. (The paper's master would still mark its map task to be run again. This lab skips that.)`);
     const had = this.mapOut[i] !== null;
     this.mapOut[i] = null;
     this.mapWorker[i] = this.spare++;
