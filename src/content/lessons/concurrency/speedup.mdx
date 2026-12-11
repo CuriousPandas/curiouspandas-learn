@@ -1,0 +1,241 @@
+---
+title: Amdahl and the core that did not help
+summary: We gave a program four threads on a machine with 32 processors and it got slower. Find out what a speedup is, why the longest chain of steps that wait for one another sets a ceiling no number of cores can lift, why real machines do worse than that ceiling, and how to measure a speedup without fooling yourself.
+minutes: 24
+xp: 60
+tiers: [browser]
+builds_on: [concurrency/threads-and-races]
+sources:
+  - title: Python 3.12 documentation - Glossary, "global interpreter lock"
+    url: https://docs.python.org/3.12/glossary.html
+  - title: Sam Gross - PEP 703, Making the Global Interpreter Lock Optional in CPython (2023)
+    url: https://peps.python.org/pep-0703/
+  - title: Guy Blelloch - Programming Parallel Algorithms (Communications of the ACM, March 1996), section "Work and Depth"
+    url: https://www.cs.cmu.edu/~scandal/cacm/node1.html
+  - title: Guy Blelloch - Programming Parallel Algorithms, section "Relationship of Work and Depth to Running Time"
+    url: https://www.cs.cmu.edu/~scandal/cacm/node3.html
+  - title: Gene Amdahl - Validity of the single processor approach to achieving large scale computing capabilities (1967, as reprinted in IEEE SSCS News, 2007)
+    url: https://www3.cs.stonybrook.edu/~rezaul/Spring-2019/CSE613/reading/Amdahl-1967.pdf
+  - title: Neil Gunther - How to Quantify Scalability (the Universal Scalability Law)
+    url: https://www.perfdynamics.com/Manifesto/USLscalability.html
+  - title: Python 3.12 documentation - timeit, measure execution time of small code snippets
+    url: https://docs.python.org/3.12/library/timeit.html
+  - title: Python 3.12 documentation - The Python Profilers
+    url: https://docs.python.org/3.12/library/profile.html
+---
+
+We ran an experiment for this lesson, on a desktop PC whose operating system reports 32 processors. The job: count from 0 to 20 million, adding as you go, four times over. Nothing clever, and nothing shared between the four counts.
+
+| How the four counts were run | Time | Against one after another |
+|---|---|---|
+| One after another | 6.76 s | |
+| Four threads | 7.13 s | 0.95 times as fast |
+| Four processes | 2.51 s | 2.7 times as fast |
+
+Four threads, 32 processors, and the job got slower. Four separate processes did much better, and still fell well short of four times.
+
+This is real Python, shown and not run by this page, which has no threads. The timings are from Python 3.11 on a machine that was busy with other work, each the fastest of three tries. Running the whole program a second time gave 0.79 and 3.1. Yours will differ.
+
+```python
+import time, threading, multiprocessing
+
+def count(n):
+    total = 0
+    for i in range(n):
+        total += i
+    return total
+
+N = 20_000_000
+JOBS = 4
+
+def one_after_another():
+    for _ in range(JOBS):
+        count(N)
+
+def four_threads():
+    ts = [threading.Thread(target=count, args=(N,)) for _ in range(JOBS)]
+    for t in ts: t.start()
+    for t in ts: t.join()
+
+def four_processes():
+    with multiprocessing.Pool(JOBS) as pool:
+        pool.map(count, [N] * JOBS)
+
+def fastest_of_three(job):
+    times = []
+    for _ in range(3):
+        start = time.perf_counter()
+        job()
+        times.append(time.perf_counter() - start)
+    return min(times)
+
+if __name__ == "__main__":
+    for job in [one_after_another, four_threads, four_processes]:
+        print(job.__name__, round(fastest_of_three(job), 2), "s")
+```
+
+The threads lost because of a lock. Python's glossary describes the **global interpreter lock** as the mechanism "used by the CPython interpreter to assure that only one thread executes Python bytecode at a time", and names the price: it comes "at the expense of much of the parallelism afforded by multi-processor machines." Four threads took turns on one lock, and paid for the turn-taking. (PEP 703, for Python 3.13, adds an optional build of the interpreter that runs without the lock.)
+
+The cores were there the whole time. Something in the job made its steps wait for one another, and cores can't help with waiting. This lesson is about finding that something before you buy the cores.
+
+## Speedup and efficiency
+
+Two numbers describe how well a job uses a parallel machine.
+
+```text
+speedup    = time on one core / time on p cores
+efficiency = speedup / p
+```
+
+A speedup of 4 on 4 cores is the best you'd normally hope for, and it is called **linear** speedup: efficiency 100%. The four processes above reached about 2.7, an efficiency of 67%. The four threads reached 0.95. A speedup below 1 is a slowdown.
+
+## Work and span
+
+Take a job you can see all of: adding up 16 numbers. However you arrange it, that is 15 additions. Guy Blelloch uses the same example to define the two quantities that decide everything.
+
+- **Work** is "the total number of operations executed by a computation". Here, 15. It is also the time on one core.
+- **Span**, which Blelloch calls depth, is "the longest chain of sequential dependencies in the computation". It is the time you'd need with unlimited cores.
+
+The work is fixed by the job. The span depends on how you arrange it. Keep one running total, and each addition needs the result of the one before: a chain of 15. Add in pairs, then pairs of pairs, and the chain is 4 long. In Blelloch's words, for "summing 16 numbers using a balanced binary tree" the work is "15 operations" and the depth "is 4".
+
+<CoreLab />
+
+Two limits fall out, and no scheduler can beat either:
+
+```text
+time on p cores  >=  work / p      there are only p cores each tick
+time on p cores  >=  span          the longest chain can't be hurried
+```
+
+Divide the work by both and you get the two ceilings on speedup: it can't pass `p`, and it can't pass `work / span`. For one running total, `work / span` is 15 / 15 = 1. Eight cores, sixteen, a thousand: speedup 1. Those are the cores that did not help.
+
+For pairs of pairs, it is 15 / 4 = 3.75, reached at 8 cores. The lab's 16 cores finish in the same 4 ticks, and half of them never do anything.
+
+There is good news on the other side. Blelloch reports a result of Brent's: knowing work and depth "is good enough to place reasonable bounds on running time for any fixed number of processors." A scheduler that never leaves a core idle while a step is ready will finish within `work / p + span` ticks. So when the span is small next to `work / p`, you get close to `p` times faster. His example: a million numbers on 1,000 processors, summed "in somewhere between 1000 and 1020 cycles".
+
+## Amdahl's argument is the same argument
+
+In 1967 Gene Amdahl looked at real workloads and saw a chain in them. Data management housekeeping, he wrote, "accounts for 40% of the executed instructions in production runs", and its nature "appears to be sequential so that it is unlikely to be amenable to parallel processing techniques." He allowed that in a special-purpose environment the share might be cut by a factor of two, and concluded that the housekeeping alone "would then place an upper limit on throughput of five to seven times the sequential processing rate".
+
+Put a serial part in the lab to see it. Choose **Setup first: 5 steps**: think of reading the 16 numbers from a file before any adding can start. Now the work is 20 and the longest chain is 5 + 4 = 9.
+
+| Cores | Ticks | Speedup |
+|---|---|---|
+| 1 | 20 | 1.00 |
+| 2 | 13 | 1.54 |
+| 4 | 10 | 2.00 |
+| 8 | 9 | 2.22 |
+| 16 | 9 | 2.22 |
+
+Five steps out of twenty are serial, a quarter of the job, and the speedup stalls at 20 / 9 = 2.22. Make the job bigger while keeping the setup at a quarter of it, and the tree's own short chain matters less and less: the ceiling approaches 1 divided by the serial share, which at a quarter is 4. That is the formula usually called **Amdahl's law**, and [the multicore lesson](/learn/computer/many-small-brains/) has it with a lab of its own. `work / span` is the same idea without assuming the job splits cleanly into a serial part and a perfectly parallel part.
+
+<Callout kind="trap" title="More threads is not more cores">
+A thread is a request to be run. A core is what does the running. If the threads all need one lock, or one disk, or one connection, they queue for it, and the queue is a chain: the span goes up to the length of the queue.
+
+That is what happened in the opening experiment. Nothing in the Python source was shared, but the interpreter underneath was, and four threads on one lock have the span of one thread.
+
+The habit to take away: before adding cores, ask what the steps are waiting for. If the answer is "each other", cores won't help.
+</Callout>
+
+## Why real machines do worse than the model
+
+The lab's cores cost nothing to use. Real ones charge for cooperating, in two ways that Neil Gunther's **Universal Scalability Law** separates:
+
+- **Contention**: "waiting or queueing for shared resources". A lock, a disk, a memory bus. This is Amdahl's serial part under another name.
+- **Coherency**: "the delay for data to become consistent", which grows with the number of pairs that have to agree. Two cores have 1 pair. Sixty-four have 2,016.
+
+His formula for relative capacity at load `N`, with a coefficient for each:
+
+```text
+C(N) = N / (1 + α(N - 1) + βN(N - 1))
+```
+
+With β at zero it is Amdahl's law: the curve flattens. With β above zero it does something Amdahl's never does. Run this with made-up coefficients, 5% contention and 0.1% coherency, and read down the last column.
+
+<CodeLab code={`def capacity(n, contention, coherency):
+    return n / (1 + contention * (n - 1) + coherency * n * (n - 1))
+
+print("cores, queueing only, with the cost of agreeing")
+for n in [1, 2, 4, 8, 16, 32, 64]:
+    print(n, round(capacity(n, 0.05, 0), 2), round(capacity(n, 0.05, 0.001), 2))
+`} />
+
+The last column peaks and then falls: 64 cores do less than 32. Gunther's word for this is throughput that "goes retrograde". Past the peak, adding hardware makes the system slower. The coefficients here are invented to show the shape. Real ones come from measuring a real system at several sizes and fitting the curve.
+
+## Measuring a speedup without fooling yourself
+
+A speedup is a ratio of two measurements, so it is as good as the worse of the two. Our own opening table moved from 2.7 to 3.1 between runs, on the same machine with the same code. Some rules that keep you honest:
+
+- **Time the whole job.** Speeding up the part that takes 10% of the time by a factor of a million saves 10%. This is Amdahl's point again, applied to your own effort.
+- **Compare with the best one-core version**, not with the parallel version run on one core. A parallel program on one core carries all its coordination and none of the benefit, which flatters the speedup.
+- **Repeat, and keep the fastest.** Python's `timeit` documentation explains why the average misleads: "higher values in the result vector are typically not caused by variability in Python's speed, but by other processes interfering with your timing accuracy." Its advice: "the min() of the result is probably the only number you should be interested in."
+- **Find where the time goes before guessing.** A **profiler** records it for you: Python's documentation defines a profile as "a set of statistics that describes how often and for how long various parts of the program executed." Use it to find the slow part and a timer to measure it: the same page warns that profilers are "not for benchmarking purposes", because the measuring itself slows some code more than other code.
+- **Use the input you care about.** A speedup measured on a small test file says little about a large one: the serial share changes with size.
+
+Amdahl's formula can be turned round to diagnose a measurement. Given a measured speedup on `p` cores, it tells you how large a serial share would explain it.
+
+<CodeLab code={`def serial_share(speedup, cores):
+    return (1 / speedup - 1 / cores) / (1 - 1 / cores)
+
+runs = [("four threads", 6.76, 7.13, 4), ("four processes", 6.76, 2.51, 4)]
+for name, one_core, many, cores in runs:
+    speedup = one_core / many
+    print(name)
+    print("  speedup", round(speedup, 2), "efficiency", round(100 * speedup / cores), "%")
+    print("  as if", round(100 * serial_share(speedup, cores)), "% of the job were serial")
+`} />
+
+The four processes behave as if 16% of the job were serial. Nothing in `count` is serial. The 16% is everything that kept four processes from being four times as fast: starting them, handing them their work, and a machine that was busy with other things. The formula can't tell any of that from a serial part. The four threads come out above 100%, which no real serial share can be. The formula has no word for "slower than not bothering", so it says the only thing it can.
+
+<Callout kind="real" title="What the lab leaves out">
+Every step in the lab costs one tick and every core is free. A real addition is among the cheapest things a processor does, and the opening experiment shows that getting four workers started and fed is not free. So nobody runs 15 additions in parallel. The "four blocks" arrangement is closer to real code, and it is how Blelloch sums his million numbers: "assign 1000 elements to each processor and sum them", then combine the partial sums with a tree.
+
+The lab's scheduler knows the whole job in advance and always picks well. The page's tests check it against every possible schedule for each setting on offer, and none is shorter. A real scheduler sees only what is ready now.
+
+The lab has no cache, no memory bus and no other programs. Those are where contention and coherency come from, and [the multicore lesson](/learn/computer/many-small-brains/) describes cores slowing each other down by passing one cache line back and forth.
+
+And the opening experiment is one program on one machine in one version of Python. It shows that the effect is real, and its numbers measure nothing else.
+</Callout>
+
+<GoDeeper title="Why a greedy schedule is within work / p + span, and where the USL peaks">
+**The bound.** Call a tick *full* if all `p` cores ran a step, and *short* otherwise. There can be at most `work / p` full ticks, because each one does `p` steps and there are only `work` steps. In a short tick some core was idle, so the scheduler ran every step that was ready. Every chain of steps still to be done begins with a step that is ready, so a short tick shortens every remaining chain by one. That can happen at most `span` times. Full ticks plus short ticks is at most `work / p + span`.
+
+Put the two limits together and the time on `p` cores is trapped between `max(work / p, span)` and `work / p + span`: within a factor of two of the best possible, whatever the shape of the job. The page's tests check both ends on every arrangement in the lab and on 300 random jobs, against a search of every schedule.
+
+**The peak.** Gunther gives the load at which `C(N)` is greatest as the square root of `(1 - α) / β`. With the code lab's made-up α = 0.05 and β = 0.001 that is the square root of 950, about 30.8. It doesn't depend on how fast one core is. Only the two costs of cooperating decide where more stops helping.
+
+**Scaling the job instead.** Everything here keeps the job fixed and adds cores. Often people do the opposite: more cores, bigger job. The serial share usually shrinks as the job grows, and the picture is much kinder. [The multicore lesson](/learn/computer/many-small-brains/) covers that reply to Amdahl.
+</GoDeeper>
+
+<Quiz
+  id="conc-speedup-1"
+  q="A job is 1,000 steps. Its longest chain of steps that each need the one before is 100 long. What is the most any number of cores can speed it up?"
+  options={["1,000 times, with 1,000 cores", "10 times: the 100-step chain can't be done in under 100 ticks, and 1,000 / 100 is 10", "100 times: one core for each step of the chain"]}
+  answer={1}
+  explain="Speedup can't pass work divided by span. However many cores there are, the chain's steps happen one after another, so the job takes at least 100 ticks against 1,000 on one core. To do better you have to rearrange the job so the chain is shorter, as pairs of pairs did for the running total."
+/>
+
+<Quiz
+  id="conc-speedup-2"
+  q="You measure a service at 16 cores and at 32 cores, and the 32-core machine handles fewer requests per second. Which explanation fits?"
+  options={["Amdahl's law: the serial part limits the speedup", "The cost of keeping the cores in agreement grows with the number of pairs of cores, and past some size it outweighs what the extra cores add", "The measurement must be wrong: more cores can't make things slower"]}
+  answer={1}
+  explain="Amdahl's formula flattens and never turns down, so a serial part alone can't explain a fall. A cost that grows with the number of pairs can: that is the coherency term in the Universal Scalability Law, and it produces a peak followed by a decline."
+/>
+
+<Quiz
+  id="conc-speedup-3"
+  q="A colleague reports a 7.5 times speedup on 8 cores. They compared the parallel program on 8 cores with the same parallel program on 1 core, timing each once. What should you ask for?"
+  options={["Nothing: 7.5 out of 8 is an excellent result", "A comparison with the best one-core version, several runs of each, and the whole job timed, not only the parallel loop", "A machine with 16 cores, to see if it reaches 15"]}
+  answer={1}
+  explain="The parallel program on one core pays for coordination it doesn't need, so it is slower than a plain serial program and makes the ratio look better. One timing of each can be off by a wide margin on a busy machine. And a loop that speeds up 7.5 times inside a job with a long serial start speeds the job up by much less."
+/>
+
+## What to remember
+
+- Speedup is time on one core divided by time on `p` cores. Efficiency is speedup divided by `p`.
+- Work is the number of steps. Span is the longest chain of steps that wait for one another.
+- Time on `p` cores is at least `work / p` and at least the span. Speedup can't pass `work / span`, on any machine.
+- Rearranging a job to shorten its span can do what no number of cores can.
+- Real machines do worse: cores queue for shared things, and keeping them in agreement costs more the more of them there are. Past a point, adding cores slows the system down.
+- Measure the whole job, against the best one-core version, several times, on the input you care about.

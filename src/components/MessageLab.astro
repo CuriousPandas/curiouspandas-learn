@@ -1,0 +1,157 @@
+---
+import '../styles/widgets.css';
+import '../styles/concurrency-b.css';
+---
+<div class="widget card cb msglab" data-msglab>
+  <div class="widget-head">
+    <strong>Message Lab</strong>
+    <span class="pill info">you are the network: a simulation in this page, with no real messages and no real clock</span>
+  </div>
+  <div class="cb-grid">
+    <div class="cb-main">
+      <div class="controls">
+        <label>Scenario
+          <select data-scenario>
+            <option value="letters">Two messages in a row</option>
+            <option value="getset">Two clients: get, then set</option>
+            <option value="add">Two clients: add 1</option>
+            <option value="pay">A remote call: pay 10</option>
+          </select>
+        </label>
+      </div>
+      <div class="mg-opts">
+        <label data-for="letters"><input type="checkbox" data-opt="fifo" /> <span>The channel keeps the sender's messages in order and resends what is lost</span></label>
+        <label data-for="pay" hidden><input type="checkbox" data-opt="retry" checked /> <span>The shop sends again after a timeout (up to 3 sends in all)</span></label>
+        <label data-for="pay" hidden><input type="checkbox" data-opt="ids" /> <span>The bank remembers request numbers it has carried out</span></label>
+      </div>
+      <p class="cb-note" data-about></p>
+      <p class="cb-h">What each process holds. No process can see another's</p>
+      <div class="cb-scroll">
+        <table class="cb-table">
+          <caption class="sr-only">Each process and the state only it can see.</caption>
+          <thead><tr><th scope="col">Process</th><th scope="col">Its own memory</th></tr></thead>
+          <tbody data-procs></tbody>
+        </table>
+      </div>
+      <p class="cb-h">On the wire</p>
+      <ul class="mg-wire" data-wire aria-label="Messages in flight"></ul>
+      <div class="controls">
+        <button class="btn small" type="button" data-timeout hidden>Time out: the shop stops waiting</button>
+        <button class="btn small" type="button" data-explore>Try every schedule</button>
+        <button class="btn small" type="button" data-reset>Start again</button>
+      </div>
+      <p class="cb-note" data-said role="status">Nothing has moved yet.</p>
+      <p class="cb-note" data-end role="status"></p>
+      <p class="cb-note" data-explored role="status"></p>
+      <ol class="cb-log" data-log aria-label="What happened, in order"></ol>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { MESSAGE_MISSION } from '../lib/concurrency/b-missions.ts';
+  import { MsgWorld, exploreSummary, type Options, type ScenarioId } from '../lib/concurrency/msg.ts';
+  import { mountMission, el } from '../lib/ui.ts';
+
+  const ABOUT: Record<ScenarioId, string> = {
+    letters: 'The sender has sent "set 1" and then "set 2". The receiver keeps whichever value it is told last. You decide what arrives, and when.',
+    getset: 'Each client wants to add 1 to the counter, which starts at 0. It asks for the value ("get"), adds 1 in its own memory, and sends the result back ("set").',
+    add: 'Each client wants to add 1 to the counter, which starts at 0. This time it sends one message, "add 1", and the counter does the adding itself.',
+    pay: 'The shop calls the bank: "pay 10". The bank takes the money and answers "ok". Deliver or lose either message, and press Time out whenever you like: the shop can\'t tell a slow answer from a lost one.',
+  };
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-msglab]')) {
+    const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = MESSAGE_MISSION.setup();
+    const refresh = mountMission(q('[data-mission-panel]'), MESSAGE_MISSION, () => state);
+    const scenario = () => q<HTMLSelectElement>('[data-scenario]').value as ScenarioId;
+    const box = (k: keyof Options) => q<HTMLInputElement>(`[data-opt="${k}"]`);
+    // An option that does not belong to the scenario is off, whatever its hidden box says.
+    const options = (): Options => ({ fifo: scenario() === 'letters' && box('fifo').checked, retry: scenario() === 'pay' && box('retry').checked, ids: scenario() === 'pay' && box('ids').checked });
+    let world = new MsgWorld(scenario(), options());
+    let recorded = false;
+
+    const procs = (): [string, string][] => {
+      const w = world;
+      if (w.scenario === 'letters') return [['sender', 'has sent "set 1", then "set 2"'], ['receiver', `value: ${w.value}`]];
+      if (w.scenario === 'pay') return [
+        ['shop', w.shop.view.join('; ')],
+        ['bank', `money taken: ${w.value}${w.opt.ids ? `; requests carried out: ${w.seen.length ? w.seen.join(', ') : 'none'}` : ''}`],
+      ];
+      return [...w.clients.map((c): [string, string] => [c.name, w.scenario === 'add' ? 'wants to add 1' : 'wants to add 1, and knows only what the counter has told it']), ['counter', `value: ${w.value}`]];
+    };
+
+    const paint = (focusWire = false) => {
+      const w = world;
+      for (const l of root.querySelectorAll<HTMLElement>('[data-for]')) l.hidden = l.dataset.for !== w.scenario;
+      q('[data-about]').textContent = ABOUT[w.scenario];
+      q('[data-procs]').replaceChildren(...procs().map(([name, mem]) => el('tr', { 'data-proc': name }, el('th', { scope: 'row' }, name), el('td', {}, mem))));
+      // The wire is rebuilt after every move because the messages on it really are different
+      // ones. Nothing here runs on a timer, so no click can land on a row being replaced; the
+      // keyboard's place is put back by hand below.
+      const wire = q('[data-wire]');
+      wire.replaceChildren(...(w.net.length ? w.net.map((m) => {
+        const text = `${m.from} to ${m.to}: "${MsgWorld.text(m)}"`;
+        const li = el('li', { 'data-msg': String(m.id) }, el('span', {}, text));
+        if (w.canDeliver(m.id)) {
+          const b = el('button', { type: 'button', class: 'btn small primary', 'data-deliver': String(m.id), 'aria-label': `Deliver: ${text}` }, 'Deliver');
+          b.addEventListener('click', () => act({ k: 'deliver', id: m.id }));
+          li.append(b);
+        } else li.append(el('em', {}, 'held back: an older message from this sender goes first'));
+        if (w.canLose(m.id)) {
+          const b = el('button', { type: 'button', class: 'btn small', 'data-lose': String(m.id), 'aria-label': `Lose: ${text}` }, 'Lose');
+          b.addEventListener('click', () => act({ k: 'lose', id: m.id }));
+          li.append(b);
+        }
+        return li;
+      }) : [el('li', { class: 'none' }, 'Nothing in flight.')]));
+      q<HTMLButtonElement>('[data-timeout]').hidden = w.scenario !== 'pay';
+      q<HTMLButtonElement>('[data-timeout]').disabled = !w.canTimeout;
+      const end = q('[data-end]');
+      if (!w.finished) end.textContent = '';
+      else {
+        const lostNote = w.lost ? ` ${w.lost} message${w.lost === 1 ? ' was' : 's were'} lost.` : '';
+        end.textContent = w.scenario === 'pay'
+          ? `The run is over. The shop ${w.shop.phase === 'ok' ? 'got its "ok"' : 'gave up without an answer'}. The bank took ${w.value}.${w.value > 10 ? ' The customer paid more than once.' : w.shop.phase !== 'ok' ? ` The shop can't tell whether that is 0 or 10.` : ''}${lostNote}`
+          : `The run is over. The ${w.owner} ends on ${w.value}.${lostNote}`;
+        if (!recorded) { recorded = true; state.runs.push({ scenario: w.scenario, opt: { ...w.opt }, value: w.value, lost: w.lost, handled: w.handled, phase: w.shop.phase }); }
+      }
+      refresh();
+      if (focusWire) (wire.querySelector<HTMLElement>('button') ?? (w.canTimeout ? q('[data-timeout]') : q('[data-reset]'))).focus();
+    };
+
+    const guard = (fn: () => void) => {
+      try { fn(); }
+      catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        q('[data-said]').textContent = `This is a bug in this page's simulator, not something you did. Details for a bug report: ${msg}`;
+        console.error(`The message lab failed: ${msg}`);
+      }
+    };
+    const act = (mv: Parameters<MsgWorld['apply']>[0]) => guard(() => {
+      const line = world.apply(mv);
+      q('[data-said]').textContent = line;
+      q('[data-log]').append(el('li', {}, line));
+      paint(mv.k !== 'timeout');
+    });
+    const start = () => guard(() => {
+      world = new MsgWorld(scenario(), options());
+      recorded = false;
+      q('[data-said]').textContent = 'Nothing has moved yet.';
+      q('[data-explored]').textContent = '';
+      q('[data-log]').replaceChildren();
+      paint();
+    });
+    q('[data-timeout]').addEventListener('click', () => act({ k: 'timeout' }));
+    q('[data-reset]').addEventListener('click', start);
+    q('[data-scenario]').addEventListener('change', start);
+    for (const b of root.querySelectorAll('[data-opt]')) b.addEventListener('change', start);
+    q('[data-explore]').addEventListener('click', () => guard(() => {
+      q('[data-explored]').textContent = exploreSummary(world.scenario, world.opt);
+      if (!state.explored.includes(world.scenario)) state.explored.push(world.scenario);
+      refresh();
+    }));
+    start();
+  }
+</script>

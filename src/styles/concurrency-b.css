@@ -1,0 +1,56 @@
+/* Shared by the four labs of the concurrency trail's middle lessons (EventLoopLab, MessageLab,
+   CoreLab, MapReduceLab). Everything is under the .cb prefix and global, because most of what
+   it styles is created by script, which Astro's scoped CSS never reaches. */
+.cb .cb-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+@media (min-width: 1000px) { .cb .cb-grid { grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.7fr); } }
+.cb .cb-main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
+/* .controls label is display: inline-flex, and a display rule beats the hidden attribute:
+   without this, the options of the scenarios not chosen would all stay on screen. */
+.cb [hidden] { display: none !important; }
+.cb .controls label { min-width: 0; }
+.cb .controls select { min-width: 0; max-width: 100%; }
+.cb .cb-h { margin: 6px 0 0; font-weight: 700; font-size: 0.95rem; }
+.cb .cb-note { margin: 0; font-size: 0.88rem; overflow-wrap: anywhere; }
+.cb .cb-note.bad { color: var(--berry); font-weight: 600; }
+.cb .cb-note.good { color: var(--bamboo); font-weight: 600; }
+/* The lesson body makes every table display: block. Raised specificity keeps these tables. */
+.cb table.cb-table { display: table; width: 100%; border-collapse: collapse; font-size: 0.86rem; font-variant-numeric: tabular-nums; table-layout: auto; margin: 0; }
+.cb table.cb-table th, .cb table.cb-table td { padding: 3px 6px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; overflow-wrap: anywhere; vertical-align: top; }
+.cb table.cb-table thead th { font-weight: 600; color: var(--ink-2); overflow-wrap: normal; }
+.cb table.cb-table td.num, .cb table.cb-table th.num { text-align: right; }
+/* position: relative keeps a visually hidden caption inside the scroller. Without it the
+   caption escapes and widens the whole page on Linux, with no visible element to blame. */
+.cb .cb-scroll { overflow-x: auto; max-width: 100%; position: relative; }
+.cb .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.cb ol.cb-log { margin: 0; padding-left: 1.6em; font-size: 0.84rem; max-height: 14em; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding-top: 6px; padding-bottom: 6px; background: var(--bg-2); }
+.cb ol.cb-log li { margin: 2px 0; overflow-wrap: anywhere; }
+.cb ol.cb-log:empty { display: none; }
+
+/* Event loop: one strip for the one thread. Working is solid, asleep and idle are dashed
+   outlines with a letter, so the three never differ by colour alone. */
+.cb .ev-strip { display: flex; height: 26px; border-radius: 6px; overflow: hidden; background: var(--bg-2); border: 1px solid var(--line); }
+.cb .ev-strip i { display: block; min-width: 1px; height: 100%; box-sizing: border-box; font-style: normal; font-size: 0.7rem; line-height: 24px; text-align: center; overflow: hidden; white-space: nowrap; }
+.cb .ev-strip i.run { background: var(--bamboo); color: var(--bamboo-ink); border-right: 1px solid var(--panel); }
+.cb .ev-strip i.sleep { border: 2px dashed var(--berry); color: var(--berry); }
+.cb .ev-strip i.idle { border: 2px dashed var(--line-2); color: var(--ink-2); }
+.cb .ev-key { margin: 0; font-size: 0.8rem; color: var(--ink-2); }
+.cb .ev-key b { display: inline-block; width: 1.3em; height: 0.9em; vertical-align: -1px; border-radius: 3px; box-sizing: border-box; }
+.cb .ev-key b.run { background: var(--bamboo); }
+.cb .ev-key b.sleep { border: 2px dashed var(--berry); }
+.cb .ev-key b.idle { border: 2px dashed var(--line-2); }
+
+/* Messages. */
+.cb ul.mg-wire { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.cb ul.mg-wire li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 8px; border: 1px dashed var(--line-2); border-radius: 8px; font-size: 0.88rem; }
+.cb ul.mg-wire li span { flex: 1 1 12em; min-width: 0; overflow-wrap: anywhere; }
+.cb ul.mg-wire li.none { border-style: solid; color: var(--ink-2); }
+.cb .mg-opts { display: grid; gap: 4px; font-size: 0.9rem; }
+.cb .mg-opts label { display: flex; gap: 8px; align-items: baseline; }
+
+/* Cores: who ran what on each tick. */
+.cb table.cg-grid { display: table; border-collapse: collapse; font-size: 0.78rem; font-variant-numeric: tabular-nums; margin: 0; }
+.cb table.cg-grid th, .cb table.cg-grid td { border: 1px solid var(--line); padding: 2px 5px; text-align: center; white-space: nowrap; font-weight: 400; }
+.cb table.cg-grid thead th, .cb table.cg-grid tbody th { color: var(--ink-2); font-weight: 600; background: var(--bg-2); }
+.cb table.cg-grid td.on { background: var(--bamboo-soft); color: var(--ink); font-weight: 600; }
+.cb table.cg-grid td.setup { background: var(--sun-soft); color: var(--ink); font-weight: 600; }
+.cb table.cg-grid td.off { border-style: dashed; color: var(--ink-2); }
