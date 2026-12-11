@@ -1,0 +1,226 @@
+---
+import '../styles/widgets.css';
+import '../styles/concurrency-c.css';
+import { LAB } from '../lib/concurrency/dist-paxos.ts';
+const acceptors = Array.from({ length: LAB.acceptors }, (_, i) => i);
+---
+<div class="widget card dc conslab" data-conslab>
+  <div class="widget-head">
+    <strong>Consensus Lab</strong>
+    <span class="pill info">five acceptors, two proposers, you are the network</span>
+  </div>
+  <div class="dc-grid">
+    <div class="dc-main">
+      <p class="dc-h">1. The rules in force</p>
+      <div class="controls">
+        <label>Proposer
+          <select data-adopt>
+            <option value="1" selected>Adopt what was accepted (Paxos)</option>
+            <option value="0">Keep my own value</option>
+          </select>
+        </label>
+        <label>Acceptor
+          <select data-promise>
+            <option value="1" selected>Keep promises (Paxos)</option>
+            <option value="0">Accept anything</option>
+          </select>
+        </label>
+      </div>
+
+      <p class="dc-h">2. Two proposers, each wanting its own value chosen</p>
+      <ul class="dc-chips" aria-label="The two proposers"><li data-prop="0"></li><li data-prop="1"></li></ul>
+      <div class="controls">
+        <button class="btn small primary" type="button" data-start="0">Start X</button>
+        <button class="btn small primary" type="button" data-start="1">Start Y</button>
+        <button class="btn small" type="button" data-reset>Start again</button>
+      </div>
+
+      <p class="dc-h">3. Five acceptors</p>
+      <ul class="dc-chips" aria-label="The five acceptors">{acceptors.map((i) => <li data-acc={i}></li>)}</ul>
+      <div class="controls" role="group" aria-label="Stop an acceptor for good">
+        <span class="dc-note">Stop acceptor</span>
+        {acceptors.map((i) => <button class="btn small" type="button" data-stop={i} aria-label={`Stop acceptor ${i + 1}`}>{i + 1}</button>)}
+      </div>
+
+      <p class="dc-h">4. Messages waiting: you decide which arrive, and when</p>
+      <ul class="cl-groups" data-waiting aria-label="Messages sent and not yet delivered"></ul>
+      <p class="dc-note" data-nowaiting>Nothing is waiting. Start a proposer.</p>
+      <p class="dc-note">A message you never press is a lost message. "all" delivers that row, lowest number first.</p>
+
+      <p class="dc-verdict" data-chosen role="status">Nothing is chosen yet. A value is chosen when three of the five acceptors have accepted the same proposal.</p>
+      <ol class="dc-log" tabindex="0" data-log aria-label="What has happened, in order"></ol>
+
+      <p class="dc-h">5. One run proves little. Try them all</p>
+      <div class="controls">
+        <button class="btn small" type="button" data-replay>Replay these steps with Paxos's rules</button>
+        <button class="btn small primary" type="button" data-search>Try every order</button>
+      </div>
+      <p class="dc-verdict" data-searched role="status"></p>
+      <ol class="dc-log" tabindex="0" data-found aria-label="The run the search found"></ol>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { CONSENSUS_MISSION } from '../lib/concurrency/dist-missions.ts';
+  import { PAGE_SEARCH, VALUES, chosen, majority, msgKey, proposerOf, type Entry, type MsgKind } from '../lib/concurrency/dist-paxos.ts';
+  import { mountMission, el } from '../lib/ui.ts';
+
+  const n = (x: number) => x.toLocaleString('en-GB');
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-conslab]')) {
+    const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = CONSENSUS_MISSION.setup();
+    const lab = state.lab;
+    const refresh = mountMission(q('[data-mission-panel]'), CONSENSUS_MISSION, () => state);
+    const adopt = q<HTMLSelectElement>('[data-adopt]'), promise = q<HTMLSelectElement>('[data-promise]');
+    // One row per kind and proposal number, one button per message. Built when the message is
+    // sent and removed when it is delivered, never rebuilt: rebuilding drops clicks in WebKit.
+    const rows = new Map<string, { li: HTMLElement; all: HTMLButtonElement; buttons: Map<string, HTMLButtonElement> }>();
+    let logged = 0;
+
+    const rowLabel = (kind: MsgKind, ballot: number) => {
+      const p = VALUES[proposerOf(lab.cfg, ballot)];
+      return kind === 'prepare' ? `prepare ${ballot}: ${p} asks acceptor` : kind === 'promise' ? `promise ${ballot}: back to ${p} from acceptor` : kind === 'accept' ? `accept ${ballot}: ${p} asks acceptor` : `accepted ${ballot}: back to ${p} from acceptor`;
+    };
+
+    const syncWaiting = () => {
+      const waiting = lab.waiting();
+      const live = new Set(waiting.map(msgKey));
+      for (const m of waiting) {
+        const rk = `${m.kind}:${m.ballot}`;
+        let row = rows.get(rk);
+        if (!row) {
+          const all = el('button', { type: 'button', class: 'btn small', 'data-all': rk, 'aria-label': `Deliver all of ${m.kind} ${m.ballot}` }, 'all');
+          all.addEventListener('click', guard(() => { lab.deliverGroup(m.kind, m.ballot); }));
+          const li = el('li', { 'data-row': rk }, el('span', { class: 'cl-label' }, rowLabel(m.kind, m.ballot)), all);
+          row = { li, all, buttons: new Map() };
+          rows.set(rk, row);
+          q('[data-waiting]').append(li);
+        }
+        const key = msgKey(m);
+        if (!row.buttons.has(key)) {
+          const b = el('button', { type: 'button', class: 'btn small', 'data-msg': key, 'aria-label': `Deliver ${m.kind} ${m.ballot}, acceptor ${m.acceptor + 1}` }, String(m.acceptor + 1));
+          b.addEventListener('click', guard(() => { lab.deliver(key); }));
+          row.buttons.set(key, b);
+          row.li.insertBefore(b, row.all);
+        }
+      }
+      for (const [rk, row] of rows) {
+        for (const [key, b] of row.buttons) {
+          if (live.has(key)) continue;
+          // The pressed button is about to go: hand focus to something that stays.
+          if (b === document.activeElement) (row.buttons.size > 1 ? row.all : q('[data-start="0"]')).focus();
+          b.remove();
+          row.buttons.delete(key);
+        }
+        if (!row.buttons.size) {
+          if (row.li.contains(document.activeElement)) q('[data-start="0"]').focus();
+          row.li.remove();
+          rows.delete(rk);
+        }
+      }
+      q('[data-nowaiting]').hidden = waiting.length > 0;
+    };
+
+    const show = () => {
+      const s = lab.state, need = majority(lab.cfg.acceptors);
+      s.prop.forEach((p, i) => {
+        const what = p.phase === 'idle' ? 'Not started yet'
+          : p.phase === 'preparing' ? `Proposal ${p.ballot}: has ${p.promises.length} of the ${need} promises it needs`
+          : p.phase === 'accepting' ? `Proposal ${p.ballot}: asked for ${VALUES[p.value]} to be accepted, knows of ${p.acks.length} of ${need}`
+          : `Proposal ${p.ballot}: knows ${VALUES[p.value]} is chosen`;
+        q(`[data-prop="${i}"]`).textContent = `Proposer ${VALUES[i]} wants ${VALUES[i]}. ${what}.`;
+      });
+      s.acc.forEach((a, i) => {
+        const chip = q(`[data-acc="${i}"]`);
+        chip.textContent = `${i + 1}: ${a.up ? '' : 'STOPPED. '}promised ${a.promised || 'nothing'}, accepted ${a.ballot ? `proposal ${a.ballot} = ${VALUES[a.value]}` : 'nothing'}`;
+        chip.classList.toggle('dc-down', !a.up);
+      });
+      const picked = chosen(s, lab.cfg), values = lab.chosen();
+      const by = (ballot: number) => s.msgs.filter((m) => m.kind === 'accepted' && m.ballot === ballot).map((m) => m.acceptor + 1).join(', ');
+      const out = q('[data-chosen]');
+      if (values.length > 1) {
+        out.textContent = `Two values are chosen: ${picked.map((c) => `${VALUES[c.value]} (proposal ${c.ballot}, accepted by acceptors ${by(c.ballot)})`).join(' and ')}. Agreement is broken, and nothing that happens next can mend it.`;
+        out.className = 'dc-verdict bad';
+      } else if (values.length === 1) {
+        out.textContent = `${values[0]} is chosen: ${picked.map((c) => `proposal ${c.ballot} was accepted by acceptors ${by(c.ballot)}`).join(', and ')}.${lab.down() ? ` ${lab.down()} of 5 acceptors are stopped.` : ''}`;
+        out.className = 'dc-verdict good';
+      } else {
+        const up = lab.cfg.acceptors - lab.down();
+        out.textContent = up < need
+          ? `Nothing is chosen, and nothing can be: only ${up} of 5 acceptors are running, and a proposal needs ${need}. Nothing wrong has happened either.`
+          : 'Nothing is chosen yet. A value is chosen when three of the five acceptors have accepted the same proposal.';
+        out.className = 'dc-verdict';
+      }
+      for (; logged < lab.log.length; logged++) {
+        const e: Entry = lab.log[logged];
+        q('[data-log]').append(el('li', e.ignored ? { class: 'dc-skip' } : {}, `${e.ignored ? 'Ignored: ' : ''}${e.note}.`));
+      }
+      q('[data-log]').scrollTop = q('[data-log]').scrollHeight;
+      syncWaiting();
+    };
+
+    const clearRun = () => {
+      for (const row of rows.values()) row.li.remove();
+      rows.clear();
+      q('[data-log]').replaceChildren();
+      logged = 0;
+    };
+
+    function guard(fn: () => void) {
+      return () => {
+        try { fn(); show(); refresh(); }
+        catch (e) {
+          q('[data-chosen]').textContent = `This is a bug in this page's lab, not something you did. Details for a bug report: ${e instanceof Error ? e.message : String(e)}`;
+          console.error(`The consensus lab failed: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      };
+    }
+
+    const setRules = () => { lab.reset({ adopt: adopt.value === '1', promise: promise.value === '1' }); clearRun(); };
+    adopt.addEventListener('change', guard(setRules));
+    promise.addEventListener('change', guard(setRules));
+    root.querySelectorAll<HTMLElement>('[data-start]').forEach((b) => b.addEventListener('click', guard(() => { lab.start(Number(b.dataset.start)); })));
+    root.querySelectorAll<HTMLElement>('[data-stop]').forEach((b) => b.addEventListener('click', guard(() => { lab.crash(Number(b.dataset.stop)); })));
+    q('[data-reset]').addEventListener('click', guard(() => { lab.reset(); clearRun(); }));
+    q('[data-replay]').addEventListener('click', guard(() => {
+      const out = q('[data-searched]');
+      if (!lab.canReplay()) { out.textContent = 'There is nothing to replay yet. First get two values chosen with the proposer\'s rule set to "Keep my own value".'; out.className = 'dc-verdict'; return; }
+      clearRun();
+      const r = lab.replay();
+      adopt.value = '1'; promise.value = '1';
+      out.textContent = `Replayed the same ${lab.log.length} steps with both rules on. ${r.values.length === 1 ? `Only ${r.values[0]} is chosen this time. Read the list above for the step where the second proposer learned of ${r.values[0]} and had to propose it.` : `Chosen: ${r.values.join(' and ') || 'nothing'}.`}`;
+      out.className = 'dc-verdict good';
+    }));
+    q('[data-search]').addEventListener('click', () => {
+      const out = q('[data-searched]');
+      out.textContent = 'Trying every order...';
+      out.className = 'dc-verdict';
+      // A moment for the line above to appear: the search holds the page while it runs.
+      setTimeout(guard(() => {
+        const f = lab.searchAll();
+        const size = `${PAGE_SEARCH.acceptors} acceptors and ${PAGE_SEARCH.proposers} proposers, each proposer using one proposal number`;
+        const found = q('[data-found]');
+        if (f.violation) {
+          out.textContent = `With these rules, for ${size}: found a run of ${f.violation.trace.length} steps after which ${f.violation.what}. No shorter run does it. The steps are listed below.`;
+          out.className = 'dc-verdict bad';
+          found.replaceChildren(...f.violation.notes.map((t) => el('li', {}, `${t}.`)));
+        } else {
+          out.textContent = `With these rules, for ${size}: tried every order in which messages can arrive, be delayed or be lost. ${n(f.states)} different situations, ${n(f.steps)} steps, runs up to ${f.depth} steps long. In none of them are two values chosen. (Situations that differ only in which acceptor is which are counted once.) That is a search of this small system, not a proof for every size.`;
+          out.className = 'dc-verdict good';
+          found.replaceChildren();
+        }
+      }), 30);
+    });
+    show(); refresh();
+  }
+</script>
+
+<style is:global>
+  .conslab .cl-groups { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .conslab .cl-groups li { margin: 0; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; min-width: 0; }
+  .conslab .cl-label { font-size: 0.86rem; min-width: 0; overflow-wrap: anywhere; }
+  .conslab .cl-groups .btn { min-width: 2.4em; padding-left: 8px; padding-right: 8px; }
+</style>

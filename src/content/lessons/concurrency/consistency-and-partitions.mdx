@@ -1,0 +1,165 @@
+---
+title: Linearizable, eventual, and the network that split
+summary: A link between two GitHub sites was down for 43 seconds, and the service was degraded for more than 24 hours. Keep one value on three machines, cut the network yourself, and watch each design give something up. Then read the CAP theorem as it was proved, which is narrower than the slogan.
+minutes: 22
+xp: 55
+tiers: [browser]
+builds_on: [concurrency/logical-clocks, databases/replication]
+sources:
+  - title: GitHub - October 21 post-incident analysis (30 October 2018)
+    url: https://github.blog/news-insights/company-news/oct21-post-incident-analysis/
+  - title: Maurice Herlihy and Jeannette Wing - Linearizability, a correctness condition for concurrent objects (ACM TOPLAS, 1990)
+    url: https://cs.brown.edu/~mph/HerlihyW90/p463-herlihy.pdf
+  - title: Seth Gilbert and Nancy Lynch - Brewer's conjecture and the feasibility of consistent, available, partition-tolerant web services (ACM SIGACT News, 2002)
+    url: https://www.comp.nus.edu.sg/~gilbert/pubs/BrewersConjecture-SigAct.pdf
+  - title: Eric Brewer - CAP twelve years later, how the "rules" have changed (2012)
+    url: https://www.infoq.com/articles/cap-twelve-years-later-how-the-rules-have-changed/
+  - title: Werner Vogels - Eventually consistent (2008)
+    url: https://www.allthingsdistributed.com/2008/12/eventually_consistent.html
+---
+
+At 22:52 UTC on 21 October 2018, engineers at GitHub were replacing a failing piece of network equipment. The work cut the connection between GitHub's network hub on the US East Coast and its main East Coast data centre. GitHub's own account gives the size of it: "Connectivity between these locations was restored in 43 seconds, but this brief outage triggered a chain of events that led to 24 hours and 11 minutes of service degradation."
+
+GitHub's databases followed the design from [the replication lesson](/learn/databases/replication/): one primary takes the writes, and replicas copy them a moment later. A program called Orchestrator watched over them, ready to promote a replica if the primary vanished. During those 43 seconds the Orchestrator nodes that could still talk to each other did exactly that, and began "to direct writes to the US West Coast data center".
+
+Then the link came back, and both sites had something the other lacked. The East Coast databases "contained a brief period of writes that had not been replicated to the US West Coast facility", and the West Coast ones were now taking new writes of their own. Neither could be made the copy of the other without throwing something away. GitHub chose to protect the data and accept a long, slow repair: "Ultimately, no user data was lost; however manual reconciliation for a few seconds of database writes is still in progress."
+
+Nothing in that story is a bug in the usual sense. Each part did what it was built to do. The trouble is a choice that every system with more than one copy has to make, and this lesson is about seeing the choice clearly.
+
+## What would "correct" even mean?
+
+Start with the simplest thing a store could hold: one value, which clients can **write** and **read**. Put a copy on each of three machines, called nodes, so that losing one doesn't lose the value.
+
+A client can't see the copies. It sees only answers. So the strongest promise you could make is that the answers are ones a single copy could have given. That promise has a name, **linearizability**, and a definition from a 1990 paper by Maurice Herlihy and Jeannette Wing: "Linearizability provides the illusion that each operation applied by concurrent processes takes effect instantaneously at some point between its invocation and its response".
+
+Two parts of that sentence do the work.
+
+- **Takes effect instantaneously.** A request takes time: the client asks, messages travel, an answer comes back. Linearizability says you must be able to pick one instant inside that stretch and pretend the whole operation happened then.
+- **Between its invocation and its response.** The instant has to fall while the request was in flight. So if one operation finished before another began, its instant comes first. Two requests that overlap may be placed in either order.
+
+For a store of reads and writes, Seth Gilbert and Nancy Lynch spell out what follows: "any read operation that begins after a write operation completes must return that value, or the result of a later write operation." Once anyone has been told their write succeeded, nobody who asks afterwards may see the old value.
+
+The replication lesson already showed a system that breaks this: save your name, reload, and a lagging replica shows the old one. That history is not linearizable. Whether it matters depends on what the data is for.
+
+## The weaker promise
+
+The other promise you'll meet most often is **eventual consistency**. Werner Vogels of Amazon gave the usual wording: "the storage system guarantees that if no new updates are made to the object, eventually all accesses will return the last updated value."
+
+Read what it leaves out. It doesn't say how long "eventually" is. It says nothing about what a read returns in the meantime. And it leans on the word "last", which [the previous lesson](/learn/concurrency/logical-clocks/) should make you suspicious of: when two writes are made on machines that can't talk to each other, neither happened before the other, and "last" has to be decided by some rule.
+
+A common rule is **last writer wins**. Each write gets a stamp, such as a Lamport counter with the node's name to break ties. When copies meet, the higher stamp is kept and the other is discarded. That makes all the copies agree. It also means a write that a client was told had succeeded can vanish.
+
+## Cut the network yourself
+
+Three nodes, A, B and C, hold one value. Choose a design, send reads and writes to any node, and cut one node off from the other two whenever you like. Under the buttons the lab keeps the history of what clients were told, and a checker looks for an order of the requests that a single copy could have produced.
+
+<PartitionLab />
+
+<Callout kind="real">
+What this lab leaves out. In its top half, every request finishes before the next one starts, so nothing overlaps: real clients send requests at the same time, which is why the three histories at the bottom are there. The cut is clean and instant, and you can see it. Real networks lose some messages and delay others, and the nodes have no picture telling them which. Nothing here crashes, no node is slow, and there are three nodes and one value where a real store has many of each. The checker is real: it tries orders of the requests until it finds one a single copy could have produced, or runs out.
+</Callout>
+
+## The CAP theorem, as it was proved
+
+You've now done by pressing buttons what Gilbert and Lynch proved in 2002. Eric Brewer had conjectured it in a talk in 2000. Their paper defines three things.
+
+- **Consistency** means linearizability, which they call atomic consistency: "there must exist a total order on all operations such that each operation looks as if it were completed at a single instant."
+- **Availability**: "every request received by a non-failing node in the system must result in a response."
+- **Partition tolerance**: "the network will be allowed to lose arbitrarily many messages sent from one node to another."
+
+And the theorem, in full:
+
+> It is impossible in the asynchronous network model to implement a read/write data object that guarantees the following properties:
+>
+> - Availability
+> - Atomic consistency
+>
+> in all fair executions (including those in which messages are lost).
+
+The asynchronous model is one with no clocks, where a node can't tell a lost message from a slow one.
+
+The proof is the experiment from the lab. Split the nodes into two groups and lose every message between them. A client writes to the first group. Availability says the write must be answered. Then a client reads from the second group. Availability says that must be answered too, and nothing from the first group has arrived, so the answer is the old value. The write finished before the read began, and the read missed it. That history is not linearizable.
+
+<Callout kind="trap">
+The slogan "consistency, availability, partition tolerance: pick two" makes it sound like a menu with three equal dishes. Brewer himself wrote, twelve years on, that this formulation "was always misleading because it tended to oversimplify the tensions among properties." You don't get to choose whether the network splits. The theorem is about what happens **while** messages between two groups are being lost: during that time a node must either refuse to answer or risk a wrong answer. When the network is whole, nothing in the theorem stops a system being both consistent and available.
+</Callout>
+
+Three more things the slogan hides:
+
+- **"Available" in the theorem is very strict.** Every node that hasn't failed must answer every request. The majority design in the lab kept serving from two nodes out of three. By the theorem's definition that isn't available, because C was running and gave no answer. In ordinary speech most people would call it a service that stayed up.
+- **"Consistent" here is not the C in ACID.** [The transactions lesson](/learn/databases/transactions/) used consistency to mean that a transaction leaves the data obeying its rules. Brewer points out that the two letters "represent different concepts".
+- **The choice isn't made once.** Brewer again: the choice "can occur many times within the same system at very fine granularity". A shop might refuse to take a payment it can't confirm and still let you add to your basket from a stale copy.
+
+Brewer describes the moment of choice in a way that's worth keeping. A node waiting for a reply that hasn't come must decide to "cancel the operation and thus decrease availability, or proceed with the operation and thus risk inconsistency."
+
+## Which write is "last"?
+
+Here is last-writer-wins in a few lines, with the stamps from the logical clocks lesson. The network is cut. A's side takes two writes. Then C's side takes one, later by any clock on the wall.
+
+<CodeLab code={`def newer(a, b):
+    # A stamp is [counter, node]. The higher counter wins.
+    # The node's letter only breaks ties.
+    if a[0] != b[0]:
+        return a[0] > b[0]
+    return a[1] > b[1]
+
+def merge(x, y):
+    if newer(x["stamp"], y["stamp"]):
+        return x
+    return y
+
+on_a = {"value": "milk", "stamp": [1, "A"]}
+on_a = {"value": "milk, eggs", "stamp": [2, "A"]}
+on_c = {"value": "bread", "stamp": [1, "C"]}     # written after both of A's
+
+kept = merge(on_a, on_c)
+print("kept:", kept["value"])
+if kept == on_a:
+    print("thrown away:", on_c["value"])
+else:
+    print("thrown away:", on_a["value"])`} />
+
+"bread" was written last and lost, because C's counter had only reached 1. Its client was told the write succeeded. Change C's stamp to `[2, "C"]` and run it again: now the letter decides, and A's shopping list is the one that disappears. Whichever way it goes, the copies agree afterwards, which is all eventual consistency promised.
+
+A store that can't afford to lose either write has to notice that the two were made independently, and one counter can't show that. It's the vector clock's job from the last lesson: Brewer's article says "The best way to track the history of operations on both sides is to use version vectors". He also describes data types designed so that two versions can always be merged, known as CRDTs.
+
+<GoDeeper title="Sequential consistency, and why a majority works">
+**A promise in between.** Before linearizability there was Lamport's **sequential consistency**: the answers must be ones a single copy could have given for some order of the operations that keeps each client's own operations in the order that client made them. It doesn't require the order to respect real time across different clients. Herlihy and Wing compare the two directly: "Sequential consistency is weaker than linearizability, because it does not require the original history's precedence ordering to be preserved." The second history in the lab, where Ben reads 0 after Ana's write has finished, is sequentially consistent: put Ben's read first. It is not linearizable.
+
+**Why the majority design is safe.** Three nodes have three possible majorities: A and B, A and C, B and C. Pick any two of those and they share a node. So a read that asks a majority always reaches at least one node that took the last confirmed write, and it returns the copy with the highest version. A node on its own can't know whether the other two have moved on, so it stays silent. This is the same counting argument that the [consensus lesson](/learn/concurrency/consensus/) is built on.
+
+**With clocks.** Gilbert and Lynch go on to a model where every node has a timer. The impossibility survives: their Theorem 2 has the same two properties and a very similar proof. What the timers buy is a better failure. A node can notice that a reply is overdue, so a system can be consistent whenever the network is whole and return stale data only when messages are being lost.
+
+**What this lesson's lab checks, and what it doesn't.** The site's tests try every sequence of up to five actions in the lab (a write or a read at any node, or a change to the cut) in both designs. In the majority design every one of those histories is linearizable. In the nearest-copy design no request is ever refused, and the shortest sequence that breaks linearizability is three actions long: cut, write, read. That is a search of this small lab, not a statement about any real database.
+</GoDeeper>
+
+<Quiz
+  id="conc-consistency-1"
+  q="Ana's write of 5 starts at time 1 and is confirmed at time 8. Ben's read starts at time 3, ends at time 6, and returns the old value. Is that history linearizable?"
+  options={["No: a read must never return an old value once a write has started", "Yes: the two overlap, so the write's instant can fall after the read's", "It depends on which machine Ben asked"]}
+  answer={1}
+  explain="The write may take effect at any instant between 1 and 8, and the read at any instant between 3 and 6. Put the read at 4 and the write at 7 and a single copy gives exactly these answers. If Ben's read had started after time 8, the write would have had to come first, and the old value would break the rule. Which machine answered is not part of the definition: only what clients saw, and when."
+/>
+
+<Quiz
+  id="conc-consistency-2"
+  q="A network splits a three-node store into two nodes and one. Each node answers only if it can reach a majority. What does the CAP theorem's definition say about this store during the split?"
+  options={["It is consistent and available, because two of three nodes still answer", "It is consistent but not available: the node on its own is running and gives no answer", "It is available but not consistent"]}
+  answer={1}
+  explain="The theorem's availability is strict: every request received by a node that has not failed must get a response. The lone node hasn't failed. It refuses because it can't know what the other two have accepted. Most people would say the service stayed up, and they'd be right in the everyday sense, which is one reason the slogan misleads."
+/>
+
+<Quiz
+  id="conc-consistency-3"
+  q="During a split, one side of a last-writer-wins store takes a write stamped [3, A]. Later the other side takes a write stamped [1, C]. The network is mended. What happens?"
+  options={["The later write wins, because it was written last", "Both are kept", "The write stamped [3, A] is kept and the other is discarded, though its client was told it succeeded"]}
+  answer={2}
+  explain="'Last' means the higher stamp, and a stamp counts events its node has seen, not seconds. C had seen fewer, so its later write loses. Every copy ends up the same, which is what eventual consistency promises. It never promised that every confirmed write survives."
+/>
+
+## What to remember
+
+- **Linearizable**: every operation appears to happen at one instant between its request and its answer, so the answers are ones a single copy could have given. Once a write is confirmed, no later read may miss it.
+- **Eventually consistent**: if the writes stop, the copies end up the same. It says nothing about what you read in the meantime, and with last-writer-wins a confirmed write can be lost.
+- The **CAP theorem** is about one situation: while messages between two groups of nodes are being lost, a store can't both answer every request and stay linearizable. A node has to refuse or risk being wrong.
+- "Pick two of three" is the wrong picture. You don't choose whether networks split. You choose what each operation does when one has.

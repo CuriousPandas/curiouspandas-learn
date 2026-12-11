@@ -1,0 +1,208 @@
+---
+import '../styles/widgets.css';
+import '../styles/concurrency-c.css';
+import { HISTORIES } from '../lib/concurrency/dist-register.ts';
+const SPAN = 10;
+const pct = (t: number) => `${(t / SPAN) * 100}%`;
+---
+<div class="widget card dc partlab" data-partlab>
+  <div class="widget-head">
+    <strong>Partition Lab</strong>
+    <span class="pill info">one value, three copies, a network you can cut</span>
+  </div>
+  <div class="dc-grid">
+    <div class="dc-main">
+      <p class="dc-h">1. Three nodes hold one value</p>
+      <div class="controls">
+        <label>Design
+          <select data-mode>
+            <option value="nearest" selected>Answer from the nearest copy</option>
+            <option value="majority">Answer only with a majority</option>
+          </select>
+        </label>
+        <label>Network
+          <select data-cut>
+            <option value="-1" selected>whole</option>
+            <option value="0">A cut off</option>
+            <option value="1">B cut off</option>
+            <option value="2">C cut off</option>
+          </select>
+        </label>
+        <button class="btn small" type="button" data-reset>Start again</button>
+      </div>
+      <ul class="dc-chips" data-nodes aria-label="What each node holds">
+        <li data-node="0"></li><li data-node="1"></li><li data-node="2"></li>
+      </ul>
+      <div class="controls" role="group" aria-label="Send a request to a node">
+        <button class="btn small primary" type="button" data-write="0">Write at A</button>
+        <button class="btn small primary" type="button" data-write="1">Write at B</button>
+        <button class="btn small primary" type="button" data-write="2">Write at C</button>
+        <button class="btn small" type="button" data-read="0">Read at A</button>
+        <button class="btn small" type="button" data-read="1">Read at B</button>
+        <button class="btn small" type="button" data-read="2">Read at C</button>
+      </div>
+      <p class="dc-note" data-said role="status">Every node holds 0. Each write stores the next number: 1, then 2, and so on.</p>
+
+      <p class="dc-h">2. What the clients saw</p>
+      <ol class="dc-log" tabindex="0" data-log aria-label="Requests in the order they were made"></ol>
+      <p class="dc-verdict" data-verdict role="status">No requests yet.</p>
+      <p class="dc-verdict bad" data-lost role="status"></p>
+
+      <p class="dc-h">3. Three histories where requests overlap</p>
+      <p class="dc-note">In the lab above, each request finishes before the next begins. Here they overlap. A bar runs from the moment a client asked to the moment it got its answer. The value starts at 0. For each one: could a single copy, answering one request at a time, have produced it?</p>
+      {HISTORIES.map((h) => (
+        <div class="pl-puzzle" data-puzzle={h.id}>
+          <p class="pl-title"><strong>{h.title}</strong></p>
+          <div class="pl-time">
+            {h.ops.map((o) => (
+              <div class="pl-row">
+                <span class="pl-who">{o.client}</span>
+                <span class="pl-track"><span class={`pl-bar pl-${o.kind}`} style={`left:${pct(o.start)};width:${pct((o.end ?? SPAN) - o.start)}`}>{o.kind === 'write' ? `write ${o.value}` : `read: ${o.value}`}</span></span>
+              </div>
+            ))}
+          </div>
+          <p class="dc-note">{h.ops.map((o) => `${o.client} ${o.kind === 'write' ? `writes ${o.value}` : `reads and is told ${o.value}`}, from time ${o.start} to time ${o.end}.`).join(' ')}</p>
+          <div class="controls">
+            <button class="btn small" type="button" data-answer="yes" aria-pressed="false">One copy could do this</button>
+            <button class="btn small" type="button" data-answer="no" aria-pressed="false">No single copy could</button>
+          </div>
+          <p class="dc-verdict" data-result role="status"></p>
+        </div>
+      ))}
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { PARTITION_MISSION } from '../lib/concurrency/dist-missions.ts';
+  import { HISTORIES, NODES, type Cut, type Mode, type Op, type Result } from '../lib/concurrency/dist-register.ts';
+  import { mountMission, el } from '../lib/ui.ts';
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-partlab]')) {
+    const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = PARTITION_MISSION.setup();
+    const lab = state.lab;
+    const refresh = mountMission(q('[data-mission-panel]'), PARTITION_MISSION, () => state);
+    const mode = q<HTMLSelectElement>('[data-mode]'), cut = q<HTMLSelectElement>('[data-cut]');
+    let shownLost = 0;
+
+    const describeOp = (o: Op) => `${o.kind === 'write' ? `write ${o.value}` : `read ${o.value}`} (request ${o.id + 1})`;
+
+    const show = () => {
+      const s = lab.store;
+      s.copies.forEach((c, i) => {
+        const node = q(`[data-node="${i}"]`);
+        const alone = s.cut === i;
+        node.textContent = `${NODES[i]} holds ${c.value}${c.by >= 0 ? `, ${s.mode === 'majority' ? 'version' : 'stamp'} ${c.stamp} from ${NODES[c.by]}` : ''}${alone ? '. Cut off: it can reach nobody' : ''}`;
+        node.classList.toggle('dc-down', alone);
+      });
+      const verdict = q('[data-verdict]');
+      if (!s.history.length) { verdict.textContent = s.refused.length ? 'No request has been answered yet.' : 'No requests yet.'; verdict.className = 'dc-verdict'; }
+      else {
+        const v = s.check();
+        if (v.ok) {
+          verdict.textContent = `One copy could have produced these ${s.history.length} answers, taking the requests in this order: ${v.order.map((id) => describeOp(s.history[id])).join(', ')}. The history is linearizable.`;
+          verdict.className = 'dc-verdict good';
+        } else {
+          // Requests never overlap in this lab, so the first read that disagrees with the write before it is the fault.
+          let value = '0', writer: Op | null = null, culprit = '';
+          for (const o of s.history) {
+            if (o.kind === 'write') { value = o.value; writer = o; }
+            else if (o.value !== value && !culprit) culprit = `Request ${o.id + 1} read ${o.value}, after ${writer ? `request ${writer.id + 1} had been told its write of ${writer.value} succeeded` : 'nothing had been written'}.`;
+          }
+          verdict.textContent = `No single copy could have produced these answers. ${culprit} The checker looked for an order of the requests that would explain them, tried ${v.tried} placements, and found none. The history is not linearizable.`;
+          verdict.className = 'dc-verdict bad';
+        }
+      }
+      const lost = q('[data-lost]');
+      lost.textContent = s.lost.map((l) => `Lost: the write of ${l.value} at ${NODES[l.by]} (stamp ${l.stamp} from ${NODES[l.by]}). Its client was told it succeeded. When the nodes compared copies, the write of ${l.beatenBy.value} (stamp ${l.beatenBy.stamp} from ${NODES[l.beatenBy.by]}) had the higher stamp, or the same stamp and the later letter, so every node kept that one. No client was told.`).join(' ');
+      if (s.lost.length > shownLost) { shownLost = s.lost.length; q('[data-said]').textContent += ' Read the box under the history: a write is gone.'; }
+    };
+
+    const logLine = (text: string, skip = false) => {
+      const li = el('li', skip ? { class: 'dc-skip' } : {}, text);
+      q('[data-log]').append(li);
+      q('[data-log]').scrollTop = q('[data-log]').scrollHeight;
+    };
+
+    const request = (r: Result) => {
+      const where = NODES[r.node];
+      if (!r.ok) {
+        logLine(`${r.kind} at ${where}: no answer`, true);
+        q('[data-said]').textContent = `${where} gave no answer: ${r.why}. It cannot tell a cut cable from a slow one, so it cannot know whether a newer value exists on the other side. A real client would see an error or a timeout.`;
+        return;
+      }
+      if (r.kind === 'write') {
+        const s = lab.store;
+        const got = s.reach(r.node).map((i) => NODES[i]).join(', ');
+        logLine(`write ${r.value} at ${where}: confirmed`);
+        q('[data-said]').textContent = `${where} confirmed the write of ${r.value}. It reached ${got}${s.cut !== -1 && s.reach(r.node).length < 3 ? `, and not ${NODES[s.cut]}` : ''}.`;
+      } else {
+        logLine(`read at ${where}: ${r.value}`);
+        const own = lab.store.copies[r.node].value;
+        q('[data-said]').textContent = lab.store.mode === 'majority'
+          ? `${where} asked the nodes it can reach and answered with the newest copy among them: ${r.value}.${own !== r.value ? ` Its own copy still says ${own}, and no client can be shown that.` : ''}`
+          : `${where} answered from its own copy: ${r.value}.`;
+      }
+    };
+
+    const fresh = (text: string) => {
+      q('[data-log]').replaceChildren();
+      shownLost = 0;
+      cut.value = '-1';
+      q('[data-said]').textContent = text;
+    };
+
+    const guard = (fn: () => void) => () => {
+      try { fn(); show(); refresh(); }
+      catch (e) {
+        q('[data-said]').textContent = `This is a bug in this page's lab, not something you did. Details for a bug report: ${e instanceof Error ? e.message : String(e)}`;
+        console.error(`The partition lab failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    };
+
+    root.querySelectorAll<HTMLElement>('[data-write]').forEach((b) => b.addEventListener('click', guard(() => request(lab.write(Number(b.dataset.write))))));
+    root.querySelectorAll<HTMLElement>('[data-read]').forEach((b) => b.addEventListener('click', guard(() => request(lab.read(Number(b.dataset.read))))));
+    mode.addEventListener('change', guard(() => {
+      lab.setMode(mode.value as Mode);
+      fresh(mode.value === 'majority'
+        ? 'New store. A node now answers only if it can reach a majority: itself and at least one other. Every node holds 0.'
+        : 'New store. A node now answers from its own copy and passes writes on to whichever nodes it can reach. Every node holds 0.');
+    }));
+    cut.addEventListener('change', guard(() => {
+      const c = Number(cut.value) as Cut;
+      lab.setCut(c);
+      logLine(c === -1 ? 'network mended' : `network cut: ${NODES[c]} alone`, true);
+      q('[data-said]').textContent = c === -1
+        ? (lab.store.mode === 'nearest' ? 'The network is whole. The nodes compared copies and each kept the one with the highest stamp.' : 'The network is whole. Nothing is copied across yet: a node that was cut off catches up when the next write reaches it.')
+        : `Messages between ${NODES[c]} and the other two are now lost. Nothing tells the nodes this has happened.`;
+    }));
+    q('[data-reset]').addEventListener('click', guard(() => { lab.setMode(lab.store.mode); fresh('Cleared. Every node holds 0.'); }));
+
+    for (const h of HISTORIES) {
+      const box = q(`[data-puzzle="${h.id}"]`);
+      const buttons = [...box.querySelectorAll<HTMLButtonElement>('[data-answer]')];
+      for (const b of buttons) b.addEventListener('click', guard(() => {
+        const yes = b.dataset.answer === 'yes';
+        const r = lab.answer(h.id, yes);
+        buttons.forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        const out = box.querySelector<HTMLElement>('[data-result]')!;
+        const found = r.verdict.ok ? `The checker found an order that works: ${r.verdict.order.map((id) => { const o = h.ops[id]; return `${o.client}'s ${o.kind === 'write' ? `write of ${o.value}` : `read of ${o.value}`}`; }).join(', then ')}.` : `The checker tried every order that keeps "finished before the other began" and none works.`;
+        out.textContent = `${r.right ? 'Right.' : 'Not so.'} ${r.verdict.ok ? 'One copy could have produced this.' : 'No single copy could have produced this.'} ${found} ${h.why}`;
+        out.className = `dc-verdict ${r.right ? 'good' : 'bad'}`;
+      }));
+    }
+    show(); refresh();
+  }
+</script>
+
+<style is:global>
+  .partlab .pl-puzzle { border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: grid; gap: 8px; min-width: 0; }
+  .partlab .pl-title { margin: 0; font-size: 0.92rem; }
+  .partlab .pl-time { display: grid; gap: 4px; }
+  .partlab .pl-row { display: grid; grid-template-columns: 3em minmax(0, 1fr); gap: 6px; align-items: center; font-size: 0.82rem; }
+  .partlab .pl-track { position: relative; height: 1.9em; background: var(--bg-2); border-radius: 6px; overflow: hidden; }
+  .partlab .pl-bar { position: absolute; top: 2px; bottom: 2px; display: flex; align-items: center; justify-content: center; border-radius: 5px; font-size: 0.78rem; white-space: nowrap; overflow: hidden; border: 2px solid var(--sky); background: var(--sky-soft); color: var(--ink); }
+  .partlab .pl-bar.pl-read { border: 2px dashed var(--bamboo); background: var(--bamboo-soft); }
+</style>

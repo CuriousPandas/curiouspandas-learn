@@ -1,0 +1,177 @@
+---
+import '../styles/widgets.css';
+import '../styles/concurrency-c.css';
+import { PROTOCOLS } from '../lib/concurrency/dist-props.ts';
+---
+<div class="widget card dc slive" data-slive>
+  <div class="widget-head">
+    <strong>Safety and Liveness Lab</strong>
+    <span class="pill info">two processes, one step at a time, you choose whose</span>
+  </div>
+  <div class="dc-grid">
+    <div class="dc-main">
+      <p class="dc-h">1. A protocol for taking turns in the critical section</p>
+      <div class="controls">
+        <label>Protocol
+          <select data-protocol>{PROTOCOLS.map((p) => <option value={p.id} selected={p.id === 'check'}>{p.label}</option>)}</select>
+        </label>
+        <button class="btn small" type="button" data-reset>Start again</button>
+      </div>
+      <p class="dc-note">A and B each run these lines for ever. "my" and "your" are from the point of view of whichever process is running the line.</p>
+      <ol class="sl-lines" data-lines aria-label="The program both processes run. The letters show which line each will run next"></ol>
+      <ul class="dc-chips" data-vars aria-label="Shared variables"></ul>
+
+      <p class="dc-h">2. Choose who takes the next step</p>
+      <div class="controls">
+        <button class="btn small primary" type="button" data-step="0">Step A</button>
+        <button class="btn small primary" type="button" data-step="1">Step B</button>
+      </div>
+      <p class="dc-note" data-said role="status">Nothing has run yet.</p>
+      <p class="dc-verdict" data-verdict role="status"></p>
+      <ol class="dc-log" tabindex="0" data-log aria-label="The steps taken so far"></ol>
+
+      <p class="dc-h">3. Stop guessing: check every state</p>
+      <div class="controls"><button class="btn small primary" type="button" data-search>Check every state</button></div>
+      <p class="dc-note" data-searched role="status">Not checked yet.</p>
+      <div class="dc-scroll">
+        <table class="dc-table">
+          <caption class="sr-only">Three properties of the chosen protocol, the kind of each, and what checking every reachable state found.</caption>
+          <thead><tr><th scope="col">Property</th><th scope="col">Kind</th><th scope="col">Result</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Never both in the critical section</th><td class="sl-kind">safety</td><td data-r="mutex">not checked</td></tr>
+            <tr><th scope="row">Never stuck with nobody able to step</th><td class="sl-kind">safety</td><td data-r="deadlock">not checked</td></tr>
+            <tr><th scope="row">Whoever is trying gets in, eventually</th><td class="sl-kind">liveness</td><td data-r="live">not checked</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { PROPS_MISSION } from '../lib/concurrency/dist-missions.ts';
+  import { NAMES, bothIn, critical, showRun, stuck, type Report } from '../lib/concurrency/dist-props.ts';
+  import { mountMission, el } from '../lib/ui.ts';
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-slive]')) {
+    const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = PROPS_MISSION.setup();
+    const lab = state.lab;
+    const refresh = mountMission(q('[data-mission-panel]'), PROPS_MISSION, () => state);
+    const select = q<HTMLSelectElement>('[data-protocol]');
+    let marks: HTMLElement[] = [], vars: HTMLElement[] = [];
+
+    // Built once per protocol, when the learner chooses it. Stepping only changes text inside.
+    const build = () => {
+      const p = lab.protocol;
+      marks = [];
+      q('[data-lines]').replaceChildren(...p.lines.map((l) => {
+        const mark = el('span', { class: 'sl-mark' });
+        marks.push(mark);
+        return el('li', {}, el('code', {}, l.text), ' ', mark);
+      }));
+      vars = p.vars.map(() => el('li'));
+      q('[data-vars]').replaceChildren(...vars, ...(p.vars.length ? [] : [el('li', {}, 'This protocol shares no variables.')]));
+      q('[data-log]').replaceChildren();
+      q('[data-said]').textContent = 'Nothing has run yet. Both processes are about to run line 1.';
+      q('[data-verdict]').textContent = '';
+      q('[data-verdict]').className = 'dc-verdict';
+      showReport(lab.reports.get(p.id));
+    };
+
+    const show = () => {
+      const p = lab.protocol, s = lab.state;
+      marks.forEach((m, i) => {
+        const here = [0, 1].filter((x) => s.pc[x] === i).map((x) => NAMES[x]);
+        m.textContent = here.length ? `next for ${here.join(' and ')}` : '';
+        m.parentElement!.classList.toggle('sl-here', here.length > 0);
+      });
+      vars.forEach((v, i) => { v.textContent = `${p.vars[i]} = ${s.v[i]}`; });
+    };
+
+    const showReport = (r: Report | undefined) => {
+      const cell = (k: string) => q(`[data-r="${k}"]`);
+      const set = (k: string, text: string, bad: boolean | null) => { cell(k).textContent = text; cell(k).className = bad === null ? '' : bad ? 'sl-bad' : 'sl-good'; };
+      if (!r) {
+        for (const k of ['mutex', 'deadlock', 'live']) set(k, 'not checked', null);
+        q('[data-searched]').textContent = 'Not checked yet for this protocol.';
+        return;
+      }
+      q('[data-searched]').textContent = `Checked all ${r.states} states that any order of steps can reach.`;
+      set('mutex', r.mutex ? `Broken. The shortest run that does it has ${r.mutex.length} steps: ${showRun(r.mutex)}. That run is the whole proof.` : `Holds in all ${r.states} states.`, !!r.mutex);
+      set('deadlock', r.deadlock ? `Broken. After the ${r.deadlock.length} steps ${showRun(r.deadlock)}, neither can step. That run is the whole proof.` : `Holds in all ${r.states} states.`, !!r.deadlock);
+      const starved = r.starve.filter((x) => x !== null);
+      const first = starved[0];
+      if (!first) set('live', 'Holds, on every run where the scheduler is fair: neither process is left without a turn for ever while it is able to step.', false);
+      else {
+        const also = starved.length > 1 ? ` The same can be done to ${NAMES[starved[1]!.who]}.` : '';
+        const who = NAMES[first.who];
+        set('live', first.loop
+          ? `Broken, by a loop and not by any one step. After ${showRun(first.loop.lead)}, the steps ${showRun(first.loop.cycle)} lead back to the same state, so they can repeat for ever, and ${who} never gets in. The scheduler is being fair: ${first.loop.fair.join(', and ')}.${also}`
+          : `Broken. After ${showRun(first.stops!)} nothing can step, so ${who} never gets in.${also}`, true);
+      }
+    };
+
+    const guard = (fn: () => void) => () => {
+      try { fn(); show(); refresh(); }
+      catch (e) {
+        q('[data-said]').textContent = `This is a bug in this page's lab, not something you did. Details for a bug report: ${e instanceof Error ? e.message : String(e)}`;
+        console.error(`The safety and liveness lab failed: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    };
+
+    const step = (me: number) => {
+      const p = lab.protocol, who = NAMES[me];
+      const line = lab.state.pc[me];
+      const moved = lab.step(me);
+      if (!moved) {
+        q('[data-said]').textContent = `${who} cannot step. Its next line is line ${line + 1}, "${p.lines[line].text}", and that wait is not over. Nothing changed.`;
+        return;
+      }
+      const n = lab.steps.length;
+      const now = critical(p, moved.state, me) ? `${who} is now in the critical section.` : p.lines[line].at === 'critical' ? `${who} has left the critical section.` : '';
+      q('[data-log]').append(el('li', {}, `${who} ran line ${line + 1}: ${p.lines[line].text}. ${now}`));
+      q('[data-log]').scrollTop = q('[data-log]').scrollHeight;
+      q('[data-said]').textContent = `Step ${n}: ${who} ran line ${line + 1}. ${now}`;
+      const v = q('[data-verdict]');
+      v.className = 'dc-verdict';
+      v.textContent = '';
+      if (bothIn(p, moved.state)) {
+        v.textContent = `A and B are both in the critical section, after ${n} steps: ${showRun(lab.steps)}. That is a safety failure. It has happened, at this step, and nothing that runs afterwards can make it not have happened.`;
+        v.className = 'dc-verdict bad';
+      } else if (stuck(p, moved.state)) {
+        v.textContent = `Deadlock after ${n} steps: ${showRun(lab.steps)}. Each is waiting for the other, and neither can step. That is a safety failure too: a bad state, reached at a step you can point to.`;
+        v.className = 'dc-verdict bad';
+      } else if (lab.lastLoop) {
+        const l = lab.lastLoop;
+        const since = l.back === 0 ? 'at the very start' : `after step ${l.back}`;
+        const steps = showRun(lab.steps.slice(l.back));
+        if (l.someoneIn) v.textContent = `You are back in the state you were in ${since}. Somebody got into the critical section on the way round (${steps}), so this loop is the protocol working.`;
+        else if (!l.fair) v.textContent = `You are back in the state you were in ${since}, and nobody got in on the way round (${steps}). But one process was able to step the whole time and was never given a turn, so this says more about your scheduling than about the protocol.`;
+        else {
+          v.textContent = `You are back in the state you were in ${since}. On the way round (${steps}) both processes took steps and nobody got into the critical section. Nothing stops those same steps repeating for ever. No single step was wrong, and no state was bad: the failure is the whole endless run. That is a liveness failure.`;
+          v.className = 'dc-verdict bad';
+        }
+      }
+    };
+
+    root.querySelectorAll<HTMLElement>('[data-step]').forEach((b) => b.addEventListener('click', guard(() => step(Number(b.dataset.step)))));
+    select.addEventListener('change', guard(() => { lab.choose(select.value); build(); }));
+    q('[data-reset]').addEventListener('click', guard(() => { lab.restart(); build(); }));
+    q('[data-search]').addEventListener('click', guard(() => showReport(lab.search())));
+    build(); show(); refresh();
+  }
+</script>
+
+<style is:global>
+  .slive ol.sl-lines { margin: 0; padding-left: 2em; display: grid; gap: 4px; font-size: 0.88rem; }
+  .slive ol.sl-lines li { margin: 0; padding: 3px 6px; border-radius: 6px; border: 2px solid transparent; overflow-wrap: anywhere; }
+  .slive ol.sl-lines li.sl-here { border-color: var(--sky); background: var(--sky-soft); }
+  .slive ol.sl-lines code { background: none; padding: 0; overflow-wrap: anywhere; white-space: normal; }
+  .slive .sl-mark { font-weight: 700; font-size: 0.8rem; white-space: nowrap; }
+  /* Whole words: at 375 px "anywhere" wrapping broke these into "safet y" and "liven ess". */
+  .slive table.dc-table td.sl-kind { overflow-wrap: normal; white-space: nowrap; }
+  .slive .sl-good { color: var(--bamboo); }
+  .slive td.sl-bad { outline: 2px dashed var(--berry); outline-offset: -3px; }
+</style>
