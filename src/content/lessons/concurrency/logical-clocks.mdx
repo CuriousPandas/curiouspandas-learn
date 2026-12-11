@@ -20,9 +20,9 @@ sources:
 
 At the end of December 2016 the world's official time had one extra second put into it. The notice that announced it lists three clock readings in a row: 23h 59m 59s, 23h 59m 60s, and then 0h 0m 0s on 1 January 2017.
 
-Cloudflare runs a DNS service for its customers' domains. (DNS turns a name like `example.com` into an address, and [another lesson](/learn/network/dns-deep/) covers it.) Its DNS server, a program called RRDNS, measured how long each lookup took the obvious way: read the clock, do the lookup, read the clock again, subtract. During that extra second, some of those subtractions came out negative. In the company's own words: "At midnight UTC on New Year's Day, deep inside Cloudflare's custom RRDNS software, a number went negative when it should always have been, at worst, zero."
+Cloudflare runs a DNS service for its customers' domains. (DNS turns a name like `example.com` into an address, and [another lesson](/learn/network/dns-deep/) covers it.) Its DNS server, a program called RRDNS, sometimes has to ask other DNS servers for part of an answer. It measured how long each of them took the obvious way: read the clock, ask, read the clock again, subtract. During that extra second, some of those subtractions came out negative. In the company's own words: "At midnight UTC on New Year's Day, deep inside Cloudflare's custom RRDNS software, a number went negative when it should always have been, at worst, zero."
 
-The negative number was later handed to a library function, Go's `rand.Int63n()`, which in the write-up's words "promptly panics if its argument is negative". A panic is Go's word for the error a program raises when it hits something it cannot carry on from. "At peak approximately 0.2% of DNS queries to Cloudflare were affected". The engineers named the cause plainly: "The root cause of the bug that affected our DNS service was the belief that time cannot go backwards."
+RRDNS smoothed those timings over many measurements, and after a few of them the smoothed figure went below zero as well. It used that figure when choosing which server to ask next, by handing it to a library function, Go's `rand.Int63n()`, which in the write-up's words "promptly panics if its argument is negative". A panic is Go's word for the error a program raises when it hits something it cannot carry on from. "At peak approximately 0.2% of DNS queries to Cloudflare were affected". The engineers named the cause plainly: "The root cause of the bug that affected our DNS service was the belief that time cannot go backwards."
 
 That was one machine disagreeing with itself. Put two machines in the picture and it gets worse, because now there are two clocks, and nothing makes them read the same.
 
@@ -46,7 +46,7 @@ No clock appears anywhere in that definition. Draw each process as a line and ea
 
 Sometimes you can't walk from `a` to `b` or from `b` to `a`. Then the two events are **concurrent**: "Two events are concurrent if neither can causally affect the other." Concurrent doesn't mean "at the same moment". It means the system holds no evidence either way. Nothing that happened at one could have been known at the other.
 
-Because some pairs are concurrent, happened-before doesn't line every event up in a single row. Mathematicians call an order like that a **partial order**. The picture of lines and arrows is a graph with no loops in it, since no event can happen before itself, and you'll meet that shape again whenever work has dependencies: a build system, a spreadsheet, a version history in git.
+Because some pairs are concurrent, happened-before doesn't line every event up in a single row. Mathematicians call an order like that a **partial order**. The picture of lines and arrows is a graph whose arrows have a direction and which has no loops in it, since no event can happen before itself. Its full name is a **directed acyclic graph**, or DAG, and you'll meet that shape again whenever work has dependencies: a build system, a spreadsheet, a version history in git.
 
 ## Lamport's clock: two rules
 
@@ -135,7 +135,7 @@ print(happened_before(x, z), happened_before(z, x))`} />
 
 The last line prints `False False`: A's send and C's event are concurrent. Their Lamport times would be 2 and 1, and the 1 would tell you nothing.
 
-Vector clocks were worked out independently by Colin Fidge and by Friedemann Mattern at the end of the 1980s. Mattern's paper proves the two-way statement above as its Theorem 10 and notes that Fidge had suggested the same vectors for debugging. The price is size: every message carries one number per process, and the list grows with the system.
+Vector clocks were worked out independently by Colin Fidge and by Friedemann Mattern at the end of the 1980s. Mattern's paper gives the two-way statement above as its Theorem 10, with a short argument, and notes that Fidge had suggested the same vectors for debugging. The price is size: every message carries one number per process, and the list grows with the system.
 
 <Callout kind="tip">
 Where you'll meet these. Mattern's paper points at one use that is still common: when two copies of a file can be changed while the machines holding them are cut off from each other, a vector per copy tells you afterwards whether one change saw the other or whether they were made independently. [The next lesson](/learn/concurrency/consistency-and-partitions/) cuts a network and shows what goes wrong when a store has only a single number to go on. And the "term" numbers in the Raft algorithm, which the [consensus lesson](/learn/concurrency/consensus/) describes, are a logical clock: its authors say so.
@@ -144,7 +144,7 @@ Where you'll meet these. Mattern's paper points at one use that is still common:
 <GoDeeper title="Why the Clock Condition holds, and what a logical clock still gets wrong">
 The proof is two lines. By the definition, `a → b` means there is a chain from `a` to `b` in which each link is either "next event on the same process" or "send, then receipt of that message". The tick rule makes the counter go up along the first kind of link. The catch-up rule makes it go up along the second. So it goes up along the whole chain.
 
-The vector version needs one more idea. Slot `i` of `V(b)` is the number of events of process `i` that have a chain to `b` (counting `b` itself if it is on process `i`). If `a` is the k-th event of process `i`, then `a → b` exactly when that slot is at least k, and Mattern's Theorem 11 states exactly this shortcut: to test one pair, you only need to compare one slot.
+The vector version needs one more idea. Slot `i` of `V(b)` is the number of events of process `i` that have a chain to `b` (counting `b` itself if it is on process `i`). If `a` is the k-th event of process `i`, then for any other event `b`, `a → b` exactly when that slot is at least k. (The words "any other" matter: `a`'s own slot is exactly k, and `a` did not happen before itself.) Mattern's Theorem 11 states exactly this shortcut: to test one pair, you only need to compare one slot.
 
 Lamport's paper ends on a problem logical clocks cannot fix. Suppose you make a request on one computer, then phone a friend, who makes a request on another. You know yours was first. The system doesn't, because your phone call is not one of its messages, so it may order them the other way. He calls this "anomalous behavior", and one cure is physical clocks that are kept close enough together: if no two clocks ever differ by as much as the shortest time a message can take, the anomaly can't happen. The second half of the paper works out how to keep them that close.
 

@@ -105,19 +105,29 @@ const pct = (t: number) => `${(t / SPAN) * 100}%`;
           verdict.textContent = `One copy could have produced these ${s.history.length} answers, taking the requests in this order: ${v.order.map((id) => describeOp(s.history[id])).join(', ')}. The history is linearizable.`;
           verdict.className = 'dc-verdict good';
         } else {
-          // Requests never overlap in this lab, so the first read that disagrees with the write before it is the fault.
+          // Requests never overlap in this lab, so a read that disagrees with the write before it is a fault.
+          // The latest one is named, not the first: after a write is lost, the read that shows the loss
+          // is the one the learner has just made, and an older stale read would hide it.
           let value = '0', writer: Op | null = null, culprit = '';
           for (const o of s.history) {
             if (o.kind === 'write') { value = o.value; writer = o; }
-            else if (o.value !== value && !culprit) culprit = `Request ${o.id + 1} read ${o.value}, after ${writer ? `request ${writer.id + 1} had been told its write of ${writer.value} succeeded` : 'nothing had been written'}.`;
+            else if (o.value !== value) culprit = `Request ${o.id + 1} read ${o.value}, after ${writer ? `request ${writer.id + 1} had been told its write of ${writer.value} succeeded` : 'nothing had been written'}.`;
           }
           verdict.textContent = `No single copy could have produced these answers. ${culprit} The checker looked for an order of the requests that would explain them, tried ${v.tried} placements, and found none. The history is not linearizable.`;
           verdict.className = 'dc-verdict bad';
         }
       }
       const lost = q('[data-lost]');
-      lost.textContent = s.lost.map((l) => `Lost: the write of ${l.value} at ${NODES[l.by]} (stamp ${l.stamp} from ${NODES[l.by]}). Its client was told it succeeded. When the nodes compared copies, the write of ${l.beatenBy.value} (stamp ${l.beatenBy.stamp} from ${NODES[l.beatenBy.by]}) had the higher stamp, or the same stamp and the later letter, so every node kept that one. No client was told.`).join(' ');
-      if (s.lost.length > shownLost) { shownLost = s.lost.length; q('[data-said]').textContent += ' Read the box under the history: a write is gone.'; }
+      // Two different things, and they must not read the same (see `Lost` in dist-register.ts).
+      // Calling the second kind "lost" put a red "Lost" box under a verdict of "linearizable".
+      lost.textContent = s.lost.map((l) => {
+        const kept = `the write of ${l.beatenBy.value} (stamp ${l.beatenBy.stamp} from ${NODES[l.beatenBy.by]})`;
+        const rule = 'had the higher stamp, or the same stamp and the later letter, so every node kept that one';
+        return l.later
+          ? `Lost: the write of ${l.value} at ${NODES[l.by]} (stamp ${l.stamp} from ${NODES[l.by]}). Its client was told it succeeded, and it was made after the write of ${l.beatenBy.value}. When the nodes compared copies, ${kept} ${rule}. A single copy would hold ${l.value} now. No client was told. Read at any node to see what the checker makes of it.`
+          : `Discarded unseen: the write of ${l.value} at ${NODES[l.by]} (stamp ${l.stamp} from ${NODES[l.by]}). Its client was told it succeeded. When the nodes compared copies, ${kept} ${rule}. That write was made later, so a single copy would have replaced ${l.value} with it as well, and no read can show the difference. But its writer never saw ${l.value} and did not choose to replace it: the stamps decided. No client was told.`;
+      }).join(' ');
+      if (s.lost.length > shownLost) { shownLost = s.lost.length; q('[data-said]').textContent += ' Read the box under the history: a write was discarded.'; }
     };
 
     const logLine = (text: string, skip = false) => {

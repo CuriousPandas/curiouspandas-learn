@@ -1,5 +1,12 @@
-// Single-decree Paxos, as "Paxos Made Simple" (Lamport, 2001) states it, for the lesson
+// Single-decree Paxos, after "Paxos Made Simple" (Lamport, 2001), for the lesson
 // "Getting five machines to agree on one thing".
+//
+// One departure from the paper's wording, which the lesson states. The paper's acceptor
+// raises its promise only when it answers a prepare. This one also treats accepting proposal n
+// as a promise for n. That is the state the paper's acceptor is in when prepare n reached it
+// first and its reply was lost, so every run here is a run of the paper's algorithm; but the
+// paper's acceptor, read to the letter, has runs this one does not (accept n with no prepare
+// n, then answer a prepare below n), and the searches below do not cover those.
 //
 // One pure step function is used three ways: by the lab, where the learner chooses which
 // message arrives next; by `search`, which tries every choice; and by the tests. A rule can be
@@ -23,14 +30,14 @@ export type Rules = {
 };
 export const PAXOS: Rules = { adopt: true, promise: true };
 
-export type Config = { acceptors: number; proposers: number; /** How many proposal numbers each proposer may use: one figure for all, or one per proposer. */ rounds: number | number[]; /** Let machines stop as explicit steps of their own. */ crashes?: boolean; /** false: the search never tells a proposer that its proposal was accepted. Fewer states, and a proposer that never learns it is finished never stops trying, so every run of the full model is still covered for "only one value is chosen". */ learn?: boolean };
+export type Config = { acceptors: number; proposers: number; /** How many proposal numbers each proposer may use: one figure for all, or one per proposer. */ rounds: number | number[]; /** Let machines stop as explicit steps of their own. */ crashes?: boolean; /** false: the search never tells a proposer that its proposal was accepted. Fewer states, because the bookkeeping of what each proposer has heard is skipped. Nothing an acceptor can do is lost: with one number each a finished proposer could not have started again anyway, and with more, a proposer that never learns it is finished stays free to start again. So "only one value is chosen" is still checked over every run of the full model. "A proposer never believes an unchosen value chosen" is not exercised. */ learn?: boolean };
 
 export type MsgKind = 'prepare' | 'promise' | 'accept' | 'accepted';
 /** A message is named by its kind, its proposal number and the acceptor at one end: no two messages share all three. */
 export type Msg = { kind: MsgKind; ballot: number; acceptor: number; /** accept, accepted: the value. promise: the value of the highest proposal this acceptor had accepted, or -1. */ value: number; /** promise only: the number of that proposal, or 0. */ had: number };
 export const msgKey = (m: { kind: MsgKind; ballot: number; acceptor: number }) => `${m.kind}:${m.ballot}:${m.acceptor}`;
 
-export type Acceptor = { /** The highest prepare request answered. */ promised: number; /** The proposal accepted most recently: its number (0 for none) and value. Under Paxos's rules that is also the highest-numbered one. */ ballot: number; value: number; up: boolean };
+export type Acceptor = { /** The number below which it accepts nothing: the highest prepare request answered, or the proposal it accepted if that is higher. */ promised: number; /** The proposal accepted most recently: its number (0 for none) and value. Under Paxos's rules that is also the highest-numbered one. */ ballot: number; value: number; up: boolean };
 export type Proposer = {
   /** The proposal number in use, 0 before the first. */
   ballot: number;
@@ -113,19 +120,28 @@ function deliver(s: State, m: Msg, rules: Rules, cfg: Config, quiet: boolean): O
   if (m.kind === 'prepare' || m.kind === 'accept') {
     const acc = s.acc[m.acceptor];
     if (!acc.up) return same(() => `acceptor ${who} has stopped`, true);
+    // `promised` can have got where it is two ways: by answering prepare `promised`, or by
+    // accepting proposal `promised` with no prepare for it ever arriving. The sentences below
+    // must say which. They used to say "has already answered a prepare" in both cases, which
+    // was false of an acceptor that had seen no prepare at all.
+    const answered = () => s.msgs.some((x) => x.kind === 'promise' && x.ballot === acc.promised && x.acceptor === m.acceptor);
     if (m.kind === 'prepare') {
-      // Phase 1b. Answer only a prepare numbered above every one already answered.
-      if (m.ballot <= acc.promised) return same(() => (m.ballot === acc.promised ? `acceptor ${who} has already answered this` : `acceptor ${who} has already answered a prepare numbered ${acc.promised}, so it ignores ${m.ballot}`), m.ballot < acc.promised);
+      // Phase 1b. Answer only a prepare numbered above every one already answered, and above the proposal accepted.
+      if (m.ballot <= acc.promised) return same(() => (m.ballot === acc.promised
+        ? (answered() ? `acceptor ${who} has already answered this` : `acceptor ${who} has already accepted proposal ${m.ballot}, so this prepare comes too late to matter`)
+        : answered() ? `acceptor ${who} has already answered a prepare numbered ${acc.promised}, so it ignores ${m.ballot}`
+          : `acceptor ${who} has accepted proposal ${acc.promised}, and accepting counts as a promise to go no lower, so it ignores ${m.ballot}`), m.ballot < acc.promised);
       const reply: Msg = { kind: 'promise', ballot: m.ballot, acceptor: m.acceptor, value: acc.value, had: acc.ballot };
       return { state: withAcc(s, m.acceptor, { ...acc, promised: m.ballot }, reply), changed: true, note: say(() => `acceptor ${who} promises to accept nothing numbered below ${m.ballot}` + (acc.ballot ? `, and reports that it has accepted proposal ${acc.ballot} with value ${VALUES[acc.value]}` : ', and has accepted nothing yet')) };
     }
     // Phase 2b. Accept unless a prepare with a greater number has been answered.
-    if (rules.promise && m.ballot < acc.promised) return same(() => `acceptor ${who} promised to accept nothing numbered below ${acc.promised}, so it ignores proposal ${m.ballot}`, true);
+    if (rules.promise && m.ballot < acc.promised) return same(() => (answered() ? `acceptor ${who} promised to accept nothing numbered below ${acc.promised}, so it ignores proposal ${m.ballot}` : `acceptor ${who} has accepted proposal ${acc.promised}, and accepting counts as a promise to go no lower, so it ignores proposal ${m.ballot}`), true);
     if (acc.ballot === m.ballot) return same(() => `acceptor ${who} has already accepted proposal ${m.ballot}`);
     // With the promise rule off an acceptor can accept the same proposal a second time, after
     // accepting a lower one in between. Its "accepted" message was sent the first time.
     const already = s.msgs.some((x) => x.kind === 'accepted' && x.ballot === m.ballot && x.acceptor === m.acceptor);
     const reply: Msg | undefined = already ? undefined : { kind: 'accepted', ballot: m.ballot, acceptor: m.acceptor, value: m.value, had: 0 };
+    // Math.max: accepting n counts as promising n (see the note at the top of this file).
     return { state: withAcc(s, m.acceptor, { ...acc, promised: Math.max(acc.promised, m.ballot), ballot: m.ballot, value: m.value }, reply), changed: true, note: say(() => `acceptor ${who} accepts proposal ${m.ballot} with value ${VALUES[m.value]}`) };
   }
   const p = s.prop[pi];
@@ -358,22 +374,25 @@ export class PaxosLab {
   chosen(): string[] { return chosenValues(this.state, this.cfg).map((v) => VALUES[v]); }
 
   act(action: Action): Entry {
+    const nothingChosen = this.chosen().length === 0;
     const o = step(this.state, action, this.rules, this.cfg);
     this.state = o.state;
     if (action.t === 'deliver') this.handled.add(action.key);
     const entry: Entry = { action, note: o.note, changed: o.changed, ignored: !!o.ignored };
     this.log.push(entry);
-    this.observe();
+    this.observe(nothingChosen);
     return entry;
   }
   start(p: number) { return this.act({ t: 'start', p }); }
   deliver(key: string) { return this.act({ t: 'deliver', key }); }
   /** Deliver every waiting message of one kind and proposal number, lowest acceptor first. */
+  // (Each delivery goes through act(), so observe() sees the state before and after every single one.)
   deliverGroup(kind: MsgKind, ballot: number): Entry[] { return this.waiting().filter((m) => m.kind === kind && m.ballot === ballot).map((m) => this.deliver(msgKey(m))); }
   drop(key: string) { this.dropped.add(key); }
   crash(a: number) { return this.act({ t: 'crashA', a }); }
 
-  private observe() {
+  /** `nothingChosen`: no value was chosen before the step just taken. */
+  private observe(nothingChosen: boolean) {
     const values = this.chosen();
     const both = this.rules.adopt && this.rules.promise;
     if (!this.rules.adopt && values.length === 1) this.seen.oneChosenUnsafe = true;
@@ -383,7 +402,14 @@ export class PaxosLab {
     const losers = new Set<number>();
     for (const e of this.log) if (e.ignored && e.action.t === 'deliver' && e.action.key.startsWith('accept:') && /promised to accept nothing/.test(e.note)) losers.add(proposerOf(this.cfg, Number(e.action.key.split(':')[1])));
     if (losers.size >= 2 && values.length === 0) this.seen.duelled = true;
-    if (values.length === 1 && this.down() === 2) this.seen.survivedTwo = true;
+    // The step just taken is the one that chose the value, exactly two acceptors were already
+    // stopped when it was taken (a stop chooses nothing, so it cannot be this step), and none
+    // of the acceptances that chose it came from a stopped acceptor. Without all three, this
+    // was set by choosing a value with five acceptors running and stopping two afterwards.
+    if (nothingChosen && values.length === 1 && this.down() === 2) {
+      const by = chosen(this.state, this.cfg)[0].ballot;
+      if (this.state.msgs.every((m) => m.kind !== 'accepted' || m.ballot !== by || this.state.acc[m.acceptor].up)) this.seen.survivedTwo = true;
+    }
     if (this.down() >= 3) {
       // A round begun after the third acceptor stopped, with every one of its messages delivered, and still no majority of promises.
       let stopped = 0, third = -1;

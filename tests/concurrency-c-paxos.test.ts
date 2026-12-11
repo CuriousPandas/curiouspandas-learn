@@ -10,7 +10,10 @@
 //   C. 3 acceptors, proposer X may use two proposal numbers and Y one, so X can start again
 //      at any moment after Y has got in its way.
 //   D. 5 acceptors, 2 proposers, one number each. Proposers are never told their proposal was
-//      accepted, so they never stop: that leaves more runs than the full model, not fewer.
+//      accepted. With one number each that changes nothing an acceptor can do: it skips only the
+//      bookkeeping of what each proposer has heard. So this row checks "one value" over the same
+//      acceptor behaviour as the full model, and does not check the third requirement
+//      ("never learns a value was chosen unless it was").
 //
 // With either rule switched off the same search must find a run that chooses two values, and
 // that run must replay. A search that cannot fail proves nothing by passing.
@@ -18,7 +21,15 @@
 // What none of this covers: more proposal numbers than stated, more machines, machines that
 // restart, machines that lie, or the liveness of the protocol. It is a bounded search, not a proof.
 //
-// CONC_C_DEEP=1 adds two larger searches (minutes, and several GB of memory for the second).
+// The acceptor here treats accepting proposal n as a promise for n, which the paper's wording
+// does not spell out. Every run of it is a run of the paper's acceptor with a promise lost, so
+// "no two values" for the paper's acceptor would imply it here, and not the other way round:
+// the paper's acceptor has further runs that these searches do not cover. The lesson says so.
+//
+// CONC_C_DEEP=1 adds two larger searches. Run 2026-12-11 on Node 24 at its default heap limit,
+// with no --max-old-space-size: the gated test passed in 147 s. One at a time: five acceptors in
+// full, 78 s and 0.85 GB peak; two numbers each, 173 s and 1.5 GB peak. (An earlier note here
+// said several GB and asked for an 8 GB heap. Neither was measured.)
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -106,14 +117,15 @@ test('D. five acceptors: no run chooses two values', () => {
   clean(f, 'five');
   assert.deepEqual([f.states, f.steps, f.depth], [25686, 99050, 28]);
   says(n(f.states));
-  // "learn: false" leaves out only deliveries to proposers, and so leaves proposers free for longer:
-  // on the small configuration it reaches every outcome the full model does.
+  // "learn: false" leaves out only deliveries to proposers: on the small configuration it
+  // reaches every outcome the full model does, in fewer states.
   const small = search(PAXOS, { ...A, learn: false });
   clean(small, 'small, proposers never told');
   assert.ok(small.states < 5489);
+  says('proposers never told');
 });
 
-test('deep searches, when asked for', { skip: process.env.CONC_C_DEEP ? false : 'set CONC_C_DEEP=1 (and --max-old-space-size=8000) to run' }, () => {
+test('deep searches, when asked for', { skip: process.env.CONC_C_DEEP ? false : 'set CONC_C_DEEP=1 to run' }, () => {
   const five = search(PAXOS, { acceptors: 5, proposers: 2, rounds: 1 }, { limit: 12_000_000 });
   clean(five, 'five, full');
   assert.deepEqual([five.states, five.steps, five.depth], [851820, 4569939, 34]);
@@ -161,6 +173,19 @@ test('majorities: the table, the code lab and real Python agree', () => {
   for (const k of [1, 2, 3, 4, 5, 6, 7]) says(`| ${k} | ${majority(k)} | ${k - majority(k)} |`);
   // Two groups of 2 out of 4 can miss each other, which is why half is not enough.
   assert.ok(![0, 1].some((x) => [2, 3].includes(x)));
+  // The lesson tells the learner how to see that: three edits, spelled out, and the line they
+  // print. (It used to say "change the 3-machine groups to groups of 2 out of 4", which no
+  // single number in the code does.)
+  const lines2 = labs[0].split('\n');
+  const edited = lines2.filter((line) => !line.includes('for c in')).join('\n').replace('for a in range(5)', 'for a in range(4)').replace('for b in range(a + 1, 5)', 'for b in range(a + 1, 4)').replace('[a, b, c]', '[a, b]');
+  assert.equal(lines2.length - edited.split('\n').length, 1);
+  assert.ok(edited.includes('for a in range(4)') && edited.includes('for b in range(a + 1, 4)') && edited.includes('groups.append([a, b])') && !edited.includes('5)'));
+  const half = new PyProgram(edited); half.run();
+  assert.equal(half.status, 'done', `${half.error?.type}: ${half.error?.message}`);
+  assert.equal(half.stdout, runPython(edited).stdout);
+  assert.equal(half.stdout.trimEnd().split('\n').at(-1), '6 majorities, 36 pairs, 30 share a machine');
+  says('"6 majorities, 36 pairs, 30 share a machine"');
+  says('delete the `for c` line, change the `5` to `4` in the two `for` lines that are left, and append `[a, b]`');
 });
 
 const ticked = <S>(m: Mission<S>, s: S) => { let k = 0; for (const st of m.steps) { if (!st.done(s)) break; k++; } return k; };
@@ -219,6 +244,24 @@ test('mission: the intended route, and the routes that must not count', () => {
   l.start(0); group(l, 1, ['prepare', 'promise', 'accept']);
   assert.deepEqual(l.chosen(), ['X']);
   assert.equal(ticked(CONSENSUS_MISSION, s), 5, 'one stopped is not two');
+  // The original failure (review finding C3-07): the step ticked when X was chosen with all
+  // five running and two were stopped afterwards, so three-of-five was never exercised.
+  l.reset(PAXOS);
+  l.start(0); group(l, 1, ['prepare', 'promise', 'accept']);
+  assert.deepEqual(l.chosen(), ['X']);
+  l.crash(3); l.crash(4);
+  assert.equal(l.down(), 2);
+  assert.equal(l.seen.survivedTwo, false, 'chosen first, stopped afterwards: not what the step asks');
+  assert.equal(ticked(CONSENSUS_MISSION, s), 5);
+  assert.match(CONSENSUS_MISSION.steps[5].why!(s), /not in that order/);
+  // Nor when the two stopped acceptors cast two of the three votes before stopping.
+  l.reset(PAXOS);
+  l.start(0); group(l, 1, ['prepare', 'promise']);
+  l.deliver(msgKey({ kind: 'accept', ballot: 1, acceptor: 3 })); l.deliver(msgKey({ kind: 'accept', ballot: 1, acceptor: 4 }));
+  l.crash(3); l.crash(4);
+  l.deliver(msgKey({ kind: 'accept', ballot: 1, acceptor: 0 }));
+  assert.deepEqual(l.chosen(), ['X']);
+  assert.equal(ticked(CONSENSUS_MISSION, s), 5, 'two of the three votes came from acceptors that then stopped');
   l.reset(PAXOS);
   l.crash(3); l.crash(4);
   l.start(0); group(l, 1, ['prepare', 'promise', 'accept']);
@@ -235,6 +278,40 @@ test('mission: the intended route, and the routes that must not count', () => {
   // And the value chosen before the third stop is still the one chosen.
   assert.deepEqual(l.chosen(), ['X']);
   assert.equal(broken(l.state, l.cfg), null);
+});
+
+// The original failure (review finding C3-08): an acceptor that had seen no prepare at all
+// accepted proposal 2, was then handed prepare 1, and the lab said "acceptor 5 has already
+// answered a prepare numbered 2, so it ignores 1". It had answered none. The behaviour (an
+// acceptance counts as a promise) is kept; the sentence and the lesson now say what it is.
+test('an acceptor that accepted without a prepare is not said to have answered one', () => {
+  const key = (kind: 'prepare' | 'promise' | 'accept', ballot: number, acceptor: number) => msgKey({ kind, ballot, acceptor });
+  const l = new PaxosLab();
+  l.start(0); l.start(1);
+  for (const a of [0, 1, 2]) l.deliver(key('prepare', 2, a));
+  for (const a of [0, 1, 2]) l.deliver(key('promise', 2, a));
+  const took = l.deliver(key('accept', 2, 4));
+  assert.equal(took.note, 'acceptor 5 accepts proposal 2 with value Y');
+  assert.ok(!l.state.msgs.some((m) => m.kind === 'promise' && m.acceptor === 4), 'acceptor 5 has answered no prepare');
+  assert.equal(l.state.acc[4].promised, 2, 'accepting 2 counts as promising 2');
+  const lower = l.deliver(key('prepare', 1, 4));
+  assert.deepEqual([lower.changed, lower.ignored], [false, true]);
+  assert.doesNotMatch(lower.note, /answered a prepare/);
+  assert.equal(lower.note, 'acceptor 5 has accepted proposal 2, and accepting counts as a promise to go no lower, so it ignores 1');
+  assert.equal(l.deliver(key('prepare', 2, 4)).note, 'acceptor 5 has already accepted proposal 2, so this prepare comes too late to matter');
+  // An acceptor that did answer a prepare is still described that way.
+  assert.equal(l.deliver(key('prepare', 1, 0)).note, 'acceptor 1 has already answered a prepare numbered 2, so it ignores 1');
+  assert.equal(l.deliver(key('prepare', 2, 0)).note, 'acceptor 1 has already answered this');
+  // And the lesson states the rule the lab follows.
+  says('accepting proposal `n` also counts as promising `n`');
+  // The state the lab's acceptor is in is the one the paper's acceptor reaches when prepare 2
+  // arrives first and its promise is lost: same promised number, same accepted proposal.
+  const paper = new PaxosLab();
+  paper.start(0); paper.start(1);
+  for (const a of [0, 1, 2, 4]) paper.deliver(key('prepare', 2, a));
+  for (const a of [0, 1, 2]) paper.deliver(key('promise', 2, a));
+  paper.deliver(key('accept', 2, 4));
+  assert.deepEqual(paper.state.acc[4], l.state.acc[4]);
 });
 
 test('the lesson states the papers as they are, and the bounds of the search', () => {

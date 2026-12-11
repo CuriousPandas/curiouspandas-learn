@@ -106,8 +106,17 @@ export type Copy = { value: string; /** nearest: a Lamport counter. majority: a 
 export type Result =
   | { ok: true; kind: 'write' | 'read'; node: number; value: string; op: Op }
   | { ok: false; kind: 'write' | 'read'; node: number; why: string };
-/** A write that some client was told had succeeded and that no copy holds any more. */
-export type Lost = { value: string; by: number; stamp: number; beatenBy: Copy };
+/**
+ * A write that some client was told had succeeded, discarded at a merge in favour of a write
+ * whose writer never saw it. `later` says which of the two was confirmed last, and the two
+ * cases must never be shown as the same thing:
+ * - later: the discarded write was made after the one kept. A single copy would hold it now,
+ *   so the next read returns something no single copy could: a loss by any measure.
+ * - not later: the kept write was made afterwards, and on a single copy it would have replaced
+ *   the discarded one as well. No read can show the difference. What went wrong is that
+ *   nobody chose to replace it: the stamps did.
+ */
+export type Lost = { value: string; by: number; stamp: number; beatenBy: Copy; later: boolean };
 
 export class Store {
   mode: Mode;
@@ -189,7 +198,9 @@ export class Store {
         const old = this.copies[i];
         // A copy outside that chain is a write some client was told had succeeded, and that
         // the winner never saw. Replacing it here is where it stops existing.
-        if (!kept.has(old.value) && !this.lost.some((l) => l.value === old.value)) this.lost.push({ value: old.value, by: old.by, stamp: old.stamp, beatenBy: { ...best } });
+        // Values are 1, 2, 3... in the order the writes were confirmed, and requests never
+        // overlap here, so the bigger value is the write made later.
+        if (!kept.has(old.value) && !this.lost.some((l) => l.value === old.value)) this.lost.push({ value: old.value, by: old.by, stamp: old.stamp, beatenBy: { ...best }, later: Number(old.value) > Number(best.value) });
         this.copies[i] = { ...best };
       }
     }
@@ -226,7 +237,17 @@ export const HISTORIES: Puzzle[] = [
 export class PartitionLab {
   store = new Store('nearest');
   /** Things seen, kept across resets and changes of design. */
-  seen = { freshRead: false, staleRead: false, lostWrite: false, refusedInMinority: false, servedByMajority: false, healedRead: false };
+  seen = {
+    freshRead: false, staleRead: false,
+    /**
+     * A write made later was discarded in favour of an earlier one, and a read then returned
+     * a value older than it. Not set by a merge that discards the earlier of two writes: a
+     * single copy would have overwritten that one too, and the checker calls such a history
+     * linearizable, so ticking a "lost write" step for it would contradict the lab's own verdict.
+     */
+    lostWrite: false,
+    refusedInMinority: false, servedByMajority: false, healedRead: false,
+  };
   /** The learner's latest answer to each fixed history: true means "one copy could have done this". */
   answers = new Map<string, boolean>();
 
@@ -234,7 +255,7 @@ export class PartitionLab {
 
   write(node: number): Result { return this.after(this.store.write(node)); }
   read(node: number): Result { return this.after(this.store.read(node)); }
-  setCut(cut: Cut) { this.store.setCut(cut); if (this.store.lost.length) this.seen.lostWrite = true; }
+  setCut(cut: Cut) { this.store.setCut(cut); }
 
   private after(r: Result): Result {
     const s = this.store;
@@ -242,6 +263,7 @@ export class PartitionLab {
       if (r.ok && r.kind === 'read' && s.cut === -1 && s.history.some((o) => o.kind === 'write') && s.check().ok) this.seen.freshRead = true;
       // A stale read is judged by the checker, not by which button was pressed.
       if (r.ok && r.kind === 'read' && !s.check().ok) this.seen.staleRead = true;
+      if (r.ok && r.kind === 'read' && s.lost.some((l) => l.later && Number(r.value) < Number(l.value))) this.seen.lostWrite = true;
     } else {
       if (!r.ok && s.cut !== -1) this.seen.refusedInMinority = true;
       if (r.ok && r.kind === 'write' && s.cut !== -1) this.seen.servedByMajority = true;

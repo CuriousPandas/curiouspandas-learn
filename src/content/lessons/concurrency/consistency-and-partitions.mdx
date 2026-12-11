@@ -47,7 +47,9 @@ The other promise you'll meet most often is **eventual consistency**. Werner Vog
 
 Read what it leaves out. It doesn't say how long "eventually" is. It says nothing about what a read returns in the meantime. And it leans on the word "last", which [the previous lesson](/learn/concurrency/logical-clocks/) should make you suspicious of: when two writes are made on machines that can't talk to each other, neither happened before the other, and "last" has to be decided by some rule.
 
-A common rule is **last writer wins**. Each write gets a stamp, such as a Lamport counter with the node's name to break ties. When copies meet, the higher stamp is kept and the other is discarded. That makes all the copies agree. It also means a write that a client was told had succeeded can vanish.
+A common rule is **last writer wins**. Each write gets a stamp. When copies meet, the higher stamp is kept and the other is discarded. That makes all the copies agree. It also means a write that a client was told had succeeded can vanish.
+
+What the stamp is decides who "last" favours. This lesson's lab and code use a Lamport counter, with the node's name to break ties. A stamp can also be a reading of the node's own clock, and then the opening of the previous lesson applies directly: a node whose clock runs ahead wins comparisons it should lose.
 
 ## Cut the network yourself
 
@@ -81,13 +83,13 @@ The asynchronous model is one with no clocks, where a node can't tell a lost mes
 The proof is the experiment from the lab. Split the nodes into two groups and lose every message between them. A client writes to the first group. Availability says the write must be answered. Then a client reads from the second group. Availability says that must be answered too, and nothing from the first group has arrived, so the answer is the old value. The write finished before the read began, and the read missed it. That history is not linearizable.
 
 <Callout kind="trap">
-The slogan "consistency, availability, partition tolerance: pick two" makes it sound like a menu with three equal dishes. Brewer himself wrote, twelve years on, that this formulation "was always misleading because it tended to oversimplify the tensions among properties." You don't get to choose whether the network splits. The theorem is about what happens **while** messages between two groups are being lost: during that time a node must either refuse to answer or risk a wrong answer. When the network is whole, nothing in the theorem stops a system being both consistent and available.
+The slogan "consistency, availability, partition tolerance: pick two" makes it sound like a menu with three equal dishes. Brewer himself wrote, twelve years on, that this formulation "was always misleading because it tended to oversimplify the tensions among properties." You don't get to choose whether the network splits. The theorem is about what happens **while** messages between two groups are being lost: during that time a node must either refuse to answer or risk a wrong answer. When the network is whole, and the nodes have timers that let them notice a reply is overdue, nothing stops a system being both consistent and available. With no clocks at all the paper shows there is no such escape, because a message that is merely slow forces the same choice: Go deeper has the detail.
 </Callout>
 
 Three more things the slogan hides:
 
-- **"Available" in the theorem is very strict.** Every node that hasn't failed must answer every request. The majority design in the lab kept serving from two nodes out of three. By the theorem's definition that isn't available, because C was running and gave no answer. In ordinary speech most people would call it a service that stayed up.
-- **"Consistent" here is not the C in ACID.** [The transactions lesson](/learn/databases/transactions/) used consistency to mean that a transaction leaves the data obeying its rules. Brewer points out that the two letters "represent different concepts".
+- **"Available" in the theorem is strict in one way and loose in another.** Every node that hasn't failed must answer every request. But there is no limit on how long it may take: the paper calls this, in that respect, "a weak definition of availability". The majority design in the lab kept serving from two nodes out of three. By the theorem's definition that isn't available, because C was running and gave no answer. In ordinary speech most people would call it a service that stayed up.
+- **"Consistent" here is not the C in ACID.** ACID is the usual list of four promises a database transaction makes (transactions themselves are covered in [the transactions lesson](/learn/databases/transactions/)). Brewer's article spells out its C: "a transaction pre-serves all the database rules, such as unique keys". That is about the data obeying its rules, and says nothing about copies. He points out that the two letters "represent different concepts".
 - **The choice isn't made once.** Brewer again: the choice "can occur many times within the same system at very fine granularity". A shop might refuse to take a payment it can't confirm and still let you add to your basket from a stale copy.
 
 Brewer describes the moment of choice in a way that's worth keeping. A node waiting for a reply that hasn't come must decide to "cancel the operation and thus decrease availability, or proceed with the operation and thus risk inconsistency."
@@ -128,7 +130,11 @@ A store that can't afford to lose either write has to notice that the two were m
 
 **Why the majority design is safe.** Three nodes have three possible majorities: A and B, A and C, B and C. Pick any two of those and they share a node. So a read that asks a majority always reaches at least one node that took the last confirmed write, and it returns the copy with the highest version. A node on its own can't know whether the other two have moved on, so it stays silent. This is the same counting argument that the [consensus lesson](/learn/concurrency/consensus/) is built on.
 
-**With clocks.** Gilbert and Lynch go on to a model where every node has a timer. The impossibility survives: their Theorem 2 has the same two properties and a very similar proof. What the timers buy is a better failure. A node can notice that a reply is overdue, so a system can be consistent whenever the network is whole and return stale data only when messages are being lost.
+That argument is for requests that don't overlap, as in this lab's top half. It covers a write that has finished. A write still in progress may have reached one node and not yet a second. A reader who asks that node and one other is told the new value. A later reader who asks the other two is told the old one. That is new and then old, the third history under the lab, and no single copy could do it. So "ask a majority and take the newest" is not enough on its own once requests overlap. One way to close the gap is to put a single leader in charge of every request, and choosing that leader is where the consensus lesson starts.
+
+**Without clocks, and with them.** In the model with no clocks the paper goes one step further than the theorem, in its Corollary 1.1: a store that always answers can't even promise consistency in the runs where no message is lost. The reason it gives is that "an algorithm has no way of determining whether a message has been lost, or has been arbitrarily delayed". A slow message looks the same as a lost one, so a node that must answer has to guess either way.
+
+Gilbert and Lynch then go on to a model where every node has a timer. The impossibility survives: their Theorem 2 has the same two properties and a very similar proof. What the timers buy is a better failure. A node can notice that a reply is overdue, so a system can be consistent whenever the network is whole and return stale data only when messages are being lost.
 
 **What this lesson's lab checks, and what it doesn't.** The site's tests try every sequence of up to five actions in the lab (a write or a read at any node, or a change to the cut) in both designs. In the majority design every one of those histories is linearizable. In the nearest-copy design no request is ever refused, and the shortest sequence that breaks linearizability is three actions long: cut, write, read. That is a search of this small lab, not a statement about any real database.
 </GoDeeper>
@@ -154,12 +160,12 @@ A store that can't afford to lose either write has to notice that the two were m
   q="During a split, one side of a last-writer-wins store takes a write stamped [3, A]. Later the other side takes a write stamped [1, C]. The network is mended. What happens?"
   options={["The later write wins, because it was written last", "Both are kept", "The write stamped [3, A] is kept and the other is discarded, though its client was told it succeeded"]}
   answer={2}
-  explain="'Last' means the higher stamp, and a stamp counts events its node has seen, not seconds. C had seen fewer, so its later write loses. Every copy ends up the same, which is what eventual consistency promises. It never promised that every confirmed write survives."
+  explain="'Last' means the higher stamp, and a stamp like these counts events its node has seen, not seconds. C had seen fewer, so its later write loses. Every copy ends up the same, which is what eventual consistency promises. It never promised that every confirmed write survives."
 />
 
 ## What to remember
 
 - **Linearizable**: every operation appears to happen at one instant between its request and its answer, so the answers are ones a single copy could have given. Once a write is confirmed, no later read may miss it.
 - **Eventually consistent**: if the writes stop, the copies end up the same. It says nothing about what you read in the meantime, and with last-writer-wins a confirmed write can be lost.
-- The **CAP theorem** is about one situation: while messages between two groups of nodes are being lost, a store can't both answer every request and stay linearizable. A node has to refuse or risk being wrong.
+- The **CAP theorem** is about one situation: while messages between two groups of nodes are being lost, a store can't both answer every request and stay linearizable. A node has to refuse or risk being wrong. A node with no timer can't tell lost from slow, so it faces the same choice whenever a reply is late.
 - "Pick two of three" is the wrong picture. You don't choose whether networks split. You choose what each operation does when one has.

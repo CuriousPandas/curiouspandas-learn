@@ -100,7 +100,7 @@ function* sequences(depth: number, acts: Act[] = []): Generator<Act[]> {
 }
 
 test('every sequence of up to 5 lab actions: majority is always linearizable and refuses when alone; nearest never refuses and breaks in 3', () => {
-  const seen = { sequences: 0, majorityRefused: 0, nearestBroken: 0, nearestLost: 0, shortestBroken: Infinity, shortestLost: Infinity };
+  const seen = { sequences: 0, majorityRefused: 0, nearestBroken: 0, nearestLost: 0, shortestBroken: Infinity, shortestLost: Infinity, laterLost: 0, shortestLaterLost: Infinity };
   for (const acts of sequences(5)) {
     seen.sequences++;
     const m = run('majority', acts);
@@ -121,6 +121,7 @@ test('every sequence of up to 5 lab actions: majority is always linearizable and
     assert.equal(ok, linearizableByBruteForce(n.history));
     if (!ok) { seen.nearestBroken++; seen.shortestBroken = Math.min(seen.shortestBroken, acts.length); }
     if (n.lost.length) { seen.nearestLost++; seen.shortestLost = Math.min(seen.shortestLost, acts.length); }
+    if (n.lost.some((l) => l.later)) { seen.laterLost++; seen.shortestLaterLost = Math.min(seen.shortestLaterLost, acts.length); }
     // With the network whole throughout, both designs are consistent and available: CAP forbids nothing then.
     if (!acts.some((a) => a.t === 'cut' && a.cut !== -1)) { assert.ok(ok); assert.equal(m.refused.length, 0); }
     // Eventual consistency: mend the network and every copy is the same.
@@ -128,8 +129,19 @@ test('every sequence of up to 5 lab actions: majority is always linearizable and
     assert.ok(n.converged());
     // A write reported lost is never the one that survived.
     for (const l of n.lost) assert.notEqual(l.value, n.copies[0].value);
+    // The two kinds of discarded write. `later` is exactly "made after the write that was kept".
+    for (const l of n.lost) assert.equal(l.later, Number(l.value) > Number(l.beatenBy.value));
+    // A later write that was discarded is a loss the checker can see: if the copies now hold
+    // something older than it, the next read gives a history no single copy could.
+    // (Checked after the mend above, so every node answers the same.)
+    const newest = Math.max(0, ...n.lost.filter((l) => l.later).map((l) => Number(l.value)));
+    if (Number(n.copies[0].value) < newest) { n.read(0); assert.equal(n.check().ok, false, `a later write was lost and the checker did not notice: ${JSON.stringify(acts)}`); }
   }
-  assert.deepEqual(seen, { sequences: 111111, majorityRefused: 34626, nearestBroken: 6870, nearestLost: 1332, shortestBroken: 3, shortestLost: 4 });
+  assert.deepEqual(seen, { sequences: 111111, majorityRefused: 34626, nearestBroken: 6870, nearestLost: 1332, shortestBroken: 3, shortestLost: 4, laterLost: 639, shortestLaterLost: 4 });
+  // Both kinds of discarded write occur, and the shortest later loss needs no second write:
+  // cut C off, write at C, write at A, mend. Equal stamps, and C's letter beats A's later write.
+  const quick = run('nearest', [{ t: 'cut', cut: 2 }, { t: 'w', node: 2 }, { t: 'w', node: 0 }, { t: 'cut', cut: -1 }]);
+  assert.deepEqual(quick.lost.map((l) => [l.value, l.beatenBy.value, l.later]), [['2', '1', true]]);
 });
 
 test('the shortest failures are the ones the lesson walks through', () => {
@@ -195,8 +207,21 @@ test('mission: the intended route, and the routes that must not count', () => {
   l.setCut(-1);
   assert.equal(l.store.lost.length, 0);
   assert.equal(ticked(PARTITION_MISSION, s), 2);
+  // One more write on each side, then mend. C's write is kept (same stamp, later letter) and
+  // A's earlier one is discarded: a write a single copy would have overwritten too. This used
+  // to tick the step. See the test below.
   l.setCut(2); l.write(0); l.write(2); l.setCut(-1);
-  assert.equal(l.store.lost.length, 1);
+  assert.deepEqual(l.store.lost.map((x) => x.later), [false]);
+  l.read(0);
+  assert.equal(ticked(PARTITION_MISSION, s), 2);
+  assert.match(PARTITION_MISSION.steps[2].why!(s), /earlier of the two/);
+  // Two writes at A, then one at C: the write made last has the lower stamp and goes.
+  l.setCut(2); l.write(0); l.write(0); l.write(2); l.setCut(-1);
+  assert.deepEqual(l.store.lost.map((x) => x.later), [false, true]);
+  // Mending is not enough: the step asks what a client is then told.
+  assert.equal(ticked(PARTITION_MISSION, s), 2);
+  assert.match(PARTITION_MISSION.steps[2].why!(s), /Now read/);
+  l.read(1);
   assert.equal(ticked(PARTITION_MISSION, s), 3);
   // The majority design: a refusal with the network whole cannot happen, and a read on the big side is not a refusal.
   l.setMode('majority');
@@ -221,6 +246,44 @@ test('mission: the intended route, and the routes that must not count', () => {
   // And "both reads overlap the write, so both are fine" gets the third wrong.
   assert.equal(l.answer('backwards', true).right, false);
   assert.equal(ticked(PARTITION_MISSION, s), 5);
+});
+
+// The original failure (review finding C3-02): mission step 3 hinted "cut C, write at A, write
+// at C, mend", ticked on it, and the lab printed a red "Lost: the write of 1 at A" directly
+// under a verdict that the history was linearizable. Value 2 was written after value 1, so a
+// single copy would hold 2 as well: nothing a client could see had been lost.
+test('mission step 3: discarding the earlier of two writes is not a lost write, discarding the later one is', () => {
+  const hinted = PARTITION_MISSION.setup(), a = hinted.lab;
+  a.setCut(2); a.write(0); a.write(2); a.setCut(-1); a.read(0);
+  assert.deepEqual(a.store.history.map((o) => `${o.kind} ${o.value}`), ['write 1', 'write 2', 'read 2']);
+  assert.equal(a.store.check().ok, true, 'a single copy gives exactly these answers');
+  assert.deepEqual(a.store.lost.map((x) => [x.value, x.beatenBy.value, x.later]), [['1', '2', false]]);
+  assert.equal(a.seen.lostWrite, false, 'the old hinted route must not count as a lost write');
+  assert.equal(PARTITION_MISSION.steps[2].done(hinted), false);
+
+  const real = PARTITION_MISSION.setup(), b = real.lab;
+  b.setCut(2); b.write(0); b.write(0); b.write(2); b.setCut(-1);
+  assert.deepEqual(b.store.lost.map((x) => [x.value, x.beatenBy.value, x.later]), [['3', '2', true]]);
+  assert.equal(b.seen.lostWrite, false, 'not until a client has been told the old value');
+  b.read(2);
+  assert.deepEqual(b.store.history.map((o) => `${o.kind} ${o.value}`), ['write 1', 'write 2', 'write 3', 'read 2']);
+  assert.equal(b.store.check().ok, false, 'the last write vanished and the checker agrees');
+  assert.equal(b.seen.lostWrite, true);
+  assert.equal(PARTITION_MISSION.steps[2].done(real), true);
+  // A write made after the loss hides it again: a read of that newer value shows nothing.
+  const c = PARTITION_MISSION.setup().lab;
+  c.setCut(2); c.write(0); c.write(0); c.write(2); c.setCut(-1); c.write(0); c.read(0);
+  assert.equal(c.seen.lostWrite, false);
+  // The step's own hint, followed from where step 2 leaves the lab, does it.
+  const d = PARTITION_MISSION.setup(), e = d.lab;
+  e.write(0); e.read(2); e.setCut(2); e.write(0); e.read(2);
+  assert.equal(ticked(PARTITION_MISSION, d), 2);
+  assert.equal(PARTITION_MISSION.steps[2].hint, 'Write at A, Write at C, Network: whole, Read at A');
+  e.write(0); e.write(2); e.setCut(-1); e.read(0);
+  assert.equal(ticked(PARTITION_MISSION, d), 3);
+  // The page words the two cases differently.
+  const page = readFileSync('src/components/PartitionLab.astro', 'utf8');
+  assert.ok(page.includes('? `Lost: the write of') && page.includes(': `Discarded unseen: the write of'));
 });
 
 test('the lesson states CAP as Gilbert and Lynch do, and not as the slogan', () => {

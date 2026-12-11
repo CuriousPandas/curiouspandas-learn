@@ -7255,12 +7255,29 @@ for (const deck of Object.values(DECKS).filter((d) => d.id.startsWith('tool-')))
     await page.click(`${r} [data-read="2"]`);
     await expectText(page, `${r} [data-verdict]`, /^No single copy could have produced these answers\. Request 5 read 1, after request 3 had been told its write of 2 succeeded\. The checker looked for an order of the requests that would explain them, tried \d+ placements, and found none\. The history is not linearizable\.$/);
     await ticks(page, r, 2);
-    // A write on each side, then mend: one of them is gone.
+    // One write on each side, then mend. The earlier write is the one discarded, which a single
+    // copy would have overwritten as well: the page must not call that "Lost", and the step
+    // must not tick. (It used to do both, under a verdict of "linearizable" on a fresh run.)
     await page.click(`${r} [data-write="2"]`);
     await expectText(page, `${r} [data-node="2"]`, /^C holds 3, stamp 2 from C\. Cut off: it can reach nobody$/);
     await page.selectOption(`${r} [data-cut]`, '-1');
-    await expectText(page, `${r} [data-lost]`, /^Lost: the write of 2 at A \(stamp 2 from A\)\. Its client was told it succeeded\. When the nodes compared copies, the write of 3 \(stamp 2 from C\) had the higher stamp, or the same stamp and the later letter, so every node kept that one\. No client was told\.$/);
+    await expectText(page, `${r} [data-lost]`, /^Discarded unseen: the write of 2 at A \(stamp 2 from A\)\. Its client was told it succeeded\. When the nodes compared copies, the write of 3 \(stamp 2 from C\) had the higher stamp, or the same stamp and the later letter, so every node kept that one\. That write was made later, so a single copy would have replaced 2 with it as well, and no read can show the difference\. But its writer never saw 2 and did not choose to replace it: the stamps decided\. No client was told\.$/);
     await expectText(page, `${r} [data-node="0"]`, /^A holds 3, stamp 2 from C$/);
+    await page.click(`${r} [data-read="0"]`);
+    await ticks(page, r, 2);
+    // Two writes at A and then one at C: the write made last has the lower stamp, and it goes.
+    await page.selectOption(`${r} [data-cut]`, '2');
+    await page.click(`${r} [data-write="0"]`);
+    await page.click(`${r} [data-write="0"]`);
+    await page.click(`${r} [data-write="2"]`);
+    await expectText(page, `${r} [data-node="2"]`, /^C holds 6, stamp 3 from C\. Cut off: it can reach nobody$/);
+    await page.selectOption(`${r} [data-cut]`, '-1');
+    await expectText(page, `${r} [data-lost]`, / Lost: the write of 6 at C \(stamp 3 from C\)\. Its client was told it succeeded, and it was made after the write of 5\. When the nodes compared copies, the write of 5 \(stamp 4 from A\) had the higher stamp, or the same stamp and the later letter, so every node kept that one\. A single copy would hold 6 now\. No client was told\. Read at any node to see what the checker makes of it\.$/);
+    await expectText(page, `${r} [data-node="2"]`, /^C holds 5, stamp 4 from A$/);
+    // Mending alone does not tick the step: a client has to be told the old value.
+    await ticks(page, r, 2);
+    await page.click(`${r} [data-read="0"]`);
+    await expectText(page, `${r} [data-verdict]`, /^No single copy could have produced these answers\. Request 11 read 5, after request 10 had been told its write of 6 succeeded\. /);
     await ticks(page, r, 3);
     // The majority design refuses where the other answered.
     await page.selectOption(`${r} [data-mode]`, 'majority');

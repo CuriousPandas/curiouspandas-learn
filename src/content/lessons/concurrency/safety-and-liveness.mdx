@@ -118,7 +118,7 @@ for order in orders(2, 2):
         print("both inside:", " ".join(order))
 print(bad, "of", total, "orders break it")`} />
 
-It breaks in four of the six. The two orders that work are the ones where one process takes both its steps before the other starts. If that is the order a test happens to run, the test passes, and that's how a bug like this survives testing. A test runs one order. Listing them all is a different activity, and it's the only one that can tell you "never".
+It breaks in four of the six. The two orders that work are the ones where one process takes both its steps before the other starts. If that is the order a test happens to run, the test passes, and that's how a bug like this survives testing. A test runs one order. Listing them all is a different activity, and short of a proof it's the only one that can tell you "never".
 
 <Callout kind="trap">
 A test that runs a program and watches can find a safety failure: it happens, the test sees it. No test of that kind can find a liveness failure. If the good thing hasn't happened after ten seconds, the test can't tell "never will" from "would have, in the eleventh". A common way round this is to turn a liveness wish into a safety rule with a number in it. "Every request gets a reply" can't be seen to fail. "Every request gets a reply within two seconds" can: at two seconds and no reply, the bad thing has happened, at a moment you can point to. A timeout is a liveness requirement rewritten as a safety one, at the price of sometimes being wrong about a slow reply.
@@ -131,6 +131,8 @@ Peterson's algorithm passed all three checks "if scheduling is fair", and the co
 So liveness is always claimed under an assumption about scheduling, called **fairness**. Lamport's 1977 paper builds it into what counts as a run worth considering: one "in which every process that does not halt" keeps being moved forward, without end. The lab uses the usual precise form of that idea: a process that is able to take a step, and stays able, is not passed over for ever.
 
 Peterson states the goal for his algorithm in the same two parts this lesson started with: the protocols "must preserve mutual exclusion and not have deadlock or lockout." The first is safety. "No deadlock or lockout means that no process waits forever inside a protocol", and that "forever" is the mark of liveness.
+
+Notice what happened to the word "deadlock" there. Earlier this lesson put deadlock on the safety side, and Peterson has it inside a liveness requirement. The word is being used two ways. This lesson, like Alpern and Schneider, means a state: nobody can step. Peterson gives one definition for "deadlock or lockout" together, and it is about waiting for ever, which covers the stuck state and also the polite loop of the lab's third protocol, where everybody keeps stepping. "The stuck state is never reached" is safety. "Nobody waits for ever" is liveness. When you read that an algorithm has "no deadlock", check which of the two is being claimed.
 
 ## Using the split when you design
 
@@ -173,10 +175,10 @@ A formula of the shape `□(something about one state)` is a safety property. Th
 
 <Quiz
   id="conc-safelive-2"
-  q="Two threads each need two locks and take them in opposite orders. They deadlock. Which kind of property was broken?"
-  options={["Liveness, because nothing good happens afterwards", "Safety, because the deadlock is a state reached at a particular step, and a finite log shows all of it", "Both equally"]}
+  q="Two threads each need two locks and take them in opposite orders. They deadlock. Which kind of property is 'these two threads never deadlock'?"
+  options={["Liveness, because nothing good happens afterwards", "Safety, because the deadlock is a state reached at a particular step, and a finite log shows all of it", "Neither: a deadlock is a performance problem"]}
   answer={1}
-  explain="'Never reach a deadlocked state' is a safety property: Alpern and Schneider list deadlock freedom among their examples. It is true that nothing good happens afterwards, so the liveness property 'each thread eventually finishes' fails as well, but the thing that went wrong is a finite event. That's why a fixed lock order, which makes the bad state unreachable, cures it."
+  explain="'Never reach a deadlocked state' is a safety property: Alpern and Schneider list deadlock freedom among their examples. It is true that nothing good happens afterwards, so a different property, the liveness property 'each thread eventually finishes', fails as well. But 'never deadlock' itself fails at a finite event. That's why a fixed lock order, which makes the bad state unreachable, cures it. And it is a correctness problem, not a slow one: the threads never finish."
 />
 
 <Quiz
