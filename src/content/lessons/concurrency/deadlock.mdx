@@ -8,13 +8,15 @@ builds_on: [concurrency/locks]
 sources:
   - title: Edsger W. Dijkstra - EWD310, Hierarchical Ordering of Sequential Processes (transcription, University of Texas)
     url: https://www.cs.utexas.edu/~EWD/transcriptions/EWD03xx/EWD310.html
+  - title: Crossref record for the published version of EWD310 (Acta Informatica, volume 1, issue 2, pages 115-138, 1971)
+    url: https://api.crossref.org/works/10.1007/BF00289519
   - title: Remzi and Andrea Arpaci-Dusseau - Operating Systems, Three Easy Pieces, chapter 32, Common Concurrency Problems (free)
     url: https://pages.cs.wisc.edu/~remzi/OSTEP/threads-bugs.pdf
   - title: PostgreSQL 17 - explicit locking, section 13.3.4, Deadlocks
     url: https://www.postgresql.org/docs/17/explicit-locking.html
 ---
 
-Edsger Dijkstra wrote this puzzle down in a paper from about 1971. Five philosophers live in a house and share a table. Each has a place at it, and their life "consists of an alternation of thinking and eating". The trouble, he wrote, "is that the dish served is a very difficult kind of spaghetti, that has to be eaten with two forks". There's one fork between each pair of neighbours, five in all, so a philosopher needs the fork on the left and the fork on the right, and no two neighbours can eat at once.
+Edsger Dijkstra wrote this puzzle down in a paper published in 1971. Five philosophers live in a house and share a table. Each has a place at it, and their life "consists of an alternation of thinking and eating". The trouble, he wrote, "is that the dish served is a very difficult kind of spaghetti, that has to be eaten with two forks". There's one fork between each pair of neighbours, five in all, so a philosopher needs the fork on the left and the fork on the right, and no two neighbours can eat at once.
 
 The obvious rule for a hungry philosopher is: pick up your left fork, then your right fork, eat, and put both down. Dijkstra showed why that rule "must be rejected":
 
@@ -32,7 +34,7 @@ The lab has two accounts, each with its own lock. Thread T1 moves 10 from alice 
 
 <InterleaveLab lab="deadlock" />
 
-Two steps were enough. T1 holds `a` and wants `b`. T2 holds `b` and wants `a`. Neither will ever move again, and nothing in the program will say so: there's no error and no crash. A real program in this state sits there, using no processor at all, looking exactly like a program with nothing to do.
+Two steps were enough. T1 holds `a` and wants `b`. T2 holds `b` and wants `a`. Neither will ever move again, and nothing in the program will say so: there's no error and no crash. With ordinary locks, which put a waiting thread to sleep, a real program in this state sits there, using no processor at all, looking exactly like a program with nothing to do. With the spin locks of the last lesson it would do the same nothing with a core running flat out for each stuck thread.
 
 The check counted 6 schedules for this program, 4 that finish and 2 that stick. As in the first lesson, that isn't the chance of it happening. On a real machine a transfer is over quickly, so two of them would usually run one after the other, and a program like this could work for a long time. Then one day both transfers start within the same few instructions.
 
@@ -80,10 +82,10 @@ The check reports it differently from a deadlock, and the difference matters. A 
 
 There's a fifth approach, which is to break none of the conditions. Let deadlocks happen, detect them, and recover. PostgreSQL does this: it "automatically detects deadlock situations and resolves them by aborting one of the transactions involved, allowing the other(s) to complete". That works for a database because a transaction can be undone and run again, as [the transactions lesson](/learn/databases/transactions/) said an application must be ready to do. An ordinary thread half-way through changing memory usually can't be.
 
-Detection is a search for a circle. Draw an arrow from each waiting thread to the thread holding what it wants. If the arrows ever form a loop, those threads are deadlocked. The lab's status lines give you the arrows in words: "T1 is waiting for lock b, held by T2".
+Detection is a search for a circle. Draw an arrow from each waiting thread to the thread holding what it wants. If the arrows ever form a loop, those threads are deadlocked. The lab's status lines give you the arrows in words: "T1 is waiting for lock b, held by T2". When a run stops with threads unfinished, the lab follows those arrows itself, and says "deadlock" only if they form a loop. A thread waiting for a lock whose holder has finished, or for a signal that nobody is left to send, is stuck too, with no circle, and the lab says "stuck" and no more.
 
 <Callout kind="real">
-This lab finds deadlocks by trying every schedule, which only works because the programs are a few lines long. In a real program you usually find one by its symptom, a process that has stopped responding while using no processor, and then by asking every thread what it's waiting for. Real deadlocks also involve more than locks: anything a thread can wait for will do, such as a full queue, a reply from another service, or a file. And the lab leaves out time. It can show that a livelock is possible, but not how likely it is, or how long a real system would stay in one.
+This lab finds deadlocks by trying every schedule, which only works because the programs are a few lines long. In a real program you usually find one by its symptom, a process that has stopped responding while using no processor (if its locks sleep), and then by asking every thread what it's waiting for. Real deadlocks also involve more than locks: anything a thread can wait for will do, such as a full queue, a reply from another service, or a file. And the lab leaves out time. It can show that a livelock is possible, but not how likely it is, or how long a real system would stay in one.
 
 How common are these bugs? One study of 105 concurrency bugs in four large open-source programs, reported in *Operating Systems: Three Easy Pieces*, found that 31 were deadlocks. Nearly all of the other 74 were of two kinds: steps that were meant to happen together and didn't, as in the first lesson, and things that happened in the wrong order.
 </Callout>

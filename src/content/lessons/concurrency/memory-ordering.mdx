@@ -14,6 +14,8 @@ sources:
     url: https://www.cs.umd.edu/~pugh/java/memoryModel/DoubleCheckedLocking.html
   - title: The Linux Kernel documentation - False Sharing
     url: https://docs.kernel.org/kernel-hacking/false-sharing.html
+  - title: The Java Language Specification, Java SE 21 - chapter 17, Threads and Locks (section 17.4.5, Happens-before Order)
+    url: https://docs.oracle.com/javase/specs/jls/se21/html/jls-17.html
 ---
 
 Here's a program with two threads and two shared variables, `x` and `y`, both starting at 0.
@@ -58,7 +60,7 @@ Three rules describe what that looks like from a program, and the lab follows th
 
 That's what you did in the second step of the mission. Both writes were sitting in buffers, each thread read the other's variable straight from memory, and memory still said 0.
 
-From the outside, it's as if each thread's read had jumped ahead of its own earlier write. That's the sense in which the CPU "reordered" your program. On Intel and AMD processors this is the only reordering a program can see: a later read overtaking an earlier write to a *different* location. The paper's model is called **TSO**, for total store order, because all the writes still reach memory in one agreed order.
+From the outside, it's as if each thread's read had jumped ahead of its own earlier write. That's the sense in which the CPU "reordered" your program. For ordinary programs on Intel and AMD processors, this is the only reordering the paper's authors found a program can see: a later read overtaking an earlier write to a *different* location. (They set aside some unusual cases, such as code that rewrites itself, and hedge the claim with "to the best of our knowledge".) The paper's model is called **TSO**, for total store order, because all the writes still reach memory in one agreed order.
 
 ## Getting the order back
 
@@ -78,11 +80,12 @@ The dangerous code is the kind that skips the lock "because it's only a flag" or
 
 ## Happens-before
 
-The precise way to say "something orders them" is a relation called **happens-before**. Within one thread, each step happens before the next. Between threads, only certain events create an order. Go's memory model lists them for Go, and other languages have much the same list:
+The precise way to say "something orders them" is a relation called **happens-before**. Within one thread, each step happens before the next. Between threads, only certain events create an order. Go's memory model lists them for Go, and Java's specification has much the same list for Java:
 
 - Unlocking a lock happens before the next lock of it returns.
 - Starting a thread happens before anything that thread does.
 - A send on a channel, which is Go's kind of queue between threads, happens before the matching receive completes.
+- In Java, everything a thread did happens before another thread's `join()` on it returns. Go makes no such promise about the end of a goroutine: its exit "is not guaranteed to be synchronized before any event in the program".
 
 If one access happens before another, by any chain of those links, the later one is guaranteed to see the earlier one's effects. If two accesses to the same location aren't ordered either way, and one is a write, that's a data race, and what the reader sees is no longer something you can reason about from the code.
 
@@ -119,7 +122,7 @@ print("a line each:", handovers(writes, {"left": 0, "right": 1}))`} />
 Eight writes, and seven of them had to fetch the line from the other core. Put the counters in different lines and none do. The kernel's documentation lists that as a common repair: "Separate hot global data in its own dedicated cache line". The model counts hand-overs and nothing else: it doesn't say how long one takes, and real hardware has more states than "who wrote last". The kernel's advice on finding the real thing is to measure, with tools made for it.
 
 <Callout kind="real">
-The lab models one thing: the store buffers of Intel and AMD processors, as the x86-TSO paper describes them. It doesn't model the weaker orderings of ARM or POWER processors, and it doesn't model a compiler rearranging your code, so a program the check passes here can still be wrong on real hardware. "Fill in, then announce" is the example. It also gives you a button for something a program can never do: choose when a buffered write reaches memory. On a real machine that happens by itself, at a moment the program can't see or choose. To observe outcomes like both threads reading 0 on real processors, the paper's authors built a tool "to run the test repeatedly to try to produce all possible results". And every lock operation in the lab empties the buffer. Real locks are subtler: the Linux lock the paper studies releases with a plain write, and the paper explains why that is still correct.
+The lab models one thing: the store buffers of Intel and AMD processors, as the x86-TSO paper describes them. It doesn't model the weaker orderings of ARM or POWER processors, and it doesn't model a compiler rearranging your code, so a program the check passes here can still be wrong on real hardware. "Fill in, then announce" is the example. It also gives you a button for something a program can never do: choose when a buffered write reaches memory. On a real machine that happens by itself, at a moment the program can't see or choose. To observe outcomes like both threads reading 0 on real processors, the paper's authors built a tool "to run the test repeatedly to try to produce all possible results". And every lock operation in the lab empties the buffer, so here an `unlock` acts like a `fence()`. On a real processor it may not. Real locks are subtler: the Linux lock the paper studies releases with a plain write, and the paper explains why that is still correct for the data the lock guards. It's why the mission won't take a separate lock round each write as a repair: with locks released that way, both threads could still read 0.
 </Callout>
 
 <GoDeeper title="The x86-TSO rules, why a plain unlock is safe, and what languages offer">
@@ -131,7 +134,7 @@ The lab models one thing: the store buffers of Intel and AMD processors, as the 
 
 **What languages give you.** Because the guarantees differ by processor, languages define their own memory model on top, and promise it everywhere they run. Go's is the document quoted above. Go has a package of atomic operations, `sync/atomic`. Java has `volatile` fields, which since version 5 of Java may not be reordered with the reads and writes around them, as the declaration explains. Each tells the compiler that an access is shared, so that it keeps an order you can rely on. The declaration quoted above was written because a widely used Java trick depended on an ordering that Java, at the time, did not promise.
 
-**Why TSO needs only fences after writes.** In TSO the one visible reordering is a read overtaking an earlier write to a different location. So the only place a fence changes anything is between a write and a later read. The paper notes that putting a fence between every pair of instructions "would clearly suffice to regain sequential consistency (though obviously in practice one would insert fewer barriers)".
+**Why TSO needs only fences after writes.** In the paper's model the one visible reordering is a read overtaking an earlier write to a different location. So the only place a fence changes anything is between a write and a later read. The paper notes that putting a fence between every pair of instructions "would clearly suffice to regain sequential consistency (though obviously in practice one would insert fewer barriers)".
 </GoDeeper>
 
 <Quiz

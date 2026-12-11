@@ -9,8 +9,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { PyProgram } from '../src/lib/py/vm.ts';
 import { explore } from '../src/lib/concurrency/shm-explore.ts';
-import { apply, initial, key } from '../src/lib/concurrency/shm-vm.ts';
-import { sample } from '../src/lib/concurrency/shm-lab.ts';
+import { apply, initial, key, stuckSentence } from '../src/lib/concurrency/shm-vm.ts';
+import { ShmLab, sample } from '../src/lib/concurrency/shm-lab.ts';
 import { LABS, type LabKind } from '../src/lib/concurrency/shm-programs.ts';
 import { SHM_MISSIONS } from '../src/lib/concurrency/shm-missions.ts';
 import { alternating, handovers, type Write } from '../src/lib/concurrency/shm-cache.ts';
@@ -142,10 +142,50 @@ test('threads-and-races: the lowest count is 2 for two, three and four rounds ea
   says('threads-and-races', 'the same lowest value, 2, for three rounds each and for four');
 });
 
+test('threads-and-races: the replay Go deeper describes is the one the lab plays for "counter = 2"', () => {
+  // Review finding C1-01: the lesson narrated a different schedule (A reads 0, B does a round, A
+  // writes 1 over it ...). That one is valid and also ends at 2, but it is not what a learner sees
+  // on pressing Replay, which is the check's shortest witness. Pinned here step by step.
+  const l = new ShmLab('race');
+  l.loadPreset('twice');
+  const row = l.check().outcomes.find((o) => o.text === 'counter = 2')!;
+  l.replay(row.witness);
+  assert.equal(l.scheduleText(), 'A A A A A A A B B B B B B B B A A B');
+  const p = l.program!, a = p.threads[0].locals.indexOf('a');
+  const after = (n: number) => ({ counter: l.states[n].shared[0], a: l.states[n].threads[0].locals[a] });
+  assert.deepEqual(after(4), { counter: 1, a: 1 }, 'A finishes its first round');
+  assert.deepEqual(after(7), { counter: 1, a: 2 }, 'then reads that 1 and adds one, holding a 2 it has not written');
+  assert.deepEqual(after(15), { counter: 3, a: 2 }, 'B does both its rounds, taking the counter to 3');
+  assert.deepEqual(after(16), { counter: 2, a: 2 }, 'A writes its 2 over the lot');
+  assert.equal(l.state.shared[0], 2);
+  says('threads-and-races', "A finishes its first round, then reads that 1 and adds one, holding a 2 it hasn't written yet. B does both its rounds, taking the counter to 3. Then A writes its 2 over the lot.");
+});
+
 test('threads-and-races: last ticket and a counter each', () => {
   assert.deepEqual(table(source('race', 'check-then-act')), { 'finished: tickets = 0, sold = 1': 6, 'finished: tickets = 0, sold = 2': 60 });
   assert.deepEqual(table(source('race', 'separate')), { 'finished: left = 1, right = 1': 20 });
   says('threads-and-races', 'The same six steps, 20 orders again, and one outcome');
+});
+
+test('threads-and-races: last ticket still sells twice with a lock round every single access, so it is a race with no data race', () => {
+  // Review finding C1-02: the lesson offered Last ticket as "not a data race" while the preset is
+  // full of them. The claim it now makes instead is this one, computed.
+  const guarded = source('race', 'check-then-act')
+    .replace('shared sold = 0\n', 'shared sold = 0\nlock m\n')
+    .replace('    a = tickets\n', '    lock(m)\n    a = tickets\n    unlock(m)\n')
+    .replace('        tickets = a - 1\n', '        lock(m)\n        tickets = a - 1\n        unlock(m)\n')
+    .replace('    b = tickets\n', '    lock(m)\n    b = tickets\n    unlock(m)\n')
+    .replace('        tickets = b - 1\n', '        lock(m)\n        tickets = b - 1\n        unlock(m)\n');
+  assert.equal(guarded.split('lock(m)').length - 1, 8, 'four locks and four unlocks went in');
+  const p = prog(guarded);
+  // Every read and write of tickets is between a lock(m) and its unlock(m).
+  for (const th of p.threads) th.code.forEach((c, i) => {
+    const touches = c.op === 'assign' && (c.dst.k === 'shared' || c.a.k === 'shared');
+    if (touches) assert.ok(th.code[i - 1].op === 'lock' && th.code[i + 1].op === 'unlock', `line ${c.line}`);
+  });
+  assert.deepEqual(table(guarded), { 'finished: tickets = 0, sold = 1': 10, 'finished: tickets = 0, sold = 2': 260 });
+  says('threads-and-races', '260 of its 270 schedules sell the ticket twice');
+  says('threads-and-races', 'This program has data races too');
 });
 
 test('threads-and-races: the Python program runs on real Python and prints one whole number no bigger than 2,000,000', () => {
@@ -167,6 +207,30 @@ test('locks: 20 schedules become 2, and the home-made lock still loses an update
   says('locks', 'the counter can still end at 1');
   assert.deepEqual(explore(prog(source('locks', 'spin'))).outcomes.map((o) => o.text), ['counter = 2, flag = 0']);
   says('locks', 'the check confirms the counter always ends at 2');
+});
+
+test('locks: a lock from ordinary variables is possible when writes land at once, and the lesson no longer says it is not', () => {
+  // Review finding C1-07: the lesson said the way out "needs help from the hardware" and that every
+  // lock is built on a hardware instruction, while the fifth lesson's two-flag preset is a lock
+  // protocol made of plain writes and reads that never lets both in on direct memory.
+  const flags = source('order', 'flags');
+  const direct = explore(prog(flags.replace('memory tso', 'memory direct')));
+  assert.ok(direct.complete && !direct.outcomes.some((o) => /a_in = 1, b_in = 1/.test(o.text)));
+  assert.ok(explore(prog(flags)).outcomes.some((o) => /a_in = 1, b_in = 1/.test(o.text)));
+  const src = read('locks');
+  assert.doesNotMatch(src, /every lock is built on|The way out needs help from the hardware/);
+  says('locks', 'A lock *can* be made from ordinary variables');
+});
+
+test('locks and deadlock: the word deadlock means a circle in both lessons and in the lab', () => {
+  // Review finding C1-16. The locks lesson used to define deadlock as any wait for something that
+  // can never happen, the deadlock lesson by a circular wait, and the lab used the word for both.
+  const p = prog(source('locks', 'twice'));
+  let s = initial(p);
+  for (let i = 0; i < 2; i++) s = apply(p, s, { t: 0, kind: 'step' }).state;
+  assert.match(stuckSentence(p, s), /this is a deadlock\.$/);
+  says('locks', 'here a circle of one');
+  says('deadlock', 'says "deadlock" only if they form a loop');
 });
 
 test('locks: the ratios drawn from the timing table are the table\'s own', () => {
@@ -242,6 +306,8 @@ test('producers-and-consumers: with one producer and one consumer, "if" and one 
   assert.ok(r.complete);
   assert.deepEqual(r.outcomes.map((o) => `${o.kind}: ${o.text}`), ['finished: q = []']);
   says('producers-and-consumers', 'With one producer and one consumer, the `if` version and the single condition both work, in every schedule');
+  // Review finding C1-19: true of the lab's model, which has no spurious wake-ups, and now said so.
+  says('producers-and-consumers', 'In this lab, each of these bugs needs at least three threads');
 });
 
 test('producers-and-consumers: a semaphore that starts at 0 makes the parent wait, and without it the parent can read too early', () => {

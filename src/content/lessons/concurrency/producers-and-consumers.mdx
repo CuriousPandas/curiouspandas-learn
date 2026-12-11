@@ -14,6 +14,12 @@ sources:
     url: https://docs.python.org/3.12/library/threading.html
   - title: Python 3.12 documentation - queue, a synchronized queue class
     url: https://docs.python.org/3.12/library/queue.html
+  - title: Linux manual page - pipe(7), overview of pipes and FIFOs
+    url: https://man7.org/linux/man-pages/man7/pipe.7.html
+  - title: The Open Group Base Specifications Issue 7 (POSIX) - pthread_cond_wait
+    url: https://pubs.opengroup.org/onlinepubs/9699919799/functions/pthread_cond_wait.html
+  - title: Butler Lampson and David Redell - Experience with Processes and Monitors in Mesa (1980; Lampson's own copy)
+    url: https://bwlampson.site/23-ProcessesInMesa/Acrobat.pdf
 ---
 
 Type this into a terminal:
@@ -22,7 +28,7 @@ Type this into a terminal:
 grep panda notes.txt | wc -l
 ```
 
-Two programs start at once. `grep` finds the lines with "panda" in them and writes them out. `wc -l` reads lines and counts them. Between them is a pipe, which [the pipes lesson](/learn/linux/pipes/) introduced as a way to join small tools together. What it left out is that the pipe is a queue of limited size, and two things have to be true of it. If `grep` is faster and the pipe fills up, `grep` must pause until there's room. If `wc` is faster and the pipe is empty, `wc` must pause until something arrives.
+Two programs start at once. `grep` finds the lines with "panda" in them and writes them out. `wc -l` reads lines and counts them. Between them is a pipe, which [the pipes lesson](/learn/linux/pipes/) introduced as a way to join small tools together. What it left out is that the pipe is a queue of limited size, and two things have to be true of it. If `grep` is faster and the pipe fills up, `grep` must pause until there's room. If `wc` is faster and the pipe is empty, `wc` must pause until something arrives. Linux's manual says both: a read from an empty pipe "will block until data is available", and a write to a full pipe "blocks until sufficient data has been read from the pipe to allow the write to complete".
 
 The same shape is everywhere. A web server puts incoming requests in a queue and a pool of worker threads takes them out. A printer's jobs wait in one. The side that adds is the **producer**, the side that removes is the **consumer**, and the queue with a limit is a **bounded buffer** or **bounded queue**. *Operating Systems: Three Easy Pieces* calls it "the famous (and still important) producer/consumer problem", says it "was first posed by Dijkstra", and adds that it was this problem that led him and his co-workers to invent the semaphore, which the second half of this lesson builds with.
 
@@ -68,7 +74,7 @@ The signal was meant for a producer and reached a consumer. There are two repair
 - **Broadcast.** Wake everyone and let the `while` loops sort it out. Each thread looks again, and the ones with nothing to do go back to sleep. It's correct, and it wakes threads for nothing, so the textbook's advice is to treat needing it as a warning sign unless you can say why.
 
 <Callout kind="trap">
-Each of these bugs needs at least three threads. With one producer and one consumer, the `if` version and the single condition both work, in every schedule. So the simple test, one of each, passes. It keeps passing until someone adds a second worker to make things faster. When a program with threads is tested, the number of threads is one of the inputs.
+In this lab, each of these bugs needs at least three threads. With one producer and one consumer, the `if` version and the single condition both work, in every schedule. (Real systems add a way for `if` to fail even with two: see the note on spurious wake-ups below.) So the simple test, one of each, passes. It keeps passing until someone adds a second worker to make things faster. When a program with threads is tested, the number of threads is one of the inputs.
 </Callout>
 
 ## Semaphores: counting instead of sleeping on a condition
@@ -83,7 +89,7 @@ Dijkstra called them P and V. The difference from a condition variable is memory
 What a semaphore means depends on the number it starts at.
 
 - **Start at 1** and it's a lock: the first thread through takes it to 0, and everyone else waits until it's posted back.
-- **Start at 0** and it's a way to wait for an event. Load **Wait for a worker to finish**: the parent's `sem_wait` can't get through until the worker has posted, however the two are scheduled, so the parent always reads the finished result. That's what `join()` did in the first lesson's Python program.
+- **Start at 0** and it's a way to wait for an event. Load **Wait for a worker to finish**: the parent's `sem_wait` can't get through until the worker has posted, however the two are scheduled, so the parent always reads the finished result. That's what `join()` did in the first lesson's Python program. A **barrier** is the same idea for a whole group. Each thread that reaches Python's `Barrier` will, in its documentation's words, "block until all of the threads have made their wait() calls", and then they all go on together.
 - **Start at N** and it counts N of something. That's what solves the queue.
 
 Load **Three semaphores**. `slots` starts at the size of the queue and counts empty places. `items` starts at 0 and counts things waiting to be taken. A producer takes a slot before it pushes and posts an item after. A consumer takes an item before it pops and posts a slot after. The third semaphore, `mutex`, starts at 1 and is a lock round the queue itself. There are no `while` loops and no conditions to re-test, because the counts do the testing: a consumer that gets past `sem_wait(items)` has taken one from the count, and that one can't also be given to anyone else.
@@ -127,11 +133,15 @@ On CPython 3.12.3 it printed 5050 in each of five runs, the sum of 1 to 100. `pu
 The limit matters as much as the locking. A queue with no limit never makes a producer wait, which sounds like a good thing. But if producers are faster than consumers for long enough, the queue grows until the machine runs out of memory. A bounded queue slows the producer down to the speed the consumers can manage. That's called **backpressure**, and it's what the pipe at the top of this lesson does to `grep`.
 
 <Callout kind="real">
-The lab's condition variables are simpler than real ones in three ways. When you step it, a signal wakes whoever has slept longest. Don't count on any such order in real code. The check here doesn't: where a signal could wake more than one sleeper, it tries each of them. Real systems can also wake two threads for a single signal, called a spurious wake-up, which is one more reason for `while`. And the lab's queue can't be corrupted by two threads pushing at once, because here a push is one step. A real queue is several memory writes, which is what the mutex is for. The lab also has no clock: it can show that a schedule gets stuck, not how long a real program would wait.
+The lab's condition variables are simpler than real ones in three ways. When you step it, a signal wakes whoever has slept longest. Don't count on any such order in real code. The check here doesn't: where a signal could wake more than one sleeper, it tries each of them. Real systems can also wake a sleeping thread when no signal was meant for it, called a spurious wake-up, which is one more reason for `while`. The POSIX standard allows it in so many words: "Spurious wakeups ... may occur", so the test "should be re-evaluated" each time a wait returns. And the lab's queue can't be corrupted by two threads pushing at once, because here a push is one step. A real queue is several memory writes, which is what the mutex is for. The lab also has no clock: it can show that a schedule gets stuck, not how long a real program would wait.
 </Callout>
 
 <GoDeeper title="Mesa and Hoare, and building each tool from the other">
-**Two meanings of signal.** In C. A. R. Hoare's design of 1974, the woken thread ran immediately, so what it had been waiting for was still true when it looked. That's a stronger promise and harder to build. The design used almost everywhere today is named after Mesa, the language its first builders used. In it, the woken thread only becomes ready and has to compete for the lock like anyone else. The textbook's summary: "Virtually every system ever built employs Mesa semantics." Under Hoare's rule an `if` might have been enough. Under Mesa's it isn't. `while` is right under both.
+**Two meanings of signal.** In C. A. R. Hoare's design of 1974, the woken thread ran immediately, so what it had been waiting for was still true when it looked. That's a stronger promise and harder to build. The design used almost everywhere today is named after Mesa, the language its first builders used. In it, the woken thread only becomes ready and has to compete for the lock like anyone else. The textbook's summary: "Virtually every system ever built employs Mesa semantics." Under Hoare's rule an `if` is enough. Under Mesa's it isn't, and the Mesa paper sets the two patterns side by side, `IF` for Hoare's design and `WHILE` for its own. `while` is right under both.
+
+**The name for the whole arrangement.** A lock, the condition variables that go with it, and the data they guard, wrapped up so that the data can only be reached through code that takes the lock, is called a **monitor**. It's the word in the title of the Mesa paper, "Experience with Processes and Monitors in Mesa", and Hoare's design was a design for monitors.
+
+**Two kinds of semaphore.** The one in this lesson, in the lab and in Python stops at zero: Python's documentation says the counter "can never go below zero". The textbook's chapter on semaphores describes another kind first, which it attributes to Dijkstra. Its value can go negative, and "when negative, is equal to the number of waiting threads". If you read that chapter, expect the difference.
 
 **A semaphore from a lock and a condition.** Keep a count. `sem_wait` takes the lock, and *while* the count is 0 waits on the condition, then subtracts one. `sem_post` takes the lock, adds one and signals. That's the whole thing. The textbook builds one this way and calls it a Zemaphore.
 
