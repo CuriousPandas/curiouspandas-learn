@@ -34,8 +34,11 @@ Branch `cs/concurrency-a`, from main `b97c446`. Five lessons, all finished:
 - **Mission steps that ask for a repair accept more than the hinted answer**, on purpose, and
   this is tested: breaking hold-and-wait passes the transfer step; a lock round each write passes
   the fence step; compare-and-swap passes the "no lock" step; broadcast passes the queue step.
-- Full `scripts/check-site.mjs` result: see the final message (it was still running when this
-  file was written). My own pages and scenarios pass in Chromium, WebKit and Firefox.
+- Full `scripts/check-site.mjs` ran once, in Chromium only, on port 4451: 282 pages and 217
+  scenarios, "All 499 checks passed", in about 38 minutes. WebKit and Firefox were run only on
+  my five pages and six scenarios (11 checks each, all passed), not on the whole site.
+- The build that the full check ran against predates one later source change: an unused export
+  removed from `shm-explore.ts`. Nothing a page loads changed.
 
 ## What was built
 
