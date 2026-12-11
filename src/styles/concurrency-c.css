@@ -1,0 +1,38 @@
+/* Shared by the four labs of the "many machines trying to agree" lessons (LogicalClockLab,
+   PartitionLab, ConsensusLab, SafeLiveLab). Everything is under the .dc prefix and global,
+   because most of what it styles is created by script, which Astro's scoped CSS never reaches. */
+.dc .dc-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+@media (min-width: 1000px) { .dc .dc-grid { grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.7fr); } }
+.dc .dc-main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
+.dc .dc-h { margin: 8px 0 0; font-weight: 700; font-size: 0.95rem; }
+.dc .controls { flex-wrap: wrap; }
+.dc .controls label { min-width: 0; }
+.dc .controls select { min-width: 0; max-width: 100%; }
+/* The lesson body makes every table display: block. Raised specificity keeps these tables. */
+.dc table.dc-table { display: table; width: 100%; border-collapse: collapse; font-size: 0.86rem; font-variant-numeric: tabular-nums; table-layout: auto; margin: 0; }
+.dc table.dc-table th, .dc table.dc-table td { padding: 3px 6px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; overflow-wrap: anywhere; vertical-align: top; }
+.dc table.dc-table thead th { font-weight: 600; color: var(--ink-2); overflow-wrap: normal; }
+/* position: relative keeps a visually hidden child from escaping the scroller and widening
+   the page, which happened on Linux in an earlier trail with no visible element to blame. */
+.dc .dc-scroll { overflow-x: auto; max-width: 100%; position: relative; }
+.dc .dc-note { margin: 0; font-size: 0.88rem; overflow-wrap: anywhere; }
+.dc .dc-verdict { margin: 0; font-size: 0.9rem; padding: 8px 10px; border-radius: 8px; background: var(--bg-2); border: 1px solid var(--line); overflow-wrap: anywhere; }
+.dc .dc-verdict:empty { display: none; }
+/* Bad is never colour alone: it is also the words, and a dashed box. */
+.dc .dc-verdict.bad { border: 2px dashed var(--berry); }
+.dc .dc-verdict.good { border-color: var(--bamboo); }
+.dc pre.dc-code { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--bg-2); border: 1px solid var(--line); font-family: var(--mono); font-size: 0.82rem; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.dc .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.dc svg { display: block; }
+.dc .dc-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.dc .dc-list li { margin: 0; min-width: 0; }
+.dc .dc-list .btn { font-variant-numeric: tabular-nums; text-align: left; overflow-wrap: anywhere; max-width: 100%; }
+.dc .btn[aria-pressed="true"] { border: 2px solid var(--sky); background: var(--sky-soft); color: var(--ink); }
+.dc ol.dc-log { margin: 0; padding-left: 2.2em; font-size: 0.85rem; max-height: 15em; overflow-y: auto; display: grid; gap: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-2); padding-top: 6px; padding-bottom: 6px; }
+.dc ol.dc-log:empty { display: none; }
+.dc ol.dc-log li { margin: 0; overflow-wrap: anywhere; padding-right: 8px; }
+.dc ol.dc-log li.dc-skip { border-left: 3px dashed var(--berry); padding-left: 6px; }
+.dc .dc-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.dc .dc-chips li { margin: 0; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel); font-size: 0.84rem; font-variant-numeric: tabular-nums; min-width: 0; overflow-wrap: anywhere; }
+.dc .dc-chips li.dc-down { border: 2px dashed var(--berry); }
+.dc .dc-chips li.dc-hot { border: 2px solid var(--sky); }

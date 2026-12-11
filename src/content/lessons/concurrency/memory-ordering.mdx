@@ -1,0 +1,172 @@
+---
+title: Your CPU reordered that
+summary: Two threads each write a 1 and then read the other's variable, and both read 0. No order of those four steps allows it, and ordinary processors do it anyway. Drive a store buffer yourself, repair the program, and see why code that uses locks properly never has to care.
+minutes: 24
+xp: 60
+tiers: [browser]
+builds_on: [concurrency/locks, computer/caches]
+sources:
+  - title: Sewell, Sarkar, Owens, Zappa Nardelli and Myreen - x86-TSO, A Rigorous and Usable Programmer's Model for x86 Multiprocessors (Communications of the ACM, 2010; authors' copy)
+    url: https://www.cl.cam.ac.uk/~pes20/weakmemory/cacm.pdf
+  - title: The Go Memory Model (version of 6 June 2022)
+    url: https://go.dev/ref/mem
+  - title: Bacon, Bloch, Bogda, Click, Haahr, Lea, May, Maessen, Manson, Mitchell, Nilsen, Pugh and Sirer - The "Double-Checked Locking is Broken" Declaration
+    url: https://www.cs.umd.edu/~pugh/java/memoryModel/DoubleCheckedLocking.html
+  - title: The Linux Kernel documentation - False Sharing
+    url: https://docs.kernel.org/kernel-hacking/false-sharing.html
+  - title: The Java Language Specification, Java SE 21 - chapter 17, Threads and Locks (section 17.4.5, Happens-before Order)
+    url: https://docs.oracle.com/javase/specs/jls/se21/html/jls-17.html
+---
+
+Here's a program with two threads and two shared variables, `x` and `y`, both starting at 0.
+
+```text
+thread A:          thread B:
+    x = 1              y = 1
+    r1 = y             r2 = x
+```
+
+Each thread writes a 1 and then reads the other thread's variable. What can `r1` and `r2` be at the end?
+
+Try the orders. If A does both its steps first, A reads `y` before B has written it, so `r1` is 0, and then B reads the 1 that A wrote, so `r2` is 1. If B goes first, it's the other way round. If the writes both happen before the reads, both are 1. What you can't get is `r1 = 0` and `r2 = 0`. For `r1` to be 0, A's read has to come before B's write. For `r2` to be 0, B's read has to come before A's write. But each thread's write comes before its own read. Chain those together and A's read would have to come before itself.
+
+Now the awkward part. On an ordinary Intel or AMD processor, both *can* be 0. A group at Cambridge and INRIA who tested real processors and wrote down a precise account of what they do put it like this:
+
+> it is possible for both to read 0 in the same execution. It is easy to check that this result cannot arise from any interleaving of the reads and writes of the two processors
+
+Every lesson in this trail so far has assumed that the steps of all the threads happen in *some* order, one after another, each seeing the memory the last one left. That assumption has a name, **sequential consistency**, and real hardware doesn't keep to it.
+
+It caught out experts. The same paper describes "an extensive discussion" among Linux kernel developers in 1999, 119 messages over two and a half weeks, about whether one instruction in the kernel's lock could safely be made cheaper. It "seems to have been resolved only with input from Intel staff".
+
+## First, the world as we assumed it
+
+The lab starts with the program above, on a machine where every write lands in memory at once. As in the earlier lessons it's a simulation in which you choose every step: nothing on this page runs in parallel, and no real store buffer is involved. Check every schedule and read the outcomes.
+
+<InterleaveLab lab="order" />
+
+Three outcomes when writes land at once, and four with **store buffers**. Nothing in either thread's code changed between the two.
+
+## Why a processor would do this
+
+[The caches lesson](/learn/computer/caches/) was about how far away memory is. A read that misses the cache takes far longer than one that hits, and a write has the same problem, with an extra one on a machine with several cores: the copies of that memory in the other cores' caches have to be dealt with too.
+
+Waiting for each write to finish before starting the next instruction would be slow. So a processor doesn't. Each core has a **store buffer**, a short queue of writes it has made that haven't reached memory yet. The paper gives the reason in a bracket: it's "to avoid the need to block while a write completes". The core drops the write into its buffer and carries on with the next instruction.
+
+Three rules describe what that looks like from a program, and the lab follows them:
+
+- A write goes into the writing core's own buffer. Other cores can't see it there.
+- Writes leave the buffer for memory in the order they went in, at moments the program doesn't control.
+- A core reading a variable looks in its own buffer first. So a thread always sees its own writes, even ones nobody else can see yet.
+
+That's what you did in the second step of the mission. Both writes were sitting in buffers, each thread read the other's variable straight from memory, and memory still said 0.
+
+From the outside, it's as if each thread's read had jumped ahead of its own earlier write. That's the sense in which the CPU "reordered" your program. For ordinary programs on Intel and AMD processors, this is the only reordering the paper's authors found a program can see: a later read overtaking an earlier write to a *different* location. (They set aside some unusual cases, such as code that rewrites itself, and hedge the claim with "to the best of our knowledge".) The paper's model is called **TSO**, for total store order, because all the writes still reach memory in one agreed order.
+
+## Getting the order back
+
+There are instructions that force the issue. The lab's `fence()` stands for one of them: the thread waits until its own store buffer is empty before going on. Put one after each write and the fourth outcome disappears, as the mission's fourth step shows. Put it in only one thread and it doesn't: the check still finds both reading 0.
+
+More importantly, the instructions that locks and atomic operations are built from empty the buffer too. In the paper's model, at the end of such an instruction the thread "flushes its store buffer". That's why nothing in the previous lessons was wrong. Load **A lock made of two flags** to see the other side of it. Each thread raises its own flag, then looks at the other's, and goes in only if the other flag is down. With writes landing at once, they can never both be inside. With store buffers, the check finds that they can, by the same route as before: each flag is raised in a buffer where the other thread can't see it. A lock made from ordinary writes and reads isn't a lock on this hardware. A lock made from the right instructions is.
+
+So here's the rule that lets most programmers ignore this whole lesson:
+
+**If every access to shared data is inside a lock (or is one of the atomic operations), your program behaves as if its steps happened one at a time in some order.**
+
+The paper says application code "should normally be oblivious to the underlying processor memory model", for exactly this reason. Go's documentation states the same guarantee for Go: "In the absence of data races, Go programs behave as if all the goroutines were multiplexed onto a single processor." (A goroutine is Go's kind of thread, and a data race is what [the first lesson](/learn/concurrency/threads-and-races/) defined: two threads touching the same location, at least one writing, with nothing ordering them.) And for anyone tempted to rely on something subtler, the same document has three words of advice: "Don't be clever."
+
+<Callout kind="trap">
+The dangerous code is the kind that skips the lock "because it's only a flag" or "because it's only a read". A thread sets `done = 1` with no lock, and another loops until it sees it. A thread fills in a structure and then sets a pointer to it, and another thread uses the pointer the moment it's not empty. These look safe because each line is a single read or a single write. But without a lock, nothing says *when* one thread's write becomes visible to another, or in what order two of them do.
+</Callout>
+
+## Happens-before
+
+The precise way to say "something orders them" is a relation called **happens-before**. Within one thread, each step happens before the next. Between threads, only certain events create an order. Go's memory model lists them for Go, and Java's specification has much the same list for Java:
+
+- Unlocking a lock happens before the next lock of it returns.
+- Starting a thread happens before anything that thread does.
+- A send on a channel, which is Go's kind of queue between threads, happens before the matching receive completes.
+- In Java, everything a thread did happens before another thread's `join()` on it returns. Go makes no such promise about the end of a goroutine: its exit "is not guaranteed to be synchronized before any event in the program".
+
+If one access happens before another, by any chain of those links, the later one is guaranteed to see the earlier one's effects. If two accesses to the same location aren't ordered either way, and one is a write, that's a data race, and what the reader sees is no longer something you can reason about from the code.
+
+Load **Fill in, then announce**. Thread W writes `data = 42` and then `ready = 1`, with no lock. Thread R reads `ready`, and if it's 1, reads `data` and checks that it's 42. Check every schedule: the check never fails. On this model that's guaranteed, because one thread's writes leave its buffer in order, so `ready` can't reach memory before `data`.
+
+It still isn't safe code. There's no happens-before link between W's writes and R's reads, so the program is relying on a property of one family of processors. The paper lists others, "ARM, Itanium, POWER, and SPARC", that "also exhibit relaxed-memory behaviour", with "major and subtle differences" between them. And the processor isn't the only thing that reorders. Compilers do it too, since moving two unrelated writes can't change what a single thread sees. A group of Java experts wrote a whole declaration about one popular trick of this kind, saying that the two writes "can be done or perceived out of order", so that another thread "could see a non-null reference to a helper object, but see the default values for fields of the helper object". Making data visible to another thread so that it's guaranteed to arrive whole is called **safe publication**, and the reliable way to do it is the boring one: a lock, a queue, or a language feature designed for it.
+
+## Sharing a cache line without sharing data
+
+One more effect of real memory, and this one can't give a wrong answer. It can only make a correct program slow.
+
+The caches lesson said a cache holds memory in lines, often of 64 bytes. With several cores, each has its own cache, and the hardware keeps the copies consistent: when one core writes to a line, the other cores' copies of that line are no longer good and have to be fetched again.
+
+Now take two threads on two cores, each adding to its own counter. They share nothing, so by the first lesson's rule they can't interfere. But if the two counters sit next to each other in memory, they're in the same line. Every write by one core takes the line away from the other. This is **false sharing**. The Linux kernel's documentation describes cores that "have to reload the whole cache line over and over due to the 'sharing'", and says there are "many real-world cases of performance regressions caused by false sharing".
+
+You can count it. The code below is ordinary Python, run by this page. It plays a list of writes and counts how often a write finds its line was last written by the other core. Run it, then change the second `line_of` so the two counters share a line, or the first so they don't.
+
+<CodeLab code={`def handovers(writes, line_of):
+    owner = {}
+    count = 0
+    for core, var in writes:
+        line = line_of[var]
+        if line in owner and owner[line] != core:
+            count += 1
+        owner[line] = core
+    return count
+
+# Two cores take turns, four writes each, each to its own counter.
+writes = [("A", "left"), ("B", "right")] * 4
+
+print("same line:", handovers(writes, {"left": 0, "right": 0}))
+print("a line each:", handovers(writes, {"left": 0, "right": 1}))`} />
+
+Eight writes, and seven of them had to fetch the line from the other core. Put the counters in different lines and none do. The kernel's documentation lists that as a common repair: "Separate hot global data in its own dedicated cache line". The model counts hand-overs and nothing else: it doesn't say how long one takes, and real hardware has more states than "who wrote last". The kernel's advice on finding the real thing is to measure, with tools made for it.
+
+<Callout kind="real">
+The lab models one thing: the store buffers of Intel and AMD processors, as the x86-TSO paper describes them. It doesn't model the weaker orderings of ARM or POWER processors, and it doesn't model a compiler rearranging your code, so a program the check passes here can still be wrong on real hardware. "Fill in, then announce" is the example. It also gives you a button for something a program can never do: choose when a buffered write reaches memory. On a real machine that happens by itself, at a moment the program can't see or choose. To observe outcomes like both threads reading 0 on real processors, the paper's authors built a tool "to run the test repeatedly to try to produce all possible results". And every lock operation in the lab empties the buffer, so here an `unlock` acts like a `fence()`. On a real processor it may not. Real locks are subtler: the Linux lock the paper studies releases with a plain write, and the paper explains why that is still correct for the data the lock guards. It's why the mission won't take a separate lock round each write as a repair: with locks released that way, both threads could still read 0.
+</Callout>
+
+<GoDeeper title="The x86-TSO rules, why a plain unlock is safe, and what languages offer">
+**The model, as the paper states it.** The storage has a shared memory, one store buffer per hardware thread, and a global lock. Then: "The store buffers are FIFO and a reading thread must read its most recent buffered write, if there is one, to that address; otherwise reads are satisfied from shared memory." "An MFENCE instruction flushes the store buffer of that thread." "To execute a LOCK'd instruction, a thread must first obtain the global lock. At the end of the instruction, it flushes its store buffer and relinquishes the lock." FIFO means first in, first out. `MFENCE` is the instruction the lab calls `fence()`, and a LOCK'd instruction is what `atomic_add`, `test_and_set` and `compare_and_swap` stand for.
+
+**Why releasing a lock with a plain write is sound.** The Linux lock in the paper is taken with a LOCK'd decrement and released by writing 1 with an ordinary instruction, which goes into the store buffer. Other threads keep spinning until that write reaches memory. But the buffer is first in, first out, so every write the holder made inside its critical section reaches memory before the write that releases the lock. The next thread in "will not be able to see" the protected data "in an inconsistent state". The 1999 discussion was about exactly this change.
+
+**Sequential consistency, defined.** The paper's phrase is that threads "share a single sequentially consistent memory, with their reads and writes interleaved in some order", and it cites Leslie Lamport's 1979 paper for the idea. Every check in the first four lessons explored exactly the interleavings that definition allows.
+
+**What languages give you.** Because the guarantees differ by processor, languages define their own memory model on top, and promise it everywhere they run. Go's is the document quoted above. Go has a package of atomic operations, `sync/atomic`. Java has `volatile` fields, which since version 5 of Java may not be reordered with the reads and writes around them, as the declaration explains. Each tells the compiler that an access is shared, so that it keeps an order you can rely on. The declaration quoted above was written because a widely used Java trick depended on an ordering that Java, at the time, did not promise.
+
+**Why TSO needs only fences after writes.** In the paper's model the one visible reordering is a read overtaking an earlier write to a different location. So the only place a fence changes anything is between a write and a later read. The paper notes that putting a fence between every pair of instructions "would clearly suffice to regain sequential consistency (though obviously in practice one would insert fewer barriers)".
+</GoDeeper>
+
+<Quiz
+  id="conc-order-1"
+  q="Thread A runs x = 1, then r1 = y. Thread B runs y = 1, then r2 = x. Both variables start at 0. On a processor with store buffers, how can r1 and r2 both end up 0?"
+  options={["They can't: one of the writes must come first", "Each write waits in its own core's store buffer, where the other core can't see it, while both reads take 0 from memory", "The processor ran the reads before the writes because reads are more urgent"]}
+  answer={1}
+  explain="No interleaving of the four steps gives 0 and 0, and the lab's first check confirms it. With buffers there are more steps: each write has a second moment, when it reaches memory, and both reads can fit in before either of those."
+/>
+
+<Quiz
+  id="conc-order-2"
+  q="Why do programs that take a lock around every access to shared data not need to worry about store buffers?"
+  options={["Locks switch the store buffer off for the whole program", "The instructions locks are built from empty the buffer, and languages and processors are designed so that race-free programs behave as if their steps ran one at a time", "Because store buffers only exist on old processors"]}
+  answer={1}
+  explain="That's the bargain: stay free of data races and you can reason with plain interleavings, as the earlier lessons did. Step outside it, with a bare flag or an unlocked read, and you're depending on the details of one processor and one compiler."
+/>
+
+<Quiz
+  id="conc-order-3"
+  q="Two threads on two cores each update their own counter. The counters are different variables that sit side by side in memory. What should you expect?"
+  options={["Wrong totals, because the threads share memory", "Correct totals, possibly reached slowly: the counters are in one cache line, and each write takes the line away from the other core", "No effect at all, since the variables are different"]}
+  answer={1}
+  explain="That's false sharing. There's no race, because no data is shared, so the answer is right. The cost is in the cache: the line bounces between the cores. Putting the counters in separate lines removes it."
+/>
+
+## What to remember
+
+- Real processors don't run threads' steps in one tidy order. A write can wait in its core's store buffer while that core reads on.
+- So two threads can each write, then read, and both miss the other's write. No interleaving explains it.
+- Locks and atomic operations are built from instructions that restore the order. If every shared access is protected, you can think in interleavings.
+- Happens-before is what gives one thread's write a guaranteed place before another's read: an unlock and the next lock, a thread's start, a send and its receive.
+- Unprotected sharing depends on the processor and the compiler. Code that works on one can fail on another.
+- Variables that share a cache line slow each other down even when no data is shared.
+- The lab models x86 store buffers only. Passing its check isn't proof for other hardware.

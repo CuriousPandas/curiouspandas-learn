@@ -1,0 +1,183 @@
+---
+title: No clock agrees, so count events instead
+summary: One night a clock stepped back a second and some of a DNS service's lookups began to fail. Machines cannot share a clock, but they can share a rule for counting. Build Lamport clocks and vector clocks, deliver messages out of order, and find the pair of events that no timestamp can honestly put first.
+minutes: 20
+xp: 50
+tiers: [browser]
+builds_on: [concurrency/message-passing]
+sources:
+  - title: John Graham-Cumming - How and why the leap second affected Cloudflare DNS (Cloudflare, 1 January 2017)
+    url: https://blog.cloudflare.com/how-and-why-the-leap-second-affected-cloudflare-dns/
+  - title: IERS Bulletin C 52 - the leap second at the end of December 2016
+    url: https://datacenter.iers.org/data/16/bulletinc-052.txt
+  - title: Leslie Lamport - Time, Clocks, and the Ordering of Events in a Distributed System (Communications of the ACM, 1978)
+    url: https://lamport.azurewebsites.net/pubs/time-clocks.pdf
+  - title: Friedemann Mattern - Virtual Time and Global States of Distributed Systems (1989)
+    url: https://www.vs.inf.ethz.ch/publ/papers/VirtTimeGlobStates.pdf
+  - title: Leslie Lamport - notes on his own papers (what he says about the 1978 paper)
+    url: https://lamport.azurewebsites.net/pubs/pubs.html
+---
+
+At the end of December 2016 the world's official time had one extra second put into it. The notice that announced it lists three clock readings in a row: 23h 59m 59s, 23h 59m 60s, and then 0h 0m 0s on 1 January 2017.
+
+Cloudflare runs a DNS service for its customers' domains. (DNS turns a name like `example.com` into an address, and [another lesson](/learn/network/dns-deep/) covers it.) Its DNS server, a program called RRDNS, sometimes has to ask other DNS servers for part of an answer. It measured how long each of them took the obvious way: read the clock, ask, read the clock again, subtract. During that extra second, some of those subtractions came out negative. In the company's own words: "At midnight UTC on New Year's Day, deep inside Cloudflare's custom RRDNS software, a number went negative when it should always have been, at worst, zero."
+
+RRDNS smoothed those timings over many measurements, and after a few of them the smoothed figure went below zero as well. It used that figure when choosing which server to ask next, by handing it to a library function, Go's `rand.Int63n()`, which in the write-up's words "promptly panics if its argument is negative". A panic is Go's word for the error a program raises when it hits something it cannot carry on from. "At peak approximately 0.2% of DNS queries to Cloudflare were affected". The engineers named the cause plainly: "The root cause of the bug that affected our DNS service was the belief that time cannot go backwards."
+
+That was one machine disagreeing with itself. Put two machines in the picture and it gets worse, because now there are two clocks, and nothing makes them read the same.
+
+## Two machines cannot share a clock
+
+In [the message-passing lesson](/learn/concurrency/message-passing/) processes shared nothing and talked only by messages, which could be delayed, reordered or lost. A clock reading is one more thing they cannot share. Machine A can tell machine B what its clock says, but the message takes an unknown time to arrive, so B learns only what A's clock said some time ago.
+
+So suppose two machines each write "12:00:00.250" beside an event in their logs. Which came first? If one clock runs a quarter of a second ahead of the other, the log says the opposite of what happened. And the Cloudflare story shows that a clock can be adjusted while a program is running.
+
+In 1978 Leslie Lamport wrote a short paper that stopped asking what time it was. Its claim: "In a distributed system, it is sometimes impossible to say that one of two events occurred first." What a system can know is narrower, and he gave it a name.
+
+## Happened before
+
+Lamport's processes do three kinds of thing, and he calls each one an **event**: something local, sending a message, or receiving one. He then defines **happened before**, written `a → b`, with three rules and nothing else:
+
+1. If `a` and `b` are events in the same process and `a` comes first, then `a → b`.
+2. If `a` is the sending of a message and `b` is the receipt of that same message, then `a → b`.
+3. If `a → b` and `b → c`, then `a → c`.
+
+No clock appears anywhere in that definition. Draw each process as a line and each message as an arrow, and `a → b` means you can get from `a` to `b` by walking forwards along lines and arrows. The paper puts it this way: `a → b` means "that it is possible for event a to causally affect event b."
+
+Sometimes you can't walk from `a` to `b` or from `b` to `a`. Then the two events are **concurrent**: "Two events are concurrent if neither can causally affect the other." Concurrent doesn't mean "at the same moment". It means the system holds no evidence either way. Nothing that happened at one could have been known at the other.
+
+Because some pairs are concurrent, happened-before doesn't line every event up in a single row. Mathematicians call an order like that a **partial order**. The picture of lines and arrows is a graph whose arrows have a direction and which has no loops in it, since no event can happen before itself. Its full name is a **directed acyclic graph**, or DAG, and you'll meet that shape again whenever work has dependencies: a build system, a spreadsheet, a version history in git.
+
+## Lamport's clock: two rules
+
+Now give each process a counter. Lamport calls it a clock, though it has nothing to do with seconds. Two rules keep it:
+
+- **Tick.** A process adds one to its counter between any two of its events.
+- **Catch up.** Every message carries the sender's counter. On receiving a message, a process moves its counter past the number the message carries. The usual way is `max(mine, the message's) + 1`.
+
+In the paper these are rules IR1 and IR2. The second one says only that the receiver's clock must end up "greater than or equal to its present value and greater than" the message's timestamp. Taking the larger and adding one is the common way to do that, and it's what the lab below does.
+
+The rules buy one guarantee, which Lamport calls the **Clock Condition**:
+
+```text
+if a → b then C(a) < C(b)
+```
+
+If one event happened before another, its number is smaller. Read it again, slowly, because the trap in this lesson is the sentence it does not say.
+
+<Callout kind="trap">
+The Clock Condition runs one way. It does **not** say that a smaller number means an earlier event. Two concurrent events get numbers too, and those numbers are usually different. Lamport is explicit: "we cannot expect the converse condition to hold as well". A log sorted by Lamport time is in an order that respects every cause and effect, but most of the neighbours in it have no cause-and-effect link at all.
+</Callout>
+
+## Try it
+
+Three processes, A, B and C. Nothing happens unless you press a button, and messages wait in flight until you deliver them, in whatever order you choose. Each circle shows an event's Lamport time. The lab also keeps a second clock for each event, a list of three numbers written `V`, which the next section explains.
+
+<LogicalClockLab />
+
+<Callout kind="real">
+This is a simulation, and a small one. There is no real time in it: "left to right" on the picture is the order you pressed the buttons, and no process can see it. Real systems have clocks that drift, messages whose delay nobody chooses, and machines that fail part-way through. The lab has none of those. What it does have is the thing the rules are about: the order of events, and who could have known what. The lab never works out "happened before" from the clocks. It follows the arrows, and then shows you the clocks beside the answer.
+</Callout>
+
+## From a partial order to a total one
+
+Sometimes a system needs every event in one agreed row. Suppose several processes ask for a printer and the rule is "whoever asked first gets it". Two requests may be concurrent, and then "first" has no meaning, but the processes still have to reach the same decision.
+
+Lamport's fix is to sort by counter and break ties with something fixed, such as the process's name: A before B before C. Every process that knows the same events sorts them the same way. He is candid that the result is partly arbitrary: "The ordering ⇒ depends upon the system of clocks", and it "is not unique." For two concurrent requests the tie-break picks a winner, and it's fair only in the sense that everyone picks the same one.
+
+The rest of his paper uses that total order to share one resource among many processes with no central server: each process broadcasts its timestamped request, and a request is granted when it's ahead of every other request the process knows about. It works, but only while every process keeps answering, which the paper also points out. What to do when one stops is the subject of [a later lesson](/learn/concurrency/consensus/).
+
+## Vector clocks: numbers that can say "neither"
+
+A single number can't tell you that two events are concurrent. A list of numbers can.
+
+Give each process a list with one slot for every process, all zero at the start. The rules are the same two, slot by slot:
+
+- **Tick.** Before each of its own events, a process adds one to **its own** slot.
+- **Catch up.** A message carries the sender's whole list. The receiver takes the larger number in each slot, then ticks its own.
+
+Slot B of an event's vector counts how many of B's events that event could have heard about. Compare two vectors slot by slot. If every slot of `u` is less than or equal to the same slot of `v`, and they aren't identical, write `u < v`. Then, for events `a` and `b` with vectors `V(a)` and `V(b)`:
+
+```text
+a → b   exactly when   V(a) < V(b)
+```
+
+This time it runs both ways. And if neither vector is less than the other, because each is ahead in some slot, the events are concurrent. Try it:
+
+<CodeLab code={`def tick(clock):
+    return clock + 1
+
+def receive(clock, stamp):
+    return max(clock, stamp) + 1
+
+a = 0
+b = 0
+a = tick(a)             # A does something
+a = tick(a)             # A sends a message, stamped 2
+stamp = a
+b = tick(b)             # B does something of its own
+print("before the message, B reads", b)
+b = receive(b, stamp)
+print("after it, B reads", b)
+
+def happened_before(u, v):
+    no_bigger = True
+    for i in range(len(u)):
+        if u[i] > v[i]:
+            no_bigger = False
+    return no_bigger and u != v
+
+x = [2, 0, 0]           # A's send
+y = [2, 2, 0]           # B's receive of that message
+z = [0, 0, 1]           # something C did on its own
+print(happened_before(x, y), happened_before(y, x))
+print(happened_before(x, z), happened_before(z, x))`} />
+
+The last line prints `False False`: A's send and C's event are concurrent. Their Lamport times would be 2 and 1, and the 1 would tell you nothing.
+
+Vector clocks were worked out independently by Colin Fidge and by Friedemann Mattern at the end of the 1980s. Mattern's paper gives the two-way statement above as its Theorem 10, with a short argument, and notes that Fidge had suggested the same vectors for debugging. The price is size: every message carries one number per process, and the list grows with the system.
+
+<Callout kind="tip">
+Where you'll meet these. Mattern's paper points at one use that is still common: when two copies of a file can be changed while the machines holding them are cut off from each other, a vector per copy tells you afterwards whether one change saw the other or whether they were made independently. [The next lesson](/learn/concurrency/consistency-and-partitions/) cuts a network and shows what goes wrong when a store has only a single number to go on. And the "term" numbers in the Raft algorithm, which the [consensus lesson](/learn/concurrency/consensus/) describes, are a logical clock: its authors say so.
+</Callout>
+
+<GoDeeper title="Why the Clock Condition holds, and what a logical clock still gets wrong">
+The proof is two lines. By the definition, `a → b` means there is a chain from `a` to `b` in which each link is either "next event on the same process" or "send, then receipt of that message". The tick rule makes the counter go up along the first kind of link. The catch-up rule makes it go up along the second. So it goes up along the whole chain.
+
+The vector version needs one more idea. Slot `i` of `V(b)` is the number of events of process `i` that have a chain to `b` (counting `b` itself if it is on process `i`). If `a` is the k-th event of process `i`, then for any other event `b`, `a → b` exactly when that slot is at least k. (The words "any other" matter: `a`'s own slot is exactly k, and `a` did not happen before itself.) Mattern's Theorem 11 states exactly this shortcut: to test one pair, you only need to compare one slot.
+
+Lamport's paper ends on a problem logical clocks cannot fix. Suppose you make a request on one computer, then phone a friend, who makes a request on another. You know yours was first. The system doesn't, because your phone call is not one of its messages, so it may order them the other way. He calls this "anomalous behavior", and one cure is physical clocks that are kept close enough together: if no two clocks ever differ by as much as the shortest time a message can take, the anomaly can't happen. The second half of the paper works out how to keep them that close.
+
+In a later note on his own papers, Lamport says this one "is about how to implement an arbitrary distributed state machine", and that he has rarely met a reader who noticed. The idea is that processes which carry out the same commands in the same order end in the same state, so agreeing on an order is enough to keep copies in step. That idea carries the [consensus lesson](/learn/concurrency/consensus/).
+</GoDeeper>
+
+<Quiz
+  id="conc-clocks-1"
+  q="Event p has Lamport time 3 and event q has Lamport time 7. What can you conclude?"
+  options={["p happened before q", "q did not happen before p", "p and q are concurrent"]}
+  answer={1}
+  explain="The Clock Condition says: if q happened before p, then q's time would be smaller. It isn't, so q did not happen before p. That is all. Either p happened before q or the two are concurrent, and a Lamport time cannot tell you which."
+/>
+
+<Quiz
+  id="conc-clocks-2"
+  q="Two events have vectors [3, 1, 0] and [2, 4, 0]. How are they related?"
+  options={["The first happened before the second, because 3 + 1 + 0 is less than 2 + 4 + 0", "They are concurrent: the first is ahead in slot one and the second is ahead in slot two", "The second happened before the first, because it has the largest single number"]}
+  answer={1}
+  explain="Compare slot by slot, never by sum or by the biggest number. The first vector has seen three of the first process's events and the second only two, so the second can't have happened after it. The second has seen four of the second process's events and the first only one. Each is ahead of the other somewhere, so neither happened before the other."
+/>
+
+<Quiz
+  id="conc-clocks-3"
+  q="B's clock reads 4. A message arrives carrying the timestamp 9. What does B's clock read at the receive event, using max + 1?"
+  options={["5", "9", "10"]}
+  answer={2}
+  explain="max(4, 9) + 1 = 10. The receive has to come after the send, so B's clock must end up past 9. Adding one to B's own clock would give 5, and then an effect would carry a smaller number than its cause."
+/>
+
+## What to remember
+
+- Machines can't share a clock. A clock reading sent in a message is already out of date, and a real clock can step backwards.
+- **Happened before** is defined by processes and messages alone. Two events with no chain between them are **concurrent**, which means "no evidence either way".
+- A Lamport clock is a counter: add one for each event, and jump past the timestamp of any message you receive. If `a` happened before `b`, then `a`'s number is smaller. The reverse isn't guaranteed.
+- A vector clock keeps one counter per process and can tell "happened before" from "concurrent" exactly, at the cost of carrying the whole list.

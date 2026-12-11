@@ -1,0 +1,125 @@
+---
+// One lab for the five shared-memory lessons of the concurrency trail. `lab` picks the
+// programs and the mission; the machinery (src/lib/concurrency/shm-*.ts) is the same, so
+// what a learner works out about stepping and checking in the first lesson still holds in
+// the fifth.
+import '../styles/widgets.css';
+interface Props { lab: 'race' | 'locks' | 'deadlock' | 'queue' | 'order' }
+const { lab } = Astro.props;
+const titles = { race: 'Interleaving Lab', locks: 'Lock Lab', deadlock: 'Deadlock Lab', queue: 'Bounded Queue Lab', order: 'Store Buffer Lab' };
+---
+<div class="widget card ilab" data-ilab={lab}>
+  <div class="widget-head">
+    <strong>{titles[lab]}</strong>
+    <span class="pill info">a simulation: you choose which thread takes the next step. Nothing on this page runs in parallel</span>
+  </div>
+  <div class="il-grid">
+    <!-- First in the page so that on a phone the steps come before a lab three screens long. -->
+    <div class="il-mission" data-mission-panel></div>
+    <div class="il-main">
+      <div class="controls">
+        <label>Program <select data-preset></select></label>
+      </div>
+      <details class="il-edit">
+        <summary>Edit this program</summary>
+        <p class="il-help">One line is one step. A line may touch shared memory once. Change the text, then press Load.</p>
+        <textarea data-src rows="12" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="Program text"></textarea>
+        <div class="controls"><button class="btn small primary" type="button" data-load>Load</button></div>
+      </details>
+      <p class="il-error" data-error role="alert" hidden></p>
+      <div class="il-threads" data-threads></div>
+      <div class="il-tablewrap">
+        <table class="il-table">
+          <caption>Shared by every thread</caption>
+          <thead><tr><th scope="col">Name</th><th scope="col">What it is</th><th scope="col">Now</th></tr></thead>
+          <tbody data-shared></tbody>
+        </table>
+      </div>
+      <p class="il-note" data-note role="status"></p>
+      <p class="il-schedule" data-schedule></p>
+      <div class="controls">
+        <button class="btn small" type="button" data-back>Back one step</button>
+        <button class="btn small" type="button" data-restart>Restart</button>
+        <label>Seed <input type="number" data-seed value="1" min="1" max="99999" /></label>
+        <button class="btn small" type="button" data-random>Run one random schedule</button>
+        <button class="btn small" type="button" data-sample>Run 1,000</button>
+      </div>
+      <p class="il-sample" data-sample-out role="status"></p>
+      <div class="controls">
+        <button class="btn small primary" type="button" data-check>Check every schedule</button>
+      </div>
+      <p class="il-summary" data-summary role="status"></p>
+      <div class="il-tablewrap">
+        <table class="il-table il-results">
+          <caption class="sr-only">Every way this program can end</caption>
+          <thead><tr><th scope="col">How it can end</th><th scope="col">Schedules</th><th scope="col"><span class="sr-only">Replay</span></th></tr></thead>
+          <tbody data-results></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  import { mountShmLab } from '../lib/concurrency/shm-ui.ts';
+  import type { LabKind } from '../lib/concurrency/shm-programs.ts';
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-ilab]')) {
+    try { mountShmLab(root, root.dataset.ilab as LabKind); }
+    catch (e) {
+      // Loud, and in the page: a lab that failed to start must not look like an empty lab.
+      root.querySelector('[data-note]')!.textContent = `This lab failed to start. That is a bug in this page, not something you did. Details for a bug report: ${e instanceof Error ? e.message : String(e)}`;
+      console.error(`The interleaving lab failed to start: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+</script>
+
+<style is:global>
+  .ilab .il-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  @media (min-width: 1000px) {
+    .ilab .il-grid { grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.65fr); }
+    .ilab .il-main { grid-column: 1; grid-row: 1; }
+    /* Stays in view beside a tall lab, instead of stretching into an empty box. */
+    .ilab .il-mission { grid-column: 2; grid-row: 1; align-self: start; position: sticky; top: 76px; max-height: calc(100vh - 90px); overflow-y: auto; }
+  }
+  .ilab .il-main { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
+  .ilab .il-edit { border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; background: var(--bg-2); }
+  .ilab .il-edit summary { cursor: pointer; font-weight: 600; font-size: 0.9rem; }
+  .ilab .il-help { margin: 6px 0; font-size: 0.85rem; color: var(--ink-2); }
+  .ilab textarea { width: 100%; box-sizing: border-box; background: var(--term-bg); color: var(--term-ink); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: 13.5px/1.5 var(--mono); resize: vertical; tab-size: 4; overflow: auto; white-space: pre; margin-bottom: 6px; }
+  .ilab .il-error { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--berry-soft); color: var(--ink); border-left: 4px solid var(--berry); font-size: 0.88rem; overflow-wrap: anywhere; }
+  .ilab .il-error[hidden] { display: none; }
+  .ilab .il-threads { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 10px; }
+  .ilab .il-thread { min-width: 0; border: 1px solid var(--line-2); border-radius: 10px; padding: 8px 10px; background: var(--panel); display: grid; gap: 6px; align-content: start; }
+  .ilab .il-thread h4 { margin: 0; font-size: 0.95rem; }
+  .ilab .il-status { font-size: 0.82rem; padding: 2px 8px; border-radius: 8px; border: 1px solid var(--line-2); justify-self: start; overflow-wrap: anywhere; }
+  .ilab .il-status.go { border-color: var(--bamboo); background: var(--bamboo-soft); }
+  .ilab .il-status.wait, .ilab .il-status.bad { border-color: var(--berry); background: var(--berry-soft); }
+  .ilab .il-status.done { border-style: dashed; }
+  .ilab .il-code { list-style: none; margin: 0; padding: 0; font-size: 0.84rem; }
+  .ilab .il-code li { padding: 1px 4px 1px 20px; position: relative; border-radius: 4px; }
+  .ilab .il-code li code { white-space: pre-wrap; overflow-wrap: anywhere; background: none; border: 0; padding: 0; }
+  .ilab .il-code li.next { background: var(--sun-soft); outline: 1px solid var(--sun); }
+  .ilab .il-code li.next::before { content: "▶"; position: absolute; left: 4px; top: 1px; font-size: 0.7rem; line-height: 1.9; color: var(--sun-text); }
+  .ilab .il-locals, .ilab .il-buf { margin: 0; font-size: 0.82rem; color: var(--ink-2); overflow-wrap: anywhere; }
+  .ilab .il-buf { font-family: var(--mono); }
+  .ilab .il-buf[hidden], .ilab .btn[hidden] { display: none; }
+  .ilab .btn.il-off { border-style: dashed; background: none; color: var(--muted); }
+  /* The lesson body makes every table display: block. Raised specificity keeps these tables. */
+  .ilab .il-tablewrap { overflow-x: auto; position: relative; }
+  .ilab table.il-table { display: table; width: 100%; border-collapse: collapse; font-size: 0.86rem; }
+  .ilab table.il-table caption { text-align: left; font-weight: 600; font-size: 0.85rem; padding-bottom: 2px; }
+  .ilab table.il-table th, .ilab table.il-table td { padding: 3px 6px; border-bottom: 1px solid var(--line); text-align: left; font-weight: 400; vertical-align: top; overflow-wrap: anywhere; }
+  .ilab table.il-table thead th { font-weight: 600; font-size: 0.8rem; color: var(--ink-2); }
+  .ilab table.il-results tr.bad td:first-child { border-left: 4px solid var(--berry); }
+  /* The count and the button keep to one line. On a phone they broke mid-word and left the description no room. */
+  .ilab table.il-results td:nth-child(n+2), .ilab table.il-results th:nth-child(n+2) { white-space: nowrap; overflow-wrap: normal; width: 1%; }
+  .ilab .il-note { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--bg-2); font-size: 0.9rem; overflow-wrap: anywhere; min-height: 2.6em; }
+  .ilab .il-note.bad { background: var(--berry-soft); }
+  .ilab .il-note.good { background: var(--bamboo-soft); }
+  .ilab .il-schedule, .ilab .il-summary, .ilab .il-sample { margin: 0; font-size: 0.85rem; overflow-wrap: anywhere; }
+  .ilab .il-schedule { font-family: var(--mono); }
+  .ilab .il-sample:empty { display: none; }
+  .ilab input[type="number"] { width: 5.5em; }
+  .ilab .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>

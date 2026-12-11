@@ -1,0 +1,165 @@
+---
+title: Two threads, one counter, the wrong answer
+summary: A radiation machine overdosed patients because of a bug that only appeared when its operator typed fast, and the engineers sent to find it couldn't make it happen. Be the scheduler for two threads, lose an update on purpose, then check all 20 possible orders and see why testing rarely finds this.
+minutes: 22
+xp: 60
+tiers: [browser]
+builds_on: [databases/transactions]
+sources:
+  - title: Nancy Leveson and Clark Turner - An Investigation of the Therac-25 Accidents (IEEE Computer, July 1993; a course copy at Columbia)
+    url: https://www.cs.columbia.edu/~junfeng/08fa-e6998/sched/readings/therac25.pdf
+  - title: Remzi and Andrea Arpaci-Dusseau - Operating Systems, Three Easy Pieces, chapter 26, Concurrency, An Introduction (free)
+    url: https://pages.cs.wisc.edu/~remzi/OSTEP/threads-intro.pdf
+  - title: Python 3.12 documentation - threading
+    url: https://docs.python.org/3.12/library/threading.html
+  - title: Python 3.12 FAQ - What kinds of global value mutation are thread-safe?
+    url: https://docs.python.org/3.12/faq/library.html
+  - title: The Go Memory Model (version of 6 June 2022)
+    url: https://go.dev/ref/mem
+  - title: Go documentation - Data Race Detector
+    url: https://go.dev/doc/articles/race_detector
+  - title: Python 3.12 documentation - multiprocessing.shared_memory, shared memory for direct access across processes
+    url: https://docs.python.org/3.12/library/multiprocessing.shared_memory.html
+  - title: What's New In Python 3.13 (free-threaded CPython)
+    url: https://docs.python.org/3/whatsnew/3.13.html
+---
+
+The Therac-25 was a machine that treated cancer with radiation. "Between June 1985 and January 1987, six known accidents involved massive overdoses by the Therac-25 - with resultant deaths and serious injuries", wrote Nancy Leveson and Clark Turner, who investigated them.
+
+After one overdose at a hospital in Tyler, Texas, the maker's engineers "spent a day running the machine through tests but could not reproduce" the error message the operator had seen. Three weeks later it happened again, to another patient, who died. The hospital's own physicist then sat down with the operator and worked out what she had done differently from the engineers: she was fast. "If the prescription data was edited at a fast pace (as is natural for someone who has repeated the procedure a large number of times), the overdose occurred." Even knowing that, "it took some practice before the physicist could repeat the procedure rapidly enough" to cause it at will.
+
+Inside the machine, several tasks ran at once and shared the same variables. One task handled the keyboard. Another set up the magnets for the treatment the operator had typed, which "takes about 8 seconds". An edit made in that window could go unnoticed by the task doing the setting up. Leveson and Turner's summary of the software:
+
+> the software allows concurrent access to shared memory, that there is no real synchronization aside from data stored in shared variables, and that the "test" and "set" for such variables are not indivisible operations. Race conditions resulting from this implementation of multitasking played an important part in the accidents.
+
+They're careful about blame, and so should we be: "To attribute a single cause to an accident is usually a serious mistake." The maker had also "decided not to duplicate all the existing hardware safety mechanisms" of earlier models, leaving the software as the only guard, and the error messages operators saw were, in the paper's word, "cryptic". But the part of the story that belongs to this lesson is the bug that depends on timing, that a day of testing can't find, and that an expert user triggers by being good at her job.
+
+## What a thread is
+
+You've met this bug before. In [the transactions lesson](/learn/databases/transactions/), two clerks read a stock of 10, each subtracted one, each wrote 9, and a sale vanished. That needed two programs and a database. The same thing happens inside one program, with no database in sight, as soon as it has more than one **thread**.
+
+A running program is called a **process**. It has its own memory, which other processes can't touch unless they ask the operating system for a piece to share. A thread is one line of execution inside a process: it has its own place in the code and its own local variables, and it shares everything else with the other threads of that process. By default, two processes that want to work together send each other messages. Two threads can read and write the same variable directly, which is fast, convenient and the source of everything in this lesson.
+
+Something has to decide which thread runs when. That's the **scheduler**, part of the operating system. On a machine with one core it switches between threads many times a second, so they take turns. On a machine with several cores, threads can also run at the same instant. Either way, your program doesn't get to choose the order, and it can be different every time.
+
+Here's a real program with two threads, in Python. It isn't run on this page, because the Python built into this site has no threads. `threading.Thread` makes a thread, `start()` sets it running, and `join()` waits for it to finish.
+
+```python
+import threading
+
+counter = 0
+
+def one():
+    return 1
+
+def add(n):
+    global counter
+    for _ in range(n):
+        counter = counter + one()
+
+threads = [threading.Thread(target=add, args=(1_000_000,)) for _ in range(2)]
+for t in threads:
+    t.start()
+for t in threads:
+    t.join()
+print(counter)
+```
+
+Two threads, a million additions each. We ran it five times on one Linux machine with CPython 3.12.3, and it printed 1,459,354, then 1,409,898, 1,404,144, 1,546,442 and 1,385,595. It never printed 2,000,000, and it never printed the same number twice. Your machine will print different numbers again.
+
+## Three steps, not one
+
+`counter = counter + 1` looks like one action. To a machine it's three:
+
+1. **Read** the counter from memory into a private place.
+2. **Add** one to the private copy.
+3. **Write** the private copy back to memory.
+
+A thread can be paused after any of them. If another thread runs its own three steps in that gap, both have read the same old value, and the second write wipes out the first.
+
+In the lab below you're the scheduler. Each thread's three steps are written out as three lines, with `a` and `b` as the private copies, and you choose which thread takes its next step. Nothing here happens at the same time: it's a simulation, and the same choices always give the same result, which is exactly what makes the bug easy to look at.
+
+<InterleaveLab lab="race" />
+
+The lab's programs are in a small language made for this trail. One line is one step, and a line may touch shared memory once, so `counter = counter + 1` is refused: open **Edit this program** and try it.
+
+## Twenty orders, two of them right
+
+**Check every schedule** doesn't run the program a lot and hope. It follows every order the six steps could go in, all 20, and reports each way the program can end. Only 2 of the 20 end at 2: the two where one thread does all three steps before the other starts. The other 18 lose an update.
+
+That's worth reading carefully, because it says two different things.
+
+**What can happen.** The counter can end at 1 or 2, and nothing else. That's a fact about the program, true on any machine.
+
+**How often it happens.** 18 out of 20 is *not* the chance of failure. A real scheduler doesn't pick orders evenly. It usually lets a thread run a great many steps before switching, so how often a real program goes wrong is a fact about the scheduler and the machine, and can't be read off the list. Our Python program lost between 23% and 31% of its additions on that machine, and another machine would lose a different share. Press **Run 1,000** in the lab and you get a third number again: starting from seed 1, 761 of 1,000 randomly chosen schedules end at 1, because choosing each next step evenly isn't the same as choosing each whole order evenly.
+
+Rare is the dangerous case. A bug that shows up 9 times in 10 gets fixed on the first day. One that needs a switch to land inside a gap a few instructions wide can pass every test, ship, and wait for a busy day or a fast typist.
+
+<Callout kind="trap">
+"I ran it a million times and it was fine" proves very little here. We also ran the Python program with the line written as `counter += 1`, with no function call in the middle, and it printed exactly 2,000,000 in all five runs. That isn't because the line is safe. Python's own FAQ lists `i = i + 1` among the operations that are not atomic, and ends: "When in doubt, use a mutex!" On that version of that interpreter, the switch between threads happened not to land in the gap. A different version, or a different interpreter, owes you nothing.
+</Callout>
+
+## The words for it
+
+These terms come up in every later lesson of this trail. The textbook this lesson leans on, *Operating Systems: Three Easy Pieces*, credits Edsger Dijkstra with coining "virtually all" of the ones it lists (critical section and mutual exclusion among them), in work from the 1960s.
+
+- A **race condition** is what you made in the lab: the result depends on the timing of things the program doesn't control.
+- A **data race** is the narrow, mechanical kind. Go's definition is a good one: "a write to a memory location happening concurrently with another read or write to that same location". Two threads only reading is fine. One writer is enough for trouble.
+- A **critical section** is a piece of code that uses something shared and mustn't be run by two threads at once. Here it's the three lines from the read to the write.
+- **Mutual exclusion** means making sure of that: while one thread is inside, the others stay out. The [next lesson](/learn/concurrency/locks/) builds it.
+- A program whose output can differ from run to run with the same input is **nondeterministic**. Ordinary bugs repeat. These don't have to.
+
+A race condition is the wider idea, and it can outlive every data race. Load **Last ticket** in the lab. Each thread reads how many tickets are left, and if there's one, sells it. Every step is innocent, and still both threads can see the last ticket and both can sell it. This program has data races too, since nothing orders the two threads' reads and writes of `tickets`, but they aren't the heart of it. Guard every single read and every single write with the lock that the next lesson builds, so that no two of them are ever concurrent, and both threads can still sell the last ticket. The gap is between *checking* and *acting* on what you checked. That's the shape of the Therac-25 bug: one task tested a shared variable that said data entry was complete, and by the time it acted, the operator had gone back and changed the data. In the paper's words, the variable "only indicates that the cursor has been down to the command line, not that it is still there".
+
+## When the order can't matter
+
+Load **A counter each**. The same six steps, 20 orders again, and one outcome. Two steps that touch different things can be swapped without changing anything, so every order is as good as every other. Steps like that are called **independent**.
+
+That's the first tool for writing programs with threads, and the cheapest: share less. Threads that only read shared data, or that each work on their own part of it and combine the results at the end, have nothing to race over. Everything in the next four lessons is for the cases where sharing can't be avoided.
+
+<Callout kind="real">
+This lab is a model, and a small one. A real scheduler is driven by timers, priorities and how many cores are free, and you can't replay its choices. Real threads run on real memory, which has surprises of its own that [a later lesson](/learn/concurrency/memory-ordering/) is about. The check here is exhaustive only because the programs are tiny: two threads of three steps have 20 orders, two threads of nine steps have 48,620, and a real program has more than could ever be listed. Most tools used on real code watch one run and report the races that happened in it. Go's race detector says so plainly: it "only finds races that happen at runtime, so it can't find races in code paths that are not executed". And the ordinary build of CPython has a rule of its own, the global interpreter lock: "only one thread can execute Python code at once". That stops two threads running Python code at the same instant. It did not stop them interleaving, as the numbers above show. (Python 3.13 added a separate, experimental build that can run with that lock switched off.)
+</Callout>
+
+<GoDeeper title="Counting the orders, the lowest possible count, and what a thread owns">
+**Counting.** An order of the six steps is fixed once you say which three of the six positions belong to thread A, because each thread's own steps stay in their order. There are "6 choose 3" ways to pick them: `6! / (3! × 3!) = 20`. For two threads of `a` and `b` steps it's `(a + b)! / (a! × b!)`. In **Two rounds each**, a thread takes 9 steps (the `repeat` line runs three times, and the three lines inside run twice), so there are `18! / (9! × 9!) = 48,620` orders. Add a third thread of 9 steps and it's `27! / (9! × 9! × 9!)`, over 227 billion. That growth is why checking by listing only works on small models, and why tools that do it for real programs work hard to avoid listing orders that differ only in independent steps.
+
+**Why the lowest is 2, not 1.** With two rounds each, you might expect the worst case to lose all but one addition. It can't. Every write stores some read plus one, so nothing ever writes 0. The last write of all belongs to some thread's last round, and that round's read came after the same thread's earlier write, so it read at least 1 and wrote at least 2. The replay in the lab shows 2 being reached: A finishes its first round, then reads that 1 and adds one, holding a 2 it hasn't written yet. B does both its rounds, taking the counter to 3. Then A writes its 2 over the lot. The lab's check gives the same lowest value, 2, for three rounds each and for four.
+
+**What a thread owns.** Each thread has its own program counter (where it is in the code), its own registers (the CPU's working values) and its own stack (its local variables and the calls it's in the middle of). The heap and the global variables are shared. A switch from one thread to another saves the first one's registers and restores the second's, which is called a **context switch**.
+
+**Races and data races, formally.** A data race is two accesses to one memory location by different threads, at least one a write, with nothing ordering them. A race condition is any dependence of correctness on timing. Last ticket has a race condition, and it still has one when every read and write of `tickets` is given a lock round it and no data race is left, because the flaw is in the gap between them. Write that version in the lab and check it: 260 of its 270 schedules sell the ticket twice.
+</GoDeeper>
+
+<Quiz
+  id="conc-race-1"
+  q="Two threads each run: read the counter, add 1, write it back. The counter starts at 0. Which final values are possible?"
+  options={["Only 2, because each thread adds 1", "1 or 2: if both read before either writes, one addition is overwritten", "0, 1 or 2, depending on which thread is faster"]}
+  answer={1}
+  explain="Both threads always write, so 0 can't happen. If one finishes before the other reads, the result is 2. If both read 0, both write 1. The lab's check found exactly those two endings in all 20 orders."
+/>
+
+<Quiz
+  id="conc-race-2"
+  q="A test runs that code a million times and the counter is right every time. What has the test shown?"
+  options={["That the code is safe, since a million is a large sample", "That those runs happened not to switch threads inside the gap. The bad order is still possible, and a different machine, load or version can produce it", "That the bug only exists in the lab's simulation"]}
+  answer={1}
+  explain="Testing samples the orders a particular scheduler happens to choose, and tidy orders are common. Our own Python run printed exactly 2,000,000 five times for a line that Python's FAQ lists as not atomic. Only looking at every order, or removing the gap, settles it."
+/>
+
+<Quiz
+  id="conc-race-3"
+  q="Thread A only ever changes the variable left. Thread B only ever changes right. Neither reads the other's. What does checking every order find?"
+  options={["One outcome: their steps touch different things, so the order makes no difference", "Two outcomes, as with any two threads", "It depends on how many cores the machine has"]}
+  answer={0}
+  explain="Steps that touch different data can be swapped freely. That's why sharing less is the first thing to try: threads with nothing in common have nothing to race over."
+/>
+
+## What to remember
+
+- A thread is one line of execution inside a program. Threads share memory, and the scheduler, not your code, decides the order of their steps.
+- `counter = counter + 1` is read, add, write. Another thread can run in the gaps, and then an update is lost.
+- A race condition means the result depends on timing. It can be rare, and rare makes it harder to find, not safer.
+- Testing shows what happened in the runs you made. It can't show an order never happens.
+- Steps that touch different data can't interfere. Share less first.
+- The lab checks every order of a tiny program. Real programs have far too many, and the usual tools report only the races in the runs they watched.

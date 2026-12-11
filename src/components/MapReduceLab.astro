@@ -1,0 +1,162 @@
+---
+import '../styles/widgets.css';
+import '../styles/concurrency-b.css';
+---
+<div class="widget card cb mrlab" data-mrlab>
+  <div class="widget-head">
+    <strong>MapReduce Lab</strong>
+    <span class="pill info">six lines and a handful of pretend workers, stepped in this page. No cluster, nothing in parallel</span>
+  </div>
+  <div class="cb-grid">
+    <div class="cb-main">
+      <div class="controls">
+        <label>Job
+          <select data-job>
+            <option value="words">count words</option>
+            <option value="temps">average temperature per city</option>
+          </select>
+        </label>
+        <label>Map tasks
+          <select data-mappers><option>1</option><option>2</option><option selected>3</option><option>4</option></select>
+        </label>
+        <label>Reduce tasks
+          <select data-reducers><option>1</option><option selected>2</option><option>3</option></select>
+        </label>
+        <label>Combiner
+          <select data-combiner>
+            <option value="none">none</option>
+            <option value="same">the reduce function</option>
+            <option value="sumcount">send a sum and a count</option>
+          </select>
+        </label>
+      </div>
+      <p class="cb-note" data-about></p>
+      <div class="controls">
+        <button class="btn small primary" type="button" data-step>Next step</button>
+        <button class="btn small" type="button" data-run>Run to the end</button>
+        <button class="btn small" type="button" data-reset>Start again</button>
+      </div>
+      <div class="controls">
+        <label>Kill the worker holding
+          <select data-victim></select>
+        </label>
+        <button class="btn small" type="button" data-kill>Kill it</button>
+      </div>
+      <p class="cb-note" data-said role="status">Nothing has run yet.</p>
+      <div class="cb-scroll">
+        <table class="cb-table">
+          <caption class="sr-only">Each map task: the worker that holds it, the lines it was given, and the pairs it produced.</caption>
+          <thead><tr><th scope="col">Map task</th><th scope="col">Worker</th><th scope="col">Its lines</th><th scope="col">Pairs it holds</th></tr></thead>
+          <tbody data-maps></tbody>
+        </table>
+      </div>
+      <div class="cb-scroll">
+        <table class="cb-table">
+          <caption class="sr-only">Each reduce task: what the shuffle sent it, grouped by key, and what it wrote.</caption>
+          <thead><tr><th scope="col">Reduce task</th><th scope="col">Received, grouped by key</th><th scope="col">Output</th></tr></thead>
+          <tbody data-reduces></tbody>
+        </table>
+      </div>
+      <p class="cb-note" data-result role="status"></p>
+      <ol class="cb-log" data-log aria-label="What the master did, in order"></ol>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { MAPREDUCE_MISSION } from '../lib/concurrency/b-missions.ts';
+  import { MapReduceRun, type Combiner, type Config, type JobId, type Pair, type Result, type Val } from '../lib/concurrency/par-mapreduce.ts';
+  import { mountMission, el } from '../lib/ui.ts';
+
+  const ABOUT: Record<JobId, string> = {
+    words: 'Map turns a line into one pair (word, 1) for each word. Reduce gets one word with all its 1s and adds them up.',
+    temps: 'Each line is a city and a temperature reading. Map turns it into the pair (city, reading). Reduce gets one city with all its readings and averages them.',
+  };
+  const num = (x: number) => (Number.isInteger(x) ? String(x) : x.toFixed(2));
+  const val = (v: Val) => (typeof v === 'number' ? num(v) : `sum ${num(v[0])} of ${v[1]}`);
+  const pairs = (ps: Pair[]) => ps.map(([k, v]) => `${k} ${val(v)}`).join(', ');
+  const result = (r: Result) => r.map(([k, v]) => `${k} ${num(v)}`).join(', ');
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-mrlab]')) {
+    const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = MAPREDUCE_MISSION.setup();
+    const refresh = mountMission(q('[data-mission-panel]'), MAPREDUCE_MISSION, () => state);
+    const sel = (k: string) => q<HTMLSelectElement>(`[data-${k}]`);
+    const config = (): Config => ({ job: sel('job').value as JobId, mappers: Number(sel('mappers').value), reducers: Number(sel('reducers').value), combiner: sel('combiner').value as Combiner });
+    let run = new MapReduceRun(config());
+    let recorded = false;
+    let mapCells: { worker: HTMLElement; out: HTMLElement }[] = [];
+    let redCells: { got: HTMLElement; out: HTMLElement }[] = [];
+
+    const start = () => {
+      // The sum-and-count combiner only means something for the average.
+      const sumcount = sel('combiner').querySelector<HTMLOptionElement>('option[value="sumcount"]')!;
+      sumcount.disabled = sel('job').value !== 'temps';
+      if (sumcount.disabled && sel('combiner').value === 'sumcount') sel('combiner').value = 'none';
+      const cfg = config();
+      run = new MapReduceRun(cfg);
+      recorded = false;
+      q('[data-about]').textContent = ABOUT[cfg.job];
+      // Rows are made once per job and only their text changes after that.
+      mapCells = [];
+      q('[data-maps]').replaceChildren(...run.splits.map((lines, i) => {
+        const worker = el('td'), out = el('td');
+        mapCells.push({ worker, out });
+        return el('tr', { 'data-map': String(i + 1) }, el('th', { scope: 'row' }, String(i + 1)), worker, el('td', {}, lines.join(' / ')), out);
+      }));
+      redCells = [];
+      q('[data-reduces]').replaceChildren(...run.reduceOut.map((_, r) => {
+        const got = el('td'), out = el('td');
+        redCells.push({ got, out });
+        return el('tr', { 'data-reduce': String(r + 1) }, el('th', { scope: 'row' }, String(r + 1)), got, out);
+      }));
+      sel('victim').replaceChildren(...run.splits.map((_, i) => el('option', { value: String(i + 1) }, `map task ${i + 1}`)));
+      q('[data-said]').textContent = 'Nothing has run yet.';
+      q('[data-log]').replaceChildren();
+      paint();
+    };
+
+    const paint = () => {
+      run.mapOut.forEach((o, i) => {
+        mapCells[i].worker.textContent = `worker ${run.mapWorker[i]}`;
+        mapCells[i].out.textContent = o === null ? 'not run yet' : pairs(o);
+      });
+      run.reduceOut.forEach((o, r) => {
+        const got = run.reduceIn?.[r];
+        redCells[r].got.textContent = !got ? 'nothing yet' : got.size ? [...got].map(([k, vs]) => `${k}: [${vs.map(val).join(', ')}]`).join('; ') : 'no keys landed here';
+        redCells[r].out.textContent = o === null ? '' : o.length ? result(o) : 'nothing to write';
+      });
+      const res = q('[data-result]');
+      res.classList.remove('good', 'bad');
+      if (!run.finished) res.textContent = run.reduceIn ? `Pairs that crossed the network in the shuffle: ${run.pairsSent}.` : '';
+      else {
+        const ok = run.correct;
+        res.classList.add(ok ? 'good' : 'bad');
+        res.textContent = `Result: ${result(run.result())}. Pairs that crossed the network: ${run.pairsSent}. `
+          + (ok ? 'A plain loop over the six lines on one machine gives exactly the same.' : `A plain loop over the six lines on one machine gives ${result(run.truth())}. This job's answer is wrong.`);
+        if (!recorded) { recorded = true; state.runs.push({ ...run.config, correct: ok, reruns: run.reruns, pairsSent: run.pairsSent }); }
+      }
+      q<HTMLButtonElement>('[data-step]').disabled = run.finished;
+      q<HTMLButtonElement>('[data-run]').disabled = run.finished;
+      q<HTMLButtonElement>('[data-kill]').disabled = run.finished;
+      refresh();
+    };
+
+    const guard = (fn: () => void) => () => {
+      try { fn(); }
+      catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        q('[data-said]').textContent = `This is a bug in this page's lab, not something you did. Details for a bug report: ${msg}`;
+        console.error(`The MapReduce lab failed: ${msg}`);
+      }
+    };
+    const say = (line: string) => { q('[data-said]').textContent = line; q('[data-log]').append(el('li', {}, line)); };
+    q('[data-step]').addEventListener('click', guard(() => { say(run.step()); paint(); }));
+    q('[data-run]').addEventListener('click', guard(() => { while (!run.finished) say(run.step()); paint(); }));
+    q('[data-kill]').addEventListener('click', guard(() => { say(run.crash(Number(sel('victim').value))); paint(); }));
+    q('[data-reset]').addEventListener('click', guard(start));
+    for (const k of ['job', 'mappers', 'reducers', 'combiner']) sel(k).addEventListener('change', guard(start));
+    guard(start)();
+  }
+</script>

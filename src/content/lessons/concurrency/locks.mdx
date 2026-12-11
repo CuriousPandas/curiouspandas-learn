@@ -1,0 +1,180 @@
+---
+title: Locks, and what they cost
+summary: In 1997 a spacecraft on Mars kept resetting itself because a low-priority task was holding a lock. Put a lock round the counter and check that every schedule now gives 2, then meet the bill - waiting, spinning, a thread stuck on itself - and the hardware instruction real locks are built on.
+minutes: 24
+xp: 60
+tiers: [browser]
+builds_on: [concurrency/threads-and-races]
+sources:
+  - title: Glenn Reeves, Mars Pathfinder flight software lead - What really happened on Mars? (email of 15 December 1997)
+    url: https://www.cs.unc.edu/~anderson/teach/comp790/papers/mars_pathfinder_long_version.html
+  - title: Mike Jones - What really happened on Mars Rover Pathfinder (7 December 1997, an account of David Wilner's talk)
+    url: https://www.cs.cornell.edu/courses/cs614/1999sp/papers/pathfinder.html
+  - title: Remzi and Andrea Arpaci-Dusseau - Operating Systems, Three Easy Pieces, chapter 28, Locks (free)
+    url: https://pages.cs.wisc.edu/~remzi/OSTEP/threads-locks.pdf
+  - title: Python 3.12 documentation - threading (Lock and RLock objects)
+    url: https://docs.python.org/3.12/library/threading.html
+  - title: Python 3.12 FAQ - Can't we get rid of the Global Interpreter Lock?
+    url: https://docs.python.org/3.12/faq/library.html
+  - title: Edsger W. Dijkstra - EWD310, Hierarchical Ordering of Sequential Processes (transcription, University of Texas)
+    url: https://www.cs.utexas.edu/~EWD/transcriptions/EWD03xx/EWD310.html
+  - title: Go standard library - package sync/atomic
+    url: https://pkg.go.dev/sync/atomic
+  - title: Rust standard library - std::sync::Mutex
+    url: https://doc.rust-lang.org/std/sync/struct.Mutex.html
+---
+
+Mars Pathfinder landed on 4 July 1997. A few days into the mission, the spacecraft began resetting its own computer. Each reset ended the work in progress, and the rest of that day's activities "were not accomplished until the next day", in the words of Glenn Reeves, who led the software team.
+
+The cause was a lock. The spacecraft ran many tasks with different priorities, and one of the most urgent, called `bc_dist`, had a hard deadline every eighth of a second. A weather-instrument task with a much lower priority shared a resource with it, protected by a lock so that only one of them used it at a time. Reeves again:
+
+> The higher priority bc_dist task was blocked by the much lower priority ASI/MET task that was holding a shared resource. The ASI/MET task had acquired this resource and then been preempted by several of the medium priority tasks.
+
+The urgent task was waiting for a lock. The task holding the lock was waiting for a turn on the processor. And a queue of middling tasks, which cared about neither, kept taking that turn. The urgent task missed its deadline, a check noticed, and "the reaction to this by the spacecraft was to reset the computer". This is called **priority inversion**.
+
+The team ran the same activities over and over in their lab on Earth and made the failure happen in under 18 hours. The lock had an option that would have prevented it. They switched the option on, on Mars, and that "corrected the problem". They had met the problem before launch, too: "We did see the problem before landing but could not get it to repeat when we tried to track it down."
+
+Nothing was wrong with the lock. It did its one job, which is to make a thread wait. This lesson is about that job, and about what the waiting costs.
+
+## What a lock does
+
+In [the last lesson](/learn/concurrency/threads-and-races/), two threads each did read, add, write on one counter, and 18 of the 20 possible orders lost an update. The three steps are a **critical section**: they mustn't be interleaved with another thread's three.
+
+A **lock**, also called a **mutex** (for mutual exclusion), is a thing with two operations:
+
+- `lock(m)` takes it. If another thread already holds `m`, the caller waits until it's free.
+- `unlock(m)` gives it back.
+
+Put the pair round a critical section, in every thread that touches the shared data, and those steps can no longer be split up by another thread doing the same. Only one thread can be between its `lock` and its `unlock`.
+
+A thread that is waiting for a lock is **blocked**. That's the third state a thread can be in, after **running** (it has a core right now) and **ready** (it could run, and is waiting for the scheduler to pick it). The lab shows the difference: a ready thread's button works, and a blocked thread's doesn't until someone else moves. As in the last lesson it's a simulation. You choose which thread takes each step, and nothing on this page runs in parallel.
+
+<InterleaveLab lab="locks" />
+
+After the first step of the mission, press **Check every schedule** on your locked program and look at the count. The unlocked version had 20 schedules. The locked one has 2: A first, or B first. The lock didn't make the bad orders unlikely. It removed them.
+
+<Callout kind="trap">
+A lock only works if every thread that touches the data takes the *same* lock, around the *whole* read-to-write stretch. Give each thread a lock of its own and nobody ever waits, so nothing is protected. Lock only the write and the stale read still happens outside. Forget one `unlock` and the next thread waits for ever. All three look reasonable on the page, and the lab's check refuses each of them: try them.
+</Callout>
+
+## The bill
+
+**Waiting.** While one thread holds the lock, the others that want it do nothing. If the critical section is long, or one lock guards a lot of unrelated data, threads queue up and the extra cores sit idle. The way out is to hold locks for as short a time as possible, and to use separate locks for separate data. A program with one big lock is said to have **coarse** locking, and one with many small ones has **fine** locking. Fine locking lets more happen at once, and gives you more ways to get it wrong, as [the next lesson](/learn/concurrency/deadlock/) shows.
+
+**The lock itself.** Taking and releasing a lock is work even when nobody else wants it. Here's the counter from the last lesson, repaired, in real Python. It isn't run on this page.
+
+```python
+import threading
+
+counter = 0
+lock = threading.Lock()
+
+def one():
+    return 1
+
+def add(n):
+    global counter
+    for _ in range(n):
+        with lock:
+            counter = counter + one()
+```
+
+`with lock:` takes the lock, runs the indented lines, and releases it, even if those lines fail. We ran this with CPython 3.12.3 on Linux (under WSL2, on a PC with 32 logical processors), five times each way:
+
+| Version | Result | Time |
+|---|---|---|
+| No lock, one thread doing all two million | 2,000,000 | 0.30 to 0.42 s |
+| No lock, two threads, a million each | wrong: 1,351,020 to 1,647,770 | 0.37 to 0.46 s |
+| With the lock, one thread doing all two million | 2,000,000 | 1.24 to 1.47 s |
+| With the lock, two threads, a million each | 2,000,000 | 15.23 to 15.76 s |
+
+Those are one machine's numbers from one afternoon, and yours will differ. Nothing on this site checks them in a test. The shape is the point. With nobody competing, taking and releasing the lock made the same work three to five times slower. With two threads fighting over it for every single addition, it was more than ten times slower again. Both right answers are in the table, and the one with two threads took 36 to 53 times as long as the one with a single thread and no lock. Here the second thread made things worse, not better.
+
+The order of the rows is what travels. The sizes don't. On the same PC under Windows, with Python 3.11, two threads fighting over the lock took roughly two to three times as long as one thread with the lock, not ten.
+
+The people who build Python know this cost well. Two attempts to replace its one global lock with many small ones "exhibited a sharp drop in single-thread performance (at least 30% slower)", says its FAQ, "due to the amount of fine-grained locking necessary".
+
+**Being stuck behind a slow holder.** A thread holding a lock can be paused by the scheduler like any other. Everyone waiting for the lock then waits for a thread that isn't even running. That's the Pathfinder story. The repair the team used is called **priority inheritance**: while an urgent task waits for a lock, the task holding it borrows the urgent task's priority, so nothing less important can keep it off the processor.
+
+## What a lock is made of
+
+Could you build a lock from an ordinary variable? Load **A home-made lock** in the lab. Each thread looks at a flag, waits until it's 0, sets it to 1, does its work, and sets it back. Check every schedule: the counter can still end at 1. Looking at the flag and setting it are two steps, and both threads can look before either sets. It's the last lesson's check-then-act race, moved into the lock.
+
+A lock *can* be made from ordinary variables, but it takes far more than this. Edsger Dijkstra credits a way of doing it for two threads to T. J. Dekker "in the early sixties", and calls it "complicated". [A later lesson](/learn/concurrency/memory-ordering/) shows why even a lock of that kind fails on a modern processor. The practical way out is help from the hardware: one instruction that does the looking and the setting as a single step that can't be split. Such steps are called **atomic**. The classic one is **test-and-set**. It writes 1 to a memory location and hands back what was there before, all at once. If you get back 0, the flag was free and is now yours. If you get back 1, someone else has it, and your write of 1 changed nothing.
+
+The **Spin lock** program in the lab is built on it. It works, and the check confirms the counter always ends at 2. But look at how a thread waits: it goes round a loop asking again and again. That's **spinning**. A spinning thread is using a core to do nothing, and if the holder has been paused, it's doing nothing for a long time. *Operating Systems: Three Easy Pieces* is blunt about a second problem: "spin locks don't provide any fairness guarantees. Indeed, a thread spinning may spin forever". A thread that never gets its turn is said to **starve**.
+
+So the locks you get from an operating system or a language usually don't spin for long. They ask the scheduler to put the waiting thread to sleep and wake it when the lock is free. Sleeping costs nothing while it lasts, but going to sleep and waking up are both slow compared with a few turns round a loop. Many real locks spin briefly first, in case the lock is about to be released, and only then sleep.
+
+### Doing without the lock
+
+Hardware offers a few more atomic instructions, and sometimes one of them is the whole job.
+
+- **Atomic add** reads, adds and writes as one step. The mission's fourth step uses it: no lock, no waiting, and every schedule ends at 2.
+- **Compare-and-swap** says: "if this location still holds the value I read, replace it with my new value, and tell me whether you did". Load **No lock: compare_and_swap and retry**. Each thread reads the counter, works out the new value, and tries to swap it in. If another thread got there first, the swap fails and it goes round again with a fresh read. A swap fails only because some other thread's swap succeeded, so however the scheduler behaves, somebody always gets through. Code with that guarantee is called **lock-free**. It isn't a promise to each thread: one unlucky thread can lose the swap again and again.
+
+Lock-free code isn't free. It fits jobs that come down to changing one location, and when many threads compete, each failed swap is work thrown away. It's also harder to get right than a lock. Go's documentation says of its own atomic operations: "These functions require great care to be used correctly." For most code, a lock held briefly is the right tool.
+
+## Locking the same lock twice
+
+Load **One thread, the same lock twice**. One thread takes `m`, and then, part-way through, some helper it calls takes `m` again. The thread is now waiting for a lock that only it can release. Nothing else is needed for it to be stuck for good. This is the smallest case of a **deadlock**: threads waiting in a circle for locks that the others hold, here a circle of one. [The next lesson](/learn/concurrency/deadlock/) is about the bigger circles.
+
+This happens in real code when one locked function calls another that uses the same lock. A **reentrant** lock is built to allow it. Python has one, `RLock`, which its documentation describes as "a synchronization primitive that may be acquired multiple times by the same thread". It keeps a count of how many times its owner has taken it and is only free when that count is back at zero. The lab's locks, and Python's plain `Lock`, don't count.
+
+<Callout kind="real">
+The lab's lock is the bare idea. It has no queue, so it can't show who gets the lock next or whether that's fair. It has no priorities and no clock, so it can't show priority inversion or how long anything takes: the cost you can see here is steps a thread couldn't take, not seconds. Real locks are also not usually spun up from one instruction by you. You use the one your language provides, with a form like Python's `with lock:` that can't forget the unlock. And the lab says what a real program can't: which lines a lock is *meant* to protect. In most languages nothing stops a thread touching shared data without the lock: it stays a promise between programmers. A few put the data inside the lock so the compiler can check. Rust's documentation says of its mutex that the data "can only be accessed through" the guards that taking the lock hands back.
+</Callout>
+
+<GoDeeper title="Test-and-set written out, and why a spinning lock can be right">
+**Test-and-set as code.** This C function, from *Operating Systems: Three Easy Pieces*, describes what the instruction does. On a real processor it's one instruction, which is the whole point, so this is a description and not an implementation:
+
+```c
+int TestAndSet(int *old_ptr, int new) {
+    int old = *old_ptr; // fetch old value at old_ptr
+    *old_ptr = new;     // store 'new' into old_ptr
+    return old;         // return the old value
+}
+```
+
+A spin lock is then `while (TestAndSet(&flag, 1) == 1) ;` to take it and `flag = 0` to release it. The textbook notes that different processors give the instruction different names: on x86 it's the locked form of an exchange instruction, `xchg`.
+
+**When spinning is the better choice.** On one core, spinning is hopeless: the thread you're waiting for can't run while you spin. On several cores, the textbook's verdict is that spin locks "work reasonably well" when there are about as many threads as cores: if the critical section is short, the lock is likely to be free again before a sleep and a wake-up would have finished. That's why real locks often do both, spinning for a moment and then sleeping. The textbook calls this a two-phase lock.
+
+**How the lab models atomic steps.** In the lab's language, every line is already one indivisible step, and a line may touch shared memory once. `atomic_add`, `test_and_set` and `compare_and_swap` are the three lines allowed to read and write the same location in one step. That rule is the hardware's rule, restated: ordinary instructions get one access, and a few special ones get a read and a write together.
+
+**Compare-and-swap is the stronger tool.** Anything test-and-set can do, compare-and-swap can do: a lock is "swap 0 for 1, and tell me if it worked". It can also do what test-and-set can't, such as the retry loop above, because it lets a thread say what it expects to find.
+</GoDeeper>
+
+<Quiz
+  id="conc-locks-1"
+  q="Two threads update one counter. Thread A wraps its update in lock(m) and unlock(m). Thread B wraps its update in lock(n) and unlock(n). What happens?"
+  options={["It's safe: each update is inside a lock", "Updates can still be lost. Neither thread ever waits for the other, because they aren't taking the same lock", "The program gets stuck, because two locks always deadlock"]}
+  answer={1}
+  explain="A lock keeps out only the threads that ask for that same lock. With one each, both can be between lock and unlock at once, and the check in the lab finds a schedule ending at 1."
+/>
+
+<Quiz
+  id="conc-locks-2"
+  q="On Mars Pathfinder, a high-priority task was waiting for a lock held by a low-priority task. Why did that turn into a missed deadline?"
+  options={["The lock was broken and let two tasks in at once", "Medium-priority tasks kept running ahead of the low-priority holder, so it couldn't finish and release the lock, and the high-priority task waited behind all of them", "The low-priority task forgot to unlock"]}
+  answer={1}
+  explain="That's priority inversion. The lock worked as designed. The scheduler, knowing nothing about who was waiting on whom, kept the holder off the processor. Priority inheritance repairs it by lending the holder the waiter's priority."
+/>
+
+<Quiz
+  id="conc-locks-3"
+  q="Why can't a lock be built from an ordinary variable by checking 'is the flag 0?' and then setting it to 1?"
+  options={["Variables are too slow to use as locks", "The check and the set are two steps. Two threads can both see 0 before either writes 1, and then both are inside", "It can, as long as the flag is checked twice"]}
+  answer={1}
+  explain="It's check-then-act again. Real locks use one atomic step that does both, such as test-and-set, which writes 1 and hands back the old value in a single instruction. Checking twice only makes the gap smaller."
+/>
+
+## What to remember
+
+- A lock lets one thread at a time into a critical section. Everyone must use the same lock, around the whole read-to-write stretch, and release it.
+- With a lock, the bad schedules aren't rare. They're gone: the check finds 2 orders where there were 20.
+- The price is waiting. Hold locks briefly, and don't use one lock for unrelated data.
+- A lock costs time even with nobody competing, and far more when threads fight over it.
+- An urgent thread stuck behind a low-priority lock-holder that can't get the processor is priority inversion. It reset a spacecraft.
+- Real locks are built on atomic hardware instructions like test-and-set and compare-and-swap. A flag you check and then set isn't a lock.
+- Taking a lock you already hold is a deadlock with yourself, unless the lock is reentrant.

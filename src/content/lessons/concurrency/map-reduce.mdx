@@ -1,0 +1,198 @@
+---
+title: Divide the work across machines
+summary: When a job is too big for one machine, the hard part is not the job. It is splitting it up, sending the pieces out, and carrying on when a machine dies half way. MapReduce hands all of that to a library and asks you for two small functions. Run it a step at a time, kill a worker, and find the innocent-looking shortcut that makes it give wrong answers.
+minutes: 24
+xp: 60
+tiers: [browser]
+builds_on: [concurrency/speedup]
+sources:
+  - title: Jeffrey Dean and Sanjay Ghemawat - MapReduce, Simplified Data Processing on Large Clusters (OSDI 2004)
+    url: https://static.googleusercontent.com/media/research.google.com/en//archive/mapreduce-osdi04.pdf
+  - title: Apache Hadoop - MapReduce Tutorial
+    url: https://hadoop.apache.org/docs/stable/hadoop-mapreduce-client/hadoop-mapreduce-client-core/MapReduceTutorial.html
+  - title: Matei Zaharia and others - Resilient Distributed Datasets, A Fault-Tolerant Abstraction for In-Memory Cluster Computing (NSDI 2012)
+    url: https://www.usenix.org/system/files/conference/nsdi12/nsdi12-final138.pdf
+  - title: Guy Blelloch - Programming Parallel Algorithms (Communications of the ACM, March 1996), section "Work and Depth"
+    url: https://www.cs.cmu.edu/~scandal/cacm/node1.html
+---
+
+A 2004 paper from Google tells a story from its own machine rooms. Network maintenance was being done on a cluster that was in the middle of a large job, and it "was causing groups of 80 machines at a time to become unreachable for several minutes." The job did not fail. The framework "re-executed the work done by the unreachable worker machines, and continued to make forward progress, eventually completing the MapReduce operation."
+
+Eighty machines gone, repeatedly, and the answer still came out right. The people who wrote the job itself had written nothing to make that happen.
+
+The framework was **MapReduce**, and the paper's authors, Jeffrey Dean and Sanjay Ghemawat, had built it. Their starting point was that Google's big computations were mostly easy, and their surroundings were not: "the input data is usually large and the computations have to be distributed across hundreds or thousands of machines in order to finish in a reasonable amount of time." Splitting the work, moving the data and coping with failures "conspire to obscure the original simple computation with large amounts of complex code".
+
+Their answer was to write that complex code once.
+
+## Two functions
+
+[The last lesson](/learn/concurrency/speedup/) found that a job speeds up when its steps don't wait for one another. MapReduce is a shape for jobs that guarantees it. You supply two functions:
+
+- **map** takes one record of input and emits any number of `(key, value)` pairs.
+- **reduce** takes one key together with every value emitted for it, and produces a result for that key.
+
+The names, the authors say, were "inspired by the map and reduce primitives present in Lisp and many other functional languages."
+
+The paper's first example counts how often each word occurs in a pile of documents. This is its pseudo-code, shown and not run:
+
+```text
+map(String key, String value):
+  // key: document name
+  // value: document contents
+  for each word w in value:
+    EmitIntermediate(w, "1");
+
+reduce(String key, Iterator values):
+  // key: a word
+  // values: a list of counts
+  int result = 0;
+  for each v in values:
+    result += ParseInt(v);
+  Emit(AsString(result));
+```
+
+Map knows nothing about other documents. Reduce knows nothing about other words. That ignorance is the whole point: any two map calls can run at the same time on different machines, and so can any two reduce calls for different keys.
+
+Between the two sits the one step you don't write. The library collects every pair with the same key and delivers them together to one reduce call. That is the **shuffle**.
+
+Here is the whole model in one small program, on one machine. The `map_reduce` function is the library. Everything about a particular job is in the two functions handed to it, and the second job reuses the library unchanged. It builds an index: for each word, which documents contain it. That is another of the paper's own examples.
+
+<CodeLab code={`docs = [(1, "the panda eats the bamboo"), (2, "the red panda sleeps"), (3, "bamboo grows in the rain")]
+
+def map_reduce(records, map_fn, reduce_fn):
+    groups = {}
+    for key, value in records:
+        for k, v in map_fn(key, value):
+            groups[k] = groups.get(k, []) + [v]
+    result = {}
+    for k in sorted(groups):
+        result[k] = reduce_fn(k, groups[k])
+    return result
+
+def count_map(doc_id, text):
+    return [(word, 1) for word in text.split()]
+
+def count_reduce(word, values):
+    return sum(values)
+
+def index_map(doc_id, text):
+    return [(word, doc_id) for word in text.split()]
+
+def index_reduce(word, values):
+    return sorted(set(values))
+
+print(map_reduce(docs, count_map, count_reduce))
+print(map_reduce(docs, index_map, index_reduce))
+`} />
+
+## Across machines
+
+On a cluster, the same three stages are spread out.
+
+1. **Split.** The input is cut into pieces, and each piece becomes a **map task**.
+2. **Map.** Each map task runs your map function over its piece and keeps the pairs it emits.
+3. **Shuffle.** Each pair is sent to one of `R` **reduce tasks**, chosen by its key. The paper's default is "hash(key) mod R": turn the key into a number and take the remainder. Every pair with the same key lands on the same reduce task, which is all that matters.
+4. **Reduce.** Each reduce task groups what it received by key and runs your reduce function once for each key.
+
+One more program, the **master**, hands out tasks to **workers** and keeps track of which have finished.
+
+In the lab, the input is six lines. Step through it and read each table as it fills.
+
+<MapReduceLab />
+
+## When a worker dies
+
+With thousands of machines, some machine is always failing. The paper's method for noticing is plain: "The master pings every worker periodically. If no response is received from a worker in a certain amount of time, the master marks the worker as failed."
+
+What then? The master gives the dead worker's tasks to someone else, and they are run again from the start. The paper explains why even finished map tasks have to be redone: "their output is stored on the local disk(s) of the failed machine and is therefore inaccessible."
+
+Running a task twice is only safe if the second run produces what the first did. That is where the shape of the model pays for itself. A map function is supposed to be written a certain way: a record in, pairs out, no memory of earlier calls and nothing changed outside itself. Nothing checks that for you. Written that way, it can be run again, anywhere, with the same result. In the authors' words, the functional model lets them "use re-execution as the primary mechanism for fault tolerance."
+
+Their own measurement: sorting about a terabyte, 10 billion records of 100 bytes, on a cluster of roughly 1,800 machines took 891 seconds. They ran it again and "intentionally killed 200 out of 1746 worker processes several minutes into the computation". That run took 933 seconds, 5% longer.
+
+<Callout kind="trap" title="The combiner that changes the answer">
+The shuffle is the expensive part, because it is the part that crosses the network. In the lab's word count, 30 pairs make the trip, 9 of them saying `(the, 1)`. It is tempting to add them up on the map side first and send `(the, 3)` once. The paper calls this a **combiner**, "partial merging of this data before it is sent over the network", and with three map tasks it cuts the lab's 30 pairs to 20.
+
+The paper introduces it for the case where the reduce function "is commutative and associative", and there the reduce function itself can serve as the combiner. Adding is both. Order doesn't matter, and neither does grouping, so sums of partial sums are the sum.
+
+An average is not associative: how the values are grouped changes the result. Switch the lab to the temperature job with the reduce function as its combiner. Oslo's four readings are 2, 4, 6 and 8, and their average is 5. Three map tasks see them as 2 and 4, then 6, then 8. They send on 3, 6 and 8, and the reduce task averages those to 5.67. Nothing crashed and nothing warned. With one map task the same code gives 5, so a small test would pass.
+
+The cure is to send something that can be combined safely: a sum and a count. Divide once, at the very end.
+</Callout>
+
+<CodeLab code={`def mean(xs):
+    return sum(xs) / len(xs)
+
+oslo = [2, 4, 6, 8]
+print("one machine:", mean(oslo))
+
+# The same four readings, as three map tasks saw them.
+pieces = [[2, 4], [6], [8]]
+print("average of averages:", mean([mean(p) for p in pieces]))
+
+partial = [(sum(p), len(p)) for p in pieces]
+print("partial sums and counts:", partial)
+print("sum and count:", sum([s for s, n in partial]) / sum([n for s, n in partial]))
+`} />
+
+## The slow part comes back
+
+The last lesson's ceiling still applies. MapReduce makes the map stage and the reduce stage wide, and the job is then as slow as its slowest piece.
+
+**Stragglers.** The paper names "a machine that takes an unusually long time to complete one of the last few map or reduce tasks", and gives an example of a machine with a bad disk whose reads slowed "from 30 MB/s to 1 MB/s". The library's answer is to start a second copy of the last few tasks on other machines and take whichever finishes first. With that turned off, the same sort "takes 44% longer".
+
+**Skew.** Hashing can spread keys evenly, but not pairs. In the lab's word count with 3 reduce tasks, one task receives 22 of the 30 pairs and another receives 2. Fourteen of the 22 are for two words, `the` and `bamboo`. (The lab's simple key rule also deals the 13 different words out unevenly, 7, 5 and 1. A real hash does better on keys, and no hash can split one common key.) One overloaded reduce task is a serial part, and adding machines doesn't shorten it.
+
+<Callout kind="real" title="What the lab leaves out, and what MapReduce is bad at">
+The lab has six lines and its workers are rows in a table. Nothing is sent anywhere, and "killing" a worker deletes a table cell. Its key-to-task rule adds up character codes, where a real system uses a proper hash. Kill a worker after the shuffle and the lab does nothing, because the reduce tasks already hold its pairs. The paper's master does not reason that way: any map tasks a failed worker had completed "are reset back to their initial idle state" to be run again. The lab's master never fails. The paper's master could, and the authors' implementation "aborts the MapReduce computation if the master fails", leaving the caller to retry.
+
+The lab kills workers only between steps. A real worker dies in the middle of writing, and the paper relies on the file system's atomic rename so that a half-written output is never mistaken for a finished one.
+
+The page's tests run both jobs for every way of dealing the six lines out to up to four map tasks, with one, two and three reduce tasks. For four of the lab's settings they also kill every worker the lab lets you kill, at every step, one and two at a time. With no combiner or a sound one, the result always equals a plain loop on one machine. That is a check on six lines, within those bounds, and not a proof about clusters.
+
+MapReduce is not the end of the story. The authors of a later system, Spark, built it for the "applications that current computing frameworks handle inefficiently: iterative algorithms and interactive data mining tools." Their complaint was that the only way to pass data from one MapReduce job to the next was "to write it to an external stable storage system", which is slow when a method needs many passes over the same data. The two functions live on all the same. Apache Hadoop's MapReduce tutorial still describes a combiner as a way "to cut down the amount of data transferred from the Mapper to the Reducer."
+</Callout>
+
+<GoDeeper title="Why the combining step must be commutative and associative, and the link to the summing tree">
+A combiner changes how the values for one key are grouped before reduce sees them, and the shuffle delivers them in no promised order. So the final answer must not depend on grouping or on order.
+
+**Associative** means grouping doesn't matter: `(a + b) + c = a + (b + c)`. **Commutative** means order doesn't matter: `a + b = b + a`. Addition, multiplication, maximum and minimum have both properties. Averaging two numbers is commutative and not associative: the average of (the average of 2 and 4) and 6 is 4.5, the average of 2 and (the average of 4 and 6) is 3.5, and the average of all three is 4.
+
+The (sum, count) pair works because combining two pairs, `(s1 + s2, n1 + n2)`, is addition in each slot, which is associative and commutative. The trick generalises: find a richer value that can be combined safely and from which the answer you want can be read off at the end. For a variance you would carry the count, the sum and the sum of squares.
+
+This is the same property the last lesson used without naming it. A running total and a tree of pairs give the same sum only because addition is associative, and it was the tree that brought the span down from 15 to 4. Guy Blelloch's figure captioned "Summing 16 numbers on a tree" is a reduce. A reduce function that is associative can be run as a tree, across machines, and one that isn't can only be run as a chain.
+
+**Determinism.** The paper's guarantee is stated for functions that are deterministic: then the output is "equivalent to a sequential execution". If your map function uses a random number or the time of day, a re-executed task may emit different pairs from the first run, and two reduce tasks may each have read a different version.
+</GoDeeper>
+
+<Quiz
+  id="conc-mapreduce-1"
+  q="A worker finishes its map task and then dies before the shuffle. Why can the master hand the task to another worker and still get the right final answer?"
+  options={["The dead worker's output was copied to every other worker in advance", "A map task written to depend only on its piece of the input, and to change nothing else, produces the same pairs when it is run again", "The reduce function is written to tolerate missing data"]}
+  answer={1}
+  explain="Re-execution is the recovery method, and it works because map has no memory and no side effects: same input, same pairs. The finished output was on the dead machine's own disk, which is exactly why it has to be redone. Nothing was copied in advance and nothing is skipped."
+/>
+
+<Quiz
+  id="conc-mapreduce-2"
+  q="A job computes the average order value per customer. To save network traffic, someone uses the reduce function (average the values) as the combiner. On a test with one map task the results are right. What happens on the cluster?"
+  options={["The same right results, with less traffic", "Wrong averages for some customers whose orders are spread unevenly over map tasks, with no error reported", "The job fails with a type error"]}
+  answer={1}
+  explain="An average of averages is only guaranteed to equal the true average when every group is the same size. With one map task there is one group, so the test passes. On the cluster the groups differ, and the result is quietly wrong. Send a sum and a count per customer and divide at the end."
+/>
+
+<Quiz
+  id="conc-mapreduce-3"
+  q="A word-count job has 100 reduce tasks. 99 finish in a minute and one runs for an hour. What is the likeliest reason?"
+  options={["That reduce task's machine is certainly broken", "The keys are skewed: a few very common words all hash to that task, so it received far more pairs than the others", "Reduce tasks always run one after another"]}
+  answer={1}
+  explain="Hashing sends every copy of a key to the same reduce task, so a very common key makes one task's share enormous. A slow machine is possible too, and backup copies of the task help with that, but a second copy of an overloaded task is still overloaded. A combiner helps here, because the common word arrives as a few partial counts and not as millions of ones."
+/>
+
+## What to remember
+
+- MapReduce asks for two functions: map turns a record into `(key, value)` pairs, and reduce turns one key and all its values into a result.
+- The library does the splitting, the shuffle that brings equal keys together, the scheduling and the recovery.
+- Recovery is re-execution. It is safe as long as map and reduce depend only on their input and change nothing else.
+- A combiner saves network traffic. Using the reduce function as the combiner is only correct when it is commutative and associative. An average must travel as a sum and a count.
+- The job is as slow as its slowest task. Stragglers and skewed keys bring the serial part back.

@@ -6518,6 +6518,910 @@ for (const deck of Object.values(DECKS).filter((d) => d.id.startsWith('tool-')))
   });
 }
 
+// ---- concurrency: shared memory on one machine (writer concurrency-a)
+// Each lab is driven the way a learner would drive it and judged on what is on screen. Every
+// count asserted here is computed again in tests/concurrency-a-*.test.ts. The repairs are made
+// by editing the program text the page itself shows, so a preset that changed would fail the
+// edit loudly instead of testing a stale copy.
+{
+  const lab = (kind) => `[data-ilab="${kind}"]`;
+  // A button whose thread can't move is aria-disabled, not disabled: a person can still press it and is told why
+  // nothing happened. Playwright won't click an aria-disabled element unless forced.
+  const press = (page, sel) => page.click(sel, { force: true });
+  const ticks = async (page, r, n) => {
+    const got = await page.locator(`${r} .m-steps li.done`).count();
+    if (got !== n) throw new Error(`${r}: ${got} mission steps ticked, expected ${n}`);
+  };
+  const finished = async (page, r, n) => {
+    await page.locator(`${r} .m-debrief`).waitFor({ state: 'visible', timeout: 15000 });
+    await ticks(page, r, n);
+  };
+  // "A" presses Step A; "A~" presses A's "oldest write to memory".
+  const step = async (page, r, names) => {
+    for (const n of names.trim().split(/\s+/)) await page.click(n.endsWith('~') ? `${r} [data-flush="${n.slice(0, -1)}"]` : `${r} [data-step="${n}"]`);
+  };
+  const open = async (page, r) => {
+    await page.locator(r).scrollIntoViewIfNeeded();
+    if (!(await page.locator(`${r} [data-src]`).isVisible())) await page.click(`${r} .il-edit summary`);
+  };
+  const shown = (page, r) => page.inputValue(`${r} [data-src]`);
+  const load = async (page, r, text) => { await open(page, r); await page.fill(`${r} [data-src]`, text); await page.click(`${r} [data-load]`); };
+  const check = (page, r) => page.click(`${r} [data-check]`);
+  const preset = async (page, r, id) => { await page.selectOption(`${r} [data-preset]`, id); };
+  const swap = (text, from, to, count = 1) => {
+    const n = text.split(from).length - 1;
+    if (n !== count) throw new Error(`expected ${count} of ${JSON.stringify(from)} in the program on the page, found ${n}`);
+    return text.replaceAll(from, to);
+  };
+  const row = (page, r, name, re) => expectText(page, `${r} [data-row="${name}"]`, re);
+  const summary = (page, r, re) => expectText(page, `${r} [data-summary]`, re);
+  const note = (page, r, re) => expectText(page, `${r} [data-note]`, re);
+  const why = (page, r, re) => expectText(page, `${r} .m-steps li.current .m-why`, re);
+  const outcomes = (page, r, kind) => page.locator(`${r} [data-results] tr[data-outcome="${kind}"]`).count();
+
+  await scenario('conc-race-lab', '/learn/concurrency/threads-and-races/', async (page) => {
+    const r = lab('race');
+    await page.locator(r).scrollIntoViewIfNeeded();
+    if (await page.locator(`${r} [data-thread]`).count() !== 2) throw new Error('the lab did not draw its two threads');
+    await row(page, r, 'counter', /0$/);
+    await summary(page, r, /^Not checked yet/);
+    await step(page, r, 'A A A B B B');
+    await row(page, r, 'counter', /2$/);
+    await note(page, r, /Every thread has finished\.$/);
+    await expectText(page, `${r} [data-schedule]`, /6 steps: A A A B B B$/);
+    await ticks(page, r, 1);
+    // A finished thread's button stays focusable and says why nothing happened.
+    await press(page, `${r} [data-step="A"]`);
+    await note(page, r, /^A can't take a step: it is finished\.$/);
+    await page.click(`${r} [data-restart]`);
+    await row(page, r, 'counter', /0$/);
+    await step(page, r, 'A B A B A B');
+    await row(page, r, 'counter', /1$/);
+    await ticks(page, r, 2);
+    await page.click(`${r} [data-back]`);
+    await expectText(page, `${r} [data-schedule]`, /5 steps: A B A B A$/);
+    await check(page, r);
+    await summary(page, r, /^Checked every schedule: 20 schedules, passing through 22 different states, with 2 different endings\.$/);
+    await expectText(page, `${r} [data-results]`, /Finishes with counter = 1\s+18 schedules[\s\S]*Finishes with counter = 2\s+2 schedules/);
+    await ticks(page, r, 3);
+    await page.click(`${r} [data-sample]`);
+    await expectText(page, `${r} [data-sample-out]`, /^1,000 schedules chosen by seeds 1 to 1,000: counter = 1 in 761; counter = 2 in 239\./);
+    await page.click(`${r} [data-random]`);
+    const first = await note(page, r, /^Seed 1 chose this schedule/);
+    await page.click(`${r} [data-random]`);
+    if (await page.locator(`${r} [data-note]`).innerText() !== first) throw new Error('the same seed chose a different schedule');
+    // The language refuses the one-line increment, says why, and leaves the lab as it was.
+    await load(page, r, 'shared counter = 0\n\nthread A:\n    counter = counter + 1\n');
+    await expectText(page, `${r} [data-error]`, /^Line 4: This line touches shared memory 2 times \(reads counter, writes counter\)[\s\S]*The program above is unchanged\.$/);
+    if (await page.locator(`${r} [data-thread]`).count() !== 2) throw new Error('a program that failed to load replaced the one on screen');
+    await preset(page, r, 'twice');
+    if (await page.locator(`${r} [data-error]`).isVisible()) throw new Error('the error stayed after a good program loaded');
+    await check(page, r);
+    await summary(page, r, /48,620 schedules, passing through 300 different states, with 3 different endings/);
+    await ticks(page, r, 3);
+    await page.click(`${r} [data-results] tr:has-text("counter = 2") [data-replay]`);
+    await row(page, r, 'counter', /2$/);
+    await note(page, r, /^Replayed one schedule that ends this way, 18 steps long\./);
+    await ticks(page, r, 4);
+    await preset(page, r, 'separate');
+    await check(page, r);
+    await summary(page, r, /20 schedules, passing through 16 different states, with 1 different ending\.$/);
+    await finished(page, r, 5);
+    await expectText(page, `${r} .m-debrief`, /only 2 give the right answer/);
+  });
+
+  await scenario('conc-locks-lab', '/learn/concurrency/locks/', async (page) => {
+    const r = lab('locks');
+    await open(page, r);
+    const bare = await shown(page, r);
+    // A lock each is no lock: the check finds the lost update and the mission says so.
+    const locked = swap(swap(swap(swap(swap(bare, 'shared counter = 0\n', 'shared counter = 0\nlock m\n'),
+      '    a = counter\n', '    lock(m)\n    a = counter\n'), '    counter = a\n', '    counter = a\n    unlock(m)\n'),
+      '    b = counter\n', '    lock(m)\n    b = counter\n'), '    counter = b\n', '    counter = b\n    unlock(m)\n');
+    const twoLocks = swap(swap(swap(locked, 'lock m\n', 'lock m, n\n'), '    lock(m)\n    b = counter\n', '    lock(n)\n    b = counter\n'), '    counter = b\n    unlock(m)\n', '    counter = b\n    unlock(n)\n');
+    await load(page, r, twoLocks);
+    await check(page, r);
+    await expectText(page, `${r} [data-results]`, /Finishes with counter = 1/);
+    await ticks(page, r, 0);
+    await why(page, r, /ends with counter = 1, not 2/);
+    await load(page, r, locked);
+    // The list shows "Your own version" (read as a value: Firefox gives a <select> no innerText).
+    if (await page.inputValue(`${r} [data-preset]`) !== '') throw new Error('an edited program is still shown under a preset name');
+    await check(page, r);
+    await summary(page, r, /^Checked every schedule: 2 schedules, passing through 21 different states, with 1 different ending\.$/);
+    await ticks(page, r, 1);
+    await step(page, r, 'A');
+    await row(page, r, 'm', /held by A$/);
+    await expectText(page, `${r} [data-thread="B"] .il-status`, /^waiting for lock m, held by A$/);
+    await ticks(page, r, 2);
+    await press(page, `${r} [data-step="B"]`);
+    await note(page, r, /^B can't take a step: it is waiting for lock m, held by A\.$/);
+    // A holder that finishes without unlocking leaves B stuck with no circle of waits. The page
+    // used to call that a deadlock too (review C1-16); the word is kept for a circle.
+    await load(page, r, swap(locked, '    counter = a\n    unlock(m)\n', '    counter = a\n'));
+    await step(page, r, 'A A A A');
+    await note(page, r, /Nothing can move, and not every thread has finished: the program is stuck for good\.$/);
+    await preset(page, r, 'homemade');
+    await check(page, r);
+    await expectText(page, `${r} [data-results]`, /Finishes with counter = 1, flag = 0\s+can't be counted/);
+    await preset(page, r, 'spin');
+    await step(page, r, 'A B B');
+    await ticks(page, r, 2);
+    await step(page, r, 'B');
+    await note(page, r, /exactly a state it was in earlier in this run/);
+    await ticks(page, r, 3);
+    await check(page, r);
+    await summary(page, r, /^Checked every state this program can reach: 49 of them, with 1 different ending\. A schedule can also go round a loop/);
+    await load(page, r, 'shared counter = 0\n\nthread A:\n    atomic_add(counter, 1)\n\nthread B:\n    atomic_add(counter, 1)\n');
+    await check(page, r);
+    await ticks(page, r, 4);
+    await preset(page, r, 'twice');
+    await step(page, r, 'A A');
+    await note(page, r, /this is a deadlock\.$/);
+    await expectText(page, `${r} [data-thread="A"] .il-status`, /^waiting for lock m, held by itself$/);
+    await finished(page, r, 5);
+  });
+
+  await scenario('conc-deadlock-lab', '/learn/concurrency/deadlock/', async (page) => {
+    const r = lab('deadlock');
+    await open(page, r);
+    const transfer = await shown(page, r);
+    await step(page, r, 'T1 T2');
+    await note(page, r, /Nothing can move, and not every thread has finished: this is a deadlock\.$/);
+    await row(page, r, 'a', /held by T1$/);
+    await row(page, r, 'b', /held by T2$/);
+    await expectText(page, `${r} [data-thread="T1"] .il-status`, /^waiting for lock b, held by T2$/);
+    await ticks(page, r, 1);
+    await check(page, r);
+    await summary(page, r, /^Checked every schedule: 6 schedules, passing through 36 different states, with 2 different endings\.$/);
+    await expectText(page, `${r} [data-results]`, /Finishes with alice = 110, bob = 90\s+4 schedules[\s\S]*Gets stuck: T1 is waiting for lock b, held by T2; T2 is waiting for lock a, held by T1 \(alice = 100, bob = 100\)\s+2 schedules/);
+    await ticks(page, r, 2);
+    // Swapping the unlocks changes nothing that matters, and the mission says what is still wrong.
+    await load(page, r, swap(transfer, '    unlock(a)\n    unlock(b)\n', '    unlock(b)\n    unlock(a)\n'));
+    await check(page, r);
+    await ticks(page, r, 2);
+    await why(page, r, /A schedule gets stuck: T1 is waiting for lock b/);
+    await load(page, r, swap(transfer, '    lock(b)\n    lock(a)\n    x = bob', '    lock(a)\n    lock(b)\n    x = bob'));
+    await check(page, r);
+    await summary(page, r, /3 schedules, passing through 34 different states, with 1 different ending\.$/);
+    if (await outcomes(page, r, 'deadlock')) throw new Error('the ordered transfer still lists a deadlock');
+    await ticks(page, r, 3);
+    await preset(page, r, 'philosophers');
+    const phil = await shown(page, r);
+    await check(page, r);
+    await summary(page, r, /234 schedules, passing through 111 different states, with 2 different endings/);
+    await expectText(page, `${r} [data-results] tr[data-outcome="deadlock"]`, /P3 is waiting for lock fork1, held by P1 \(meals = 0\)\s+6 schedules/);
+    await ticks(page, r, 3);
+    await load(page, r, swap(phil, '    lock(fork3)\n    lock(fork1)\n', '    lock(fork1)\n    lock(fork3)\n'));
+    await check(page, r);
+    await summary(page, r, /336 schedules, passing through 103 different states, with 1 different ending\.$/);
+    await ticks(page, r, 4);
+    await preset(page, r, 'polite');
+    await step(page, r, 'T1 T2 T1 T2 T1 T2 T1 T2 T1 T2 T1');
+    await ticks(page, r, 4);
+    await step(page, r, 'T2');
+    await note(page, r, /exactly a state it was in earlier in this run/);
+    await finished(page, r, 5);
+    await check(page, r);
+    await summary(page, r, /106 of them, with 1 different ending\. A schedule can also go round a loop/);
+  });
+
+  await scenario('conc-queue-lab', '/learn/concurrency/producers-and-consumers/', async (page) => {
+    const r = lab('queue');
+    await open(page, r);
+    const cvIf = await shown(page, r);
+    if (await page.locator(`${r} [data-thread]`).count() !== 3) throw new Error('the lab did not draw its three threads');
+    await step(page, r, 'C1 C1 C1');
+    await row(page, r, 'changed', /asleep on it: C1$/);
+    await row(page, r, 'm', /free$/);
+    await expectText(page, `${r} [data-thread="C1"] .il-status`, /^asleep on changed, until someone signals it$/);
+    await check(page, r);
+    await summary(page, r, /^Checked every schedule: 2,248 schedules, passing through 231 different states, with 3 different endings\. Where a signal could wake more than one sleeper, the check tries each of them\.$/);
+    if (await outcomes(page, r, 'crashed') !== 2) throw new Error('expected two rows stopped by an error');
+    await ticks(page, r, 0);
+    await page.click(`${r} [data-results] tr[data-outcome="crashed"] [data-replay] >> nth=0`);
+    await note(page, r, /^Replayed one schedule that ends this way, 16 steps long\.[\s\S]*popped from q, which was empty\. The program has stopped\.$/);
+    await expectText(page, `${r} [data-thread="C1"] .il-status`, /^stopped here by an error$/);
+    await ticks(page, r, 1);
+    const cvWhile = swap(cvIf, 'if len(q)', 'while len(q)', 3);
+    await load(page, r, cvWhile);
+    await check(page, r);
+    await summary(page, r, /4,552 schedules, passing through 227 different states, with 3 different endings/);
+    if (await outcomes(page, r, 'crashed')) throw new Error('the while version still lists a pop from an empty queue');
+    if (await outcomes(page, r, 'deadlock') !== 2) throw new Error('expected two rows that get stuck');
+    await ticks(page, r, 2);
+    await why(page, r, /A schedule gets stuck: P is asleep on changed/);
+    const cvTwo = swap(swap(swap(swap(cvWhile, 'cond changed', 'cond not_full, not_empty'),
+      'wait(changed, m)\n        push(q, 7)\n        signal(changed)', 'wait(not_full, m)\n        push(q, 7)\n        signal(not_empty)'),
+      'wait(changed, m)', 'wait(not_empty, m)', 2), 'signal(changed)', 'signal(not_full)', 2);
+    await load(page, r, cvTwo);
+    await row(page, r, 'not_full', /nobody asleep on it$/);
+    await check(page, r);
+    await summary(page, r, /3,012 schedules, passing through 221 different states, with 1 different ending\./);
+    await ticks(page, r, 3);
+    await preset(page, r, 'join');
+    await check(page, r);
+    await expectText(page, `${r} [data-results]`, /^Finishes with result = 42, seen = 42\s+1 schedule\b/);
+    await preset(page, r, 'sem-swapped');
+    const swapped = await shown(page, r);
+    await check(page, r);
+    await summary(page, r, /128 schedules, passing through 74 different states, with 3 different endings/);
+    await why(page, r, /A schedule gets stuck/);
+    await load(page, r, swap(swapped, '    sem_wait(mutex)\n    sem_wait(slots)\n    push(q, 8)', '    sem_wait(slots)\n    sem_wait(mutex)\n    push(q, 8)'));
+    await check(page, r);
+    await summary(page, r, /72 schedules, passing through 66 different states, with 1 different ending\.$/);
+    await finished(page, r, 4);
+  });
+
+  await scenario('conc-order-lab', '/learn/concurrency/memory-ordering/', async (page) => {
+    const r = lab('order');
+    await page.locator(r).scrollIntoViewIfNeeded();
+    if (await page.locator(`${r} [data-flush]:visible`).count()) throw new Error('store-buffer buttons shown on a program with no store buffers');
+    await check(page, r);
+    await summary(page, r, /^Checked every schedule: 6 schedules, passing through 13 different states, with 3 different endings\.$/);
+    if (await page.locator(`${r} [data-results] tr:has-text("r1 = 0, r2 = 0")`).count()) throw new Error('both reading 0 listed with writes landing at once');
+    await ticks(page, r, 1);
+    await preset(page, r, 'sb-tso');
+    await open(page, r);
+    const tso = await shown(page, r);
+    if (await page.locator(`${r} [data-flush]:visible`).count() !== 2) throw new Error('no "to memory" buttons on the store-buffer program');
+    await step(page, r, 'A');
+    await note(page, r, /^A put "x = 1" in its store buffer\. Memory still says x is 0, and that is what other threads read\.$/);
+    await expectText(page, `${r} [data-thread="A"] .il-buf`, /^Store buffer, oldest first: x = 1$/);
+    await row(page, r, 'x', /in memory\s+0$/);
+    await step(page, r, 'A B B');
+    await expectText(page, `${r} [data-thread="B"] .il-status`, /^finished, with 1 write still in its store buffer$/);
+    await ticks(page, r, 1);
+    await step(page, r, 'A~ B~');
+    await row(page, r, 'x', /1$/);
+    await note(page, r, /Every thread has finished\.$/);
+    await expectText(page, `${r} [data-thread="A"] .il-locals`, /r1 = 0/);
+    await expectText(page, `${r} [data-thread="B"] .il-locals`, /r2 = 0/);
+    await ticks(page, r, 2);
+    await press(page, `${r} [data-flush="A"]`);
+    await note(page, r, /^A has nothing in its store buffer\.$/);
+    await check(page, r);
+    await summary(page, r, /80 schedules, passing through 34 different states, with 4 different endings/);
+    await expectText(page, `${r} [data-results]`, /Finishes with x = 1, y = 1, r1 = 0, r2 = 0\s+18 schedules/);
+    await ticks(page, r, 3);
+    const oneFence = swap(tso, '    x = 1\n', '    x = 1\n    fence()\n');
+    await load(page, r, oneFence);
+    await check(page, r);
+    await ticks(page, r, 3);
+    await why(page, r, /still ends with r1 = 0 and r2 = 0/);
+    await load(page, r, swap(oneFence, '    y = 1\n', '    y = 1\n    fence()\n'));
+    await check(page, r);
+    await summary(page, r, /160 schedules, passing through 31 different states, with 3 different endings/);
+    await ticks(page, r, 4);
+    await preset(page, r, 'flags');
+    await check(page, r);
+    await expectText(page, `${r} [data-results]`, /a_in = 1, b_in = 1\s+7,380 schedules/);
+    await finished(page, r, 5);
+    await preset(page, r, 'publish');
+    await check(page, r);
+    await expectText(page, `${r} [data-results]`, /^Finishes with data = 42, ready = 1\s+30 schedules/);
+    // The false-sharing count, run by the page's own Python.
+    const code = page.locator('[data-codelab]').first();
+    await code.scrollIntoViewIfNeeded();
+    await code.locator('[data-run]').click();
+    await expectText(page, '[data-codelab] [data-out]', /same line: 7\s+a line each: 0/);
+  });
+
+  // Three thread cards, a table of endings and long status lines: the widest this lab gets.
+  await scenario('conc-lab-phone', '/learn/concurrency/producers-and-consumers/', async (page) => {
+    const r = lab('queue');
+    await page.locator(r).scrollIntoViewIfNeeded();
+    await step(page, r, 'C1 C1 C1 C2 C2 C2');
+    await check(page, r);
+    await page.click(`${r} [data-results] tr[data-outcome="crashed"] [data-replay] >> nth=0`);
+    await page.click(`${r} [data-sample]`);
+    await open(page, r);
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    if (over > 1) throw new Error(`the lab pushes the page ${over}px sideways at 375px`);
+    const off = await page.evaluate((sel) => [...document.querySelectorAll(`${sel} button, ${sel} select, ${sel} .il-status`)]
+      .filter((e) => e.getClientRects().length && (e.getBoundingClientRect().right > innerWidth + 1 || e.getBoundingClientRect().left < -1))
+      .filter((e) => !e.closest('.il-tablewrap')).map((e) => e.textContent.trim().slice(0, 30)), r);
+    if (off.length) throw new Error(`controls off the screen at 375px: ${off.join(' | ')}`);
+  }, { width: 375 });
+}
+
+// ---- concurrency: without shared memory, and parallel speedup (writer concurrency-b)
+// Each lab is driven as a learner would drive it, and judged on what is on screen.
+// Every number asserted here is computed again in tests/concurrency-b-*.test.ts.
+{
+  const ticks = async (page, r, n) => {
+    const got = await page.locator(`${r} .m-steps li.done`).count();
+    if (got !== n) throw new Error(`${r}: ${got} mission steps ticked, expected ${n}`);
+  };
+  const finished = async (page, r, n) => {
+    await page.locator(`${r} .m-debrief`).waitFor({ state: 'visible', timeout: 15000 });
+    await ticks(page, r, n);
+  };
+  const notFinished = async (page, r) => { if (await page.locator(`${r} .m-debrief`).isVisible()) throw new Error(`${r}: mission finished too early`); };
+  const runCode = async (page, nth, re) => {
+    const lab = page.locator('[data-codelab]').nth(nth);
+    await lab.scrollIntoViewIfNeeded();
+    await lab.locator('[data-run]').click();
+    await expectText(page, `[data-codelab] >> nth=${nth} >> [data-out]`, re);
+  };
+  const count = async (page, sel, n, what) => { const got = await page.locator(sel).count(); if (got !== n) throw new Error(`${what}: ${got}, expected ${n}`); };
+  const hidden = async (page, sel, what) => { if (await page.locator(sel).first().isVisible()) throw new Error(`${what} is on screen and should not be`); };
+  const shown = async (page, sel, what) => { if (!await page.locator(sel).first().isVisible()) throw new Error(`${what} is not on screen`); };
+
+  await scenario('concurrency-b-event-loop', '/learn/concurrency/async-and-event-loops/', async (page) => {
+    await runCode(page, 0, /^nothing has run yet, state is idle\nclick: start the download\n\(a click was logged\)\nclick: ignored while loading\n/);
+    await runCode(page, 1, /\n26 ms: B replied\n48 ms: C replied\n64 ms: A replied\nall done at 64 ms\n$/);
+    const r = '[data-evlab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const total = (re) => expectText(page, `${r} [data-total]`, re);
+    const clock = (re) => expectText(page, `${r} [data-clock]`, re);
+    const run = () => page.click(`${r} [data-run]`);
+    await ticks(page, r, 0);
+    // The other scenarios' options are off screen. A display rule once beat [hidden] on this site.
+    await hidden(page, `${r} [data-how]`, 'the report option, in the three-requests scenario');
+    await hidden(page, `${r} [data-gap]`, 'the counter option, in the three-requests scenario');
+    // One request at a time: three turns, one per request, the thread asleep through each wait.
+    await clock(/^Clock: 0 ms\. The thread takes the requests in the order they arrived\.$/);
+    await total(/^Not started\.$/);
+    await page.click(`${r} [data-turn]`);
+    await expectText(page, `${r} [data-log] li >> nth=0`, /^0 to 64 ms: A: read the request, sleep 60 ms \(ask the database\), send the reply\. A is finished\.$/);
+    await expectText(page, `${r} [data-task="A"]`, /done\s+64 ms\s+64 ms/);
+    await expectText(page, `${r} [data-task="B"]`, /ready for the thread/);
+    await run();
+    await total(/^All done at 132 ms\. The thread spent 12 ms running requests' code, 120 ms asleep waiting for one answer, 0 ms with nothing ready\.$/);
+    await count(page, `${r} [data-strip] i.sleep`, 3, 'stretches of the strip drawn as asleep');
+    // The strip's pieces are made by script: they are only dashed if the lab's global styles reach them.
+    const dashed = await page.locator(`${r} [data-strip] i.sleep`).first().evaluate((e) => getComputedStyle(e).borderTopStyle);
+    if (dashed !== 'dashed') throw new Error(`a sleeping stretch has border style "${dashed}": the lab's styles are not applying`);
+    if (!await page.locator(`${r} [data-turn]`).isDisabled()) throw new Error('Next turn is still offered after everything finished');
+    await ticks(page, r, 1);
+    // The event loop: the same work, the waits overlapping.
+    await page.selectOption(`${r} [data-mode]`, 'loop');
+    await clock(/^Clock: 0 ms\. Ready, in the order the loop will take them: A, B, C\.$/);
+    await count(page, `${r} [data-log] li`, 0, 'log lines left over from the last run');
+    await count(page, `${r} [data-tasks] tr`, 3, 'request rows after starting again');
+    for (let i = 0; i < 3; i++) await page.click(`${r} [data-turn]`);
+    await clock(/^Clock: 6 ms\. Nothing is ready: every request is waiting for an answer or has not arrived\.$/);
+    await expectText(page, `${r} [data-task="B"]`, /waiting for an answer due at 24 ms/);
+    await page.click(`${r} [data-turn]`);
+    await expectText(page, `${r} [data-log] li >> nth=3`, /^6 ms: nothing is ready, so the thread rests until 24 ms\. 24 to 26 ms: B: send the reply\. B is finished\.$/);
+    await run();
+    await total(/^All done at 64 ms\. The thread spent 12 ms running requests' code, 0 ms asleep waiting for one answer, 52 ms with nothing ready\.$/);
+    const label = await page.locator(`${r} [data-strip]`).getAttribute('aria-label');
+    if (label !== "The thread's time so far: 12 ms running requests' code, 0 ms asleep waiting for one answer, 52 ms with nothing ready.") throw new Error(`the strip is described as "${label}"`);
+    await ticks(page, r, 2);
+    // The report: one piece starves the quick requests; 50 ms pieces are not small enough.
+    await page.selectOption(`${r} [data-scenario]`, 'report');
+    await shown(page, `${r} [data-how]`, 'the report option');
+    await run();
+    await total(/^All done at 226 ms\. .* The slower of the two quick requests took 219 ms from arriving to being answered\.$/);
+    await ticks(page, r, 3);
+    await page.selectOption(`${r} [data-how]`, 'chunks50');
+    await run();
+    await total(/took 101 ms from arriving to being answered\.$/);
+    await ticks(page, r, 3);
+    await expectText(page, `${r} .m-steps li.current .m-why`, /^That run kept a quick request waiting 101 ms\./);
+    await page.selectOption(`${r} [data-how]`, 'chunks10');
+    await run();
+    await total(/^All done at 208 ms\. .* took 29 ms from arriving to being answered\.$/);
+    await ticks(page, r, 4);
+    // The counter: spacing the requests hides the race and ticks nothing.
+    await page.selectOption(`${r} [data-scenario]`, 'counter');
+    await hidden(page, `${r} [data-how]`, 'the report option, in the counter scenario');
+    await page.selectOption(`${r} [data-gap]`, '20');
+    await run();
+    await total(/Two requests each added 1, and the counter ends on 2\.$/);
+    await ticks(page, r, 4);
+    await page.selectOption(`${r} [data-gap]`, '0');
+    await run();
+    await total(/Two requests each added 1, and the counter ends on 1\.$/);
+    await ticks(page, r, 5);
+    await notFinished(page, r);
+    await page.selectOption(`${r} [data-pause]`, 'no');
+    await run();
+    await total(/^All done at 4 ms\. .* Two requests each added 1, and the counter ends on 2\.$/);
+    await finished(page, r, 6);
+  });
+
+  await scenario('concurrency-b-messages', '/learn/concurrency/message-passing/', async (page) => {
+    await runCode(page, 0, /^20 orders: ends on 1 in 18 and on 2 in 2\n2 orders of two adds: \[2, 2\]\n/);
+    await runCode(page, 1, /^no memory: 25\nremembers request numbers: 15\n/);
+    const r = '[data-msglab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const said = (re) => expectText(page, `${r} [data-said]`, re);
+    const end = (re) => expectText(page, `${r} [data-end]`, re);
+    const explored = (re) => expectText(page, `${r} [data-explored]`, re);
+    // A message is picked the way a learner picks it: by what its row says.
+    const deliver = (text) => page.click(`${r} [data-wire] button[aria-label='Deliver: ${text}']`);
+    const lose = (text) => page.click(`${r} [data-wire] button[aria-label='Lose: ${text}']`);
+    await ticks(page, r, 0);
+    await count(page, `${r} [data-wire] li`, 2, 'messages in flight to begin with');
+    await hidden(page, `${r} [data-opt="retry"]`, 'the payment option, in the two-messages scenario');
+    await hidden(page, `${r} [data-timeout]`, 'Time out, in the two-messages scenario');
+    // In order first: right, and not what the mission asks.
+    await deliver('sender to receiver: "set 1"');
+    await said(/^Delivered "set 1" from sender to receiver\. The receiver now holds 1\.$/);
+    // After a move the keyboard's place is on what is left to act on, not lost with the row that went.
+    const focus = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName);
+    if (focus !== 'Deliver: sender to receiver: "set 2"') throw new Error(`after a delivery, focus is on "${focus}"`);
+    await deliver('sender to receiver: "set 2"');
+    await end(/^The run is over\. The receiver ends on 2\.$/);
+    await expectText(page, `${r} [data-wire]`, /^Nothing in flight\.$/);
+    await ticks(page, r, 0);
+    await page.click(`${r} [data-reset]`);
+    await deliver('sender to receiver: "set 2"');
+    await deliver('sender to receiver: "set 1"');
+    await end(/^The run is over\. The receiver ends on 1\.$/);
+    await ticks(page, r, 1);
+    // An ordered channel: the newer message is held back, and nothing can be lost.
+    await page.check(`${r} [data-opt="fifo"]`);
+    await expectText(page, `${r} [data-wire] li >> nth=1`, /held back: an older message from this sender goes first/);
+    await count(page, `${r} [data-wire] [data-deliver]`, 1, 'messages the ordered channel will deliver now');
+    await count(page, `${r} [data-wire] [data-lose]`, 0, 'messages the ordered channel will lose');
+    await page.click(`${r} [data-explore]`);
+    await explored(/^Only 1 delivery order is possible on this channel\. The receiver ends on 2\.$/);
+    // Get then set: both clients are told 0.
+    await page.selectOption(`${r} [data-scenario]`, 'getset');
+    const stale = (await page.locator(`${r} [data-explored]`).innerText()).trim();
+    if (stale) throw new Error(`the last scenario's search result is still shown: "${stale}"`);
+    await deliver('client 1 to counter: "get"');
+    await deliver('client 2 to counter: "get"');
+    await deliver('counter to client 1: "value is 0"');
+    await deliver('counter to client 2: "value is 0"');
+    await said(/^Delivered "value is 0" from counter to client 2\. client 2 adds 1 in its own memory and sends "set 1"\.$/);
+    await deliver('client 1 to counter: "set 1"');
+    await deliver('client 2 to counter: "set 1"');
+    await end(/^The run is over\. The counter ends on 1\.$/);
+    await ticks(page, r, 2);
+    await page.click(`${r} [data-explore]`);
+    await explored(/^Tried all 20 delivery orders with nothing lost\. The counter ends on 1 in 18 and on 2 in 2\.$/);
+    await ticks(page, r, 2);
+    await page.selectOption(`${r} [data-scenario]`, 'add');
+    await page.click(`${r} [data-explore]`);
+    await explored(/^Tried all 2 delivery orders with nothing lost\. The counter ends on 2 in every one\.$/);
+    await ticks(page, r, 3);
+    // The payment. Losing the request and retrying takes the money once, and ticks nothing.
+    await page.selectOption(`${r} [data-scenario]`, 'pay');
+    await shown(page, `${r} [data-opt="retry"]`, 'the retry option');
+    await shown(page, `${r} [data-timeout]`, 'Time out');
+    const pay = 'shop to bank: "pay 10 (request 1)"', ok = 'bank to shop: "ok (request 1)"';
+    await lose(pay);
+    await said(/^Lost on the way: "pay 10 \(request 1\)" from shop to bank\. Nobody is told\.$/);
+    await page.click(`${r} [data-timeout]`);
+    await said(/^The shop stops waiting and sends the same request again\.$/);
+    await deliver(pay); await deliver(ok);
+    await end(/^The run is over\. The shop got its "ok"\. The bank took 10\. 1 message was lost\.$/);
+    await ticks(page, r, 3);
+    if (!await page.locator(`${r} [data-timeout]`).isDisabled()) throw new Error('Time out is offered when nobody is waiting');
+    // Lose the answer instead: the shop sees the same thing, and the bank takes the money twice.
+    await page.click(`${r} [data-reset]`);
+    await deliver(pay);
+    await said(/^Delivered "pay 10 \(request 1\)" from shop to bank\. The bank takes 10 and answers "ok"\. Balance taken: 10\.$/);
+    await lose(ok);
+    await page.click(`${r} [data-timeout]`);
+    await expectText(page, `${r} [data-proc="shop"]`, /sent "pay 10" \(request 1\); no answer yet: timed out; sent "pay 10" \(request 1\) again$/);
+    await deliver(pay); await deliver(ok);
+    await end(/^The run is over\. The shop got its "ok"\. The bank took 20\. The customer paid more than once\. 1 message was lost\.$/);
+    await ticks(page, r, 4);
+    await notFinished(page, r);
+    await page.click(`${r} [data-explore]`);
+    await explored(/The bank can end having taken 0, 10, 20 or 30\. When the shop got "ok", the bank had taken 10, 20 or 30\./);
+    // The same schedule with request numbers on.
+    await page.check(`${r} [data-opt="ids"]`);
+    await deliver(pay); await lose(ok);
+    await page.click(`${r} [data-timeout]`);
+    await deliver(pay);
+    await said(/The bank has already carried out request 1, so it takes nothing and answers "ok" again\. Balance taken: 10\.$/);
+    await expectText(page, `${r} [data-proc="bank"]`, /money taken: 10; requests carried out: 1$/);
+    await deliver(ok);
+    await end(/^The run is over\. The shop got its "ok"\. The bank took 10\. 1 message was lost\.$/);
+    await finished(page, r, 5);
+    await page.click(`${r} [data-explore]`);
+    await explored(/The bank can end having taken 0 or 10\. When the shop got "ok", the bank had taken 10\. When the shop gave up, the bank had taken 0 or 10\.$/);
+  });
+
+  await scenario('concurrency-b-cores', '/learn/concurrency/speedup/', async (page) => {
+    await runCode(page, 0, /\n32 12\.55 9\.03\n64 15\.42 7\.82\n$/);
+    await runCode(page, 1, /^four threads\n  speedup 0\.95 efficiency 24 %\n  as if 107 % of the job were serial\nfour processes\n  speedup 2\.69 efficiency 67 %\n  as if 16 % of the job were serial\n/);
+    const r = '[data-corelab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const read = (re) => expectText(page, `${r} [data-read]`, re);
+    const run = () => page.click(`${r} [data-run]`);
+    await ticks(page, r, 0);
+    await read(/^Not started\. 15 steps to do on 4 cores\.$/);
+    // One running total: a tick at a time on one core, then eight cores that change nothing.
+    await page.selectOption(`${r} [data-cores]`, '1');
+    await page.click(`${r} [data-tick]`);
+    await read(/^After 1 tick: 1 of 15 steps done\.$/);
+    await count(page, `${r} [data-body] td`, 1, 'cells after one tick on one core');
+    await run();
+    await read(/^Done in 15 ticks on 1 core\. One core would take 15 ticks, so the speedup is 15 \/ 15 = 1\.00, and the cores were busy 100% of the time\. The longest chain of steps that wait for one another is 15 long, so no number of cores can finish in under 15 ticks: the speedup can never pass 15 \/ 15 = 1\.00\.$/);
+    await ticks(page, r, 1);
+    await page.selectOption(`${r} [data-cores]`, '8');
+    await read(/^Not started\. 15 steps to do on 8 cores\.$/);
+    await run();
+    await read(/^Done in 15 ticks on 8 cores\. One core would take 15 ticks, so the speedup is 15 \/ 15 = 1\.00/);
+    await count(page, `${r} [data-body] tr`, 8, 'rows for eight cores');
+    await count(page, `${r} [data-body] td.on`, 15, 'cells where a core ran an addition');
+    await count(page, `${r} [data-body] td.off`, 8 * 15 - 15, 'cells where a core had nothing it could start');
+    // Idle is a dashed cell with a dot, never colour alone, and only if the lab's styles reach script-made cells.
+    const idle = await page.locator(`${r} [data-body] td.off`).first().evaluate((e) => getComputedStyle(e).borderTopStyle);
+    if (idle !== 'dashed') throw new Error(`an idle cell has border style "${idle}": the lab's styles are not applying`);
+    await ticks(page, r, 2);
+    // Four blocks are faster and are not the 4 ticks asked for.
+    await page.selectOption(`${r} [data-shape]`, 'blocks');
+    await run();
+    await read(/^Done in 5 ticks on 8 cores\./);
+    await ticks(page, r, 2);
+    await expectText(page, `${r} .m-steps li.current .m-why`, /^Four blocks take 5 ticks on 8 cores: each block is still a chain of 3, and only 4 of the 8 cores have anything to do\.$/);
+    await page.selectOption(`${r} [data-shape]`, 'tree');
+    await run();
+    await read(/^Done in 4 ticks on 8 cores\. One core would take 15 ticks, so the speedup is 15 \/ 4 = 3\.75, .* the speedup can never pass 15 \/ 4 = 3\.75\.$/);
+    await expectText(page, `${r} [data-body] tr >> nth=0`, /^Core 1\s+\+1\s+\+9\s+\+13\s+\+15$/);
+    await ticks(page, r, 3);
+    await page.selectOption(`${r} [data-cores]`, '16');
+    await run();
+    await read(/^Done in 4 ticks on 16 cores\. .* and the cores were busy 23% of the time\./);
+    await ticks(page, r, 4);
+    await notFinished(page, r);
+    await page.selectOption(`${r} [data-setup]`, '5');
+    await expectText(page, `${r} [data-desc]`, /Before any addition can start, 5 setup steps \(s1 to s5\) run one after another/);
+    await run();
+    await read(/^Done in 9 ticks on 16 cores\. One core would take 20 ticks, so the speedup is 20 \/ 9 = 2\.22, .* the speedup can never pass 20 \/ 9 = 2\.22\.$/);
+    await count(page, `${r} [data-body] td.setup`, 5, 'cells drawn as setup steps');
+    await finished(page, r, 5);
+    if (!await page.locator(`${r} [data-run]`).isDisabled()) throw new Error('Run is still offered after the job finished');
+  });
+
+  await scenario('concurrency-b-mapreduce', '/learn/concurrency/map-reduce/', async (page) => {
+    await runCode(page, 0, /^\{'bamboo': 2, 'eats': 1, [^\n]*'the': 4\}\n\{'bamboo': \[1, 3\], [^\n]*'the': \[1, 2, 3\]\}\n/);
+    await runCode(page, 1, /^one machine: 5\.0\naverage of averages: 5\.666666666666667\npartial sums and counts: \[\(6, 2\), \(6, 1\), \(8, 1\)\]\nsum and count: 5\.0\n/);
+    const r = '[data-mrlab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const said = (re) => expectText(page, `${r} [data-said]`, re);
+    const result = (re) => expectText(page, `${r} [data-result]`, re);
+    const step = () => page.click(`${r} [data-step]`);
+    const run = () => page.click(`${r} [data-run]`);
+    const judged = async (cls) => { if (!await page.locator(`${r} [data-result].${cls}`).count()) throw new Error(`the result is not marked "${cls}"`); };
+    await ticks(page, r, 0);
+    if (!await page.locator(`${r} [data-combiner] option[value="sumcount"]`).evaluate((o) => o.disabled)) throw new Error('the sum-and-count combiner is offered for word count');
+    await expectText(page, `${r} [data-map="1"]`, /worker 1\s+the panda eats the bamboo \/ the red panda sleeps\s+not run yet/);
+    // Word count, a step at a time.
+    await step();
+    await said(/^Worker 1 ran map task 1 on 2 lines and holds 9 pairs\.$/);
+    await expectText(page, `${r} [data-map="1"]`, /the 1, panda 1, eats 1, the 1, bamboo 1, the 1, red 1, panda 1, sleeps 1$/);
+    await step(); await step(); await step();
+    await said(/^Shuffle: 30 pairs crossed the network, each to the reduce task its key belongs to\. Reduce tasks received 15, 15\.$/);
+    await expectText(page, `${r} [data-reduces]`, /the: \[1, 1, 1, 1, 1, 1, 1, 1, 1\]/);
+    await result(/^Pairs that crossed the network in the shuffle: 30\.$/);
+    await step(); await step();
+    await result(/^Result: a 1, bamboo 5, eats 1, feeds 1, food 1, grows 1, in 2, is 1, panda 3, rain 2, red 1, sleeps 2, the 9\. Pairs that crossed the network: 30\. A plain loop over the six lines on one machine gives exactly the same\.$/);
+    await judged('good');
+    await count(page, `${r} [data-log] li`, 6, 'log lines for three map tasks, a shuffle and two reduce tasks');
+    if (!await page.locator(`${r} [data-step]`).isDisabled()) throw new Error('Next step is still offered after the job finished');
+    await ticks(page, r, 1);
+    await page.selectOption(`${r} [data-combiner]`, 'same');
+    await count(page, `${r} [data-log] li`, 0, 'log lines left over from the last job');
+    await run();
+    await result(/Pairs that crossed the network: 20\. A plain loop over the six lines on one machine gives exactly the same\.$/);
+    await expectText(page, `${r} [data-map="1"]`, /the 3, panda 2, eats 1, bamboo 1, red 1, sleeps 1$/);
+    await ticks(page, r, 2);
+    // Kill a worker before it has done anything: nothing is run twice, and the step stays open.
+    await page.click(`${r} [data-reset]`);
+    await page.click(`${r} [data-kill]`);
+    await said(/^Worker 1 died before it ran map task 1\. The master gives the task to worker 6\.$/);
+    await run();
+    await ticks(page, r, 2);
+    await expectText(page, `${r} .m-steps li.current .m-why`, /^No map task had to be run again in that job\./);
+    // Kill it after its map task finished: the pairs are gone, the task runs again, the answer is the same.
+    await page.click(`${r} [data-reset]`);
+    await step();
+    await page.click(`${r} [data-kill]`);
+    await said(/^Worker 1 died, and the pairs from map task 1 were on its own disk, so they are gone\. The master gives the task to worker 6 to run again\.$/);
+    await expectText(page, `${r} [data-map="1"]`, /worker 6\s+the panda eats the bamboo \/ the red panda sleeps\s+not run yet/);
+    await run();
+    await result(/the 9\. Pairs that crossed the network: 20\. A plain loop over the six lines on one machine gives exactly the same\.$/);
+    await ticks(page, r, 3);
+    // The average, with the reduce function as its combiner: wrong, and said to be wrong.
+    await page.selectOption(`${r} [data-job]`, 'temps');
+    await run();
+    await result(/^Result: cairo 32, oslo 5\.67\. Pairs that crossed the network: 5\. A plain loop over the six lines on one machine gives cairo 32, oslo 5\. This job's answer is wrong\.$/);
+    await judged('bad');
+    await ticks(page, r, 4);
+    await notFinished(page, r);
+    // One map task hides the fault, and no combiner avoids it: neither is the fix asked for.
+    await page.selectOption(`${r} [data-mappers]`, '1');
+    await run();
+    await result(/^Result: cairo 32, oslo 5\. .* gives exactly the same\.$/);
+    await ticks(page, r, 4);
+    await expectText(page, `${r} .m-steps li.current .m-why`, /^With one map task there is nothing to combine across/);
+    await page.selectOption(`${r} [data-mappers]`, '3');
+    await page.selectOption(`${r} [data-combiner]`, 'none');
+    await run();
+    await expectText(page, `${r} .m-steps li.current .m-why`, /^Right answer, but every reading crossed the network\. Keep a combiner\.$/);
+    await page.selectOption(`${r} [data-combiner]`, 'sumcount');
+    await run();
+    await expectText(page, `${r} [data-reduces]`, /oslo: \[sum 6 of 2, sum 6 of 1, sum 8 of 1\]/);
+    await result(/^Result: cairo 32, oslo 5\. Pairs that crossed the network: 5\. A plain loop over the six lines on one machine gives exactly the same\.$/);
+    await judged('good');
+    await finished(page, r, 5);
+    // Going back to word count drops the combiner that only means something for an average.
+    await page.selectOption(`${r} [data-job]`, 'words');
+    const combiner = await page.locator(`${r} [data-combiner]`).inputValue();
+    if (combiner !== 'none') throw new Error(`word count was left with the "${combiner}" combiner`);
+  });
+}
+
+// ---- concurrency: many machines trying to agree (writer concurrency-c)
+// Each lab is driven as a learner would drive it, through its whole mission, and judged on
+// what is on screen. Every number asserted here is computed again in tests/concurrency-c-*.test.ts.
+// Each runs twice: at desktop width, and at 375 px, where the page must still not scroll
+// sideways once the lab is full of the things driving it creates (rows of messages, long verdicts).
+{
+  const ticks = async (page, r, n) => {
+    const got = await page.locator(`${r} .m-steps li.done`).count();
+    if (got !== n) throw new Error(`${r}: ${got} mission steps ticked, expected ${n}`);
+  };
+  const finished = async (page, r, n) => {
+    await page.locator(`${r} .m-debrief`).waitFor({ state: 'visible', timeout: 15000 });
+    await ticks(page, r, n);
+  };
+  const notFinished = async (page, r) => { if (await page.locator(`${r} .m-debrief`).isVisible()) throw new Error(`${r}: mission finished too early`); };
+  const runCode = async (page, re) => {
+    const lab = page.locator('[data-codelab]').first();
+    await lab.scrollIntoViewIfNeeded();
+    await lab.locator('[data-run]').click();
+    await expectText(page, '[data-codelab] >> nth=0 >> [data-out]', re);
+  };
+  const fits = async (page, what) => {
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    if (over > 1) throw new Error(`${what}: the page scrolls sideways by ${over} px after the lab was driven`);
+  };
+  const both = async (name, path, fn) => {
+    await scenario(`concurrency-c-${name}`, path, fn);
+    await scenario(`concurrency-c-${name}-phone`, path, async (page) => { await fn(page); await fits(page, name); }, { width: 375 });
+  };
+
+  await both('clocks', '/learn/concurrency/logical-clocks/', async (page) => {
+    await runCode(page, /^before the message, B reads 1\nafter it, B reads 3\nTrue False\nFalse False\n/);
+    const r = '[data-lclock]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    await ticks(page, r, 0);
+    for (const p of [0, 1, 2]) await page.click(`${r} [data-local="${p}"]`);
+    await expectText(page, `${r} [data-clock="2"]`, /^C: L 1, V \[0, 0, 1\]$/);
+    await ticks(page, r, 1);
+    // A sends to B. The message waits until it is delivered, and the receive is max + 1.
+    await page.click(`${r} [data-send]`);
+    await expectText(page, `${r} [data-said]`, /^A2: A ticked to 2 and sent message m1 to B, stamped with time 2\. It is in flight until you deliver it\.$/);
+    await ticks(page, r, 1);
+    await page.click(`${r} [data-deliver="0"]`);
+    await expectText(page, `${r} [data-said]`, /^B2: B received m1\. Its clock read 1 and the message carried 2, so the clock becomes max\(1, 2\) \+ 1 = 3\. It jumped: the message came from further ahead\.$/);
+    await ticks(page, r, 2);
+    // The other kind of delivery: C is already past the message's time, so it only ticks.
+    for (let i = 0; i < 3; i++) await page.click(`${r} [data-local="0"]`);
+    for (let i = 0; i < 6; i++) await page.click(`${r} [data-local="2"]`);
+    await page.selectOption(`${r} [data-to]`, '2');
+    await page.click(`${r} [data-send]`);
+    await page.click(`${r} [data-deliver="1"]`);
+    await expectText(page, `${r} [data-said]`, /^C8: C received m2\. Its clock read 7 and the message carried 6, so the clock becomes max\(7, 6\) \+ 1 = 8\.$/);
+    await ticks(page, r, 3);
+    // Two messages from A to B, the second delivered first.
+    await page.selectOption(`${r} [data-to]`, '1');
+    await page.click(`${r} [data-send]`);
+    await page.click(`${r} [data-send]`);
+    await page.click(`${r} [data-deliver="3"]`);
+    await ticks(page, r, 3);
+    await page.click(`${r} [data-deliver="2"]`);
+    await ticks(page, r, 4);
+    // A2 (the send) and B2 (its receipt): ordered, with the chain shown.
+    await page.click(`${r} [data-event="3"]`);
+    await page.click(`${r} [data-event="4"]`);
+    await expectText(page, `${r} [data-verdict]`, /^A2 happened before B2\. The chain of arrows: A2 → B2\. Lamport times: A2 is 2, B2 is 3\. Vectors: \[2, 0, 0\] and \[2, 2, 0\]\. As the rules promise, the earlier event has the smaller Lamport time \(2 < 3\), and its vector is no bigger in any position\.$/);
+    await ticks(page, r, 5);
+    await notFinished(page, r);
+    // A1 and C1: concurrent with equal times, which is not the trap the last step asks for.
+    await page.click(`${r} [data-event="3"]`);
+    await page.click(`${r} [data-event="4"]`);
+    await page.click(`${r} [data-event="0"]`);
+    await page.click(`${r} [data-event="2"]`);
+    await expectText(page, `${r} [data-verdict]`, /^A1 and C1 are concurrent: .* Their Lamport times are equal\. /);
+    await ticks(page, r, 5);
+    // A2 (time 2) and C1 (time 1): the smaller number did not happen first.
+    await page.click(`${r} [data-event="0"]`);
+    await page.click(`${r} [data-event="3"]`);
+    await expectText(page, `${r} [data-verdict]`, /^C1 and A2 are concurrent: no chain of arrows leads from either to the other, so neither could have affected the other\. Lamport times: C1 is 1, A2 is 2\. Vectors: \[0, 0, 1\] and \[2, 0, 0\]\. The Lamport times differ, and that tells you nothing here: C1 has the smaller number and did not happen first\. The vectors show it: C1 is ahead in position C, and A2 is ahead in position A\.$/);
+    await finished(page, r, 6);
+    // Clearing the run keeps the mission.
+    await page.click(`${r} [data-reset]`);
+    await expectText(page, `${r} [data-clock="0"]`, /^A: L 0, V \[0, 0, 0\]$/);
+    await ticks(page, r, 6);
+  });
+
+  await both('partition', '/learn/concurrency/consistency-and-partitions/', async (page) => {
+    await runCode(page, /^kept: milk, eggs\nthrown away: bread\n/);
+    const r = '[data-partlab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    await ticks(page, r, 0);
+    await page.click(`${r} [data-write="0"]`);
+    await page.click(`${r} [data-read="2"]`);
+    await expectText(page, `${r} [data-verdict]`, /^One copy could have produced these 2 answers, taking the requests in this order: write 1 \(request 1\), read 1 \(request 2\)\. The history is linearizable\.$/);
+    await ticks(page, r, 1);
+    // Cut C off: the write reaches A and B only, and C answers from its old copy.
+    await page.selectOption(`${r} [data-cut]`, '2');
+    await page.click(`${r} [data-write="0"]`);
+    await expectText(page, `${r} [data-said]`, /^A confirmed the write of 2\. It reached A, B, and not C\.$/);
+    await page.click(`${r} [data-read="1"]`);
+    await ticks(page, r, 1);
+    await page.click(`${r} [data-read="2"]`);
+    await expectText(page, `${r} [data-verdict]`, /^No single copy could have produced these answers\. Request 5 read 1, after request 3 had been told its write of 2 succeeded\. The checker looked for an order of the requests that would explain them, tried \d+ placements, and found none\. The history is not linearizable\.$/);
+    await ticks(page, r, 2);
+    // One write on each side, then mend. The earlier write is the one discarded, which a single
+    // copy would have overwritten as well: the page must not call that "Lost", and the step
+    // must not tick. (It used to do both, under a verdict of "linearizable" on a fresh run.)
+    await page.click(`${r} [data-write="2"]`);
+    await expectText(page, `${r} [data-node="2"]`, /^C holds 3, stamp 2 from C\. Cut off: it can reach nobody$/);
+    await page.selectOption(`${r} [data-cut]`, '-1');
+    await expectText(page, `${r} [data-lost]`, /^Discarded unseen: the write of 2 at A \(stamp 2 from A\)\. Its client was told it succeeded\. When the nodes compared copies, the write of 3 \(stamp 2 from C\) had the higher stamp, or the same stamp and the later letter, so every node kept that one\. That write was made later, so a single copy would have replaced 2 with it as well, and no read can show the difference\. But its writer never saw 2 and did not choose to replace it: the stamps decided\. No client was told\.$/);
+    await expectText(page, `${r} [data-node="0"]`, /^A holds 3, stamp 2 from C$/);
+    await page.click(`${r} [data-read="0"]`);
+    await ticks(page, r, 2);
+    // Two writes at A and then one at C: the write made last has the lower stamp, and it goes.
+    await page.selectOption(`${r} [data-cut]`, '2');
+    await page.click(`${r} [data-write="0"]`);
+    await page.click(`${r} [data-write="0"]`);
+    await page.click(`${r} [data-write="2"]`);
+    await expectText(page, `${r} [data-node="2"]`, /^C holds 6, stamp 3 from C\. Cut off: it can reach nobody$/);
+    await page.selectOption(`${r} [data-cut]`, '-1');
+    await expectText(page, `${r} [data-lost]`, / Lost: the write of 6 at C \(stamp 3 from C\)\. Its client was told it succeeded, and it was made after the write of 5\. When the nodes compared copies, the write of 5 \(stamp 4 from A\) had the higher stamp, or the same stamp and the later letter, so every node kept that one\. A single copy would hold 6 now\. No client was told\. Read at any node to see what the checker makes of it\.$/);
+    await expectText(page, `${r} [data-node="2"]`, /^C holds 5, stamp 4 from A$/);
+    // Mending alone does not tick the step: a client has to be told the old value.
+    await ticks(page, r, 2);
+    await page.click(`${r} [data-read="0"]`);
+    await expectText(page, `${r} [data-verdict]`, /^No single copy could have produced these answers\. Request 11 read 5, after request 10 had been told its write of 6 succeeded\. /);
+    await ticks(page, r, 3);
+    // The majority design refuses where the other answered.
+    await page.selectOption(`${r} [data-mode]`, 'majority');
+    await expectText(page, `${r} [data-verdict]`, /^No requests yet\.$/);
+    await page.selectOption(`${r} [data-cut]`, '2');
+    await page.click(`${r} [data-write="0"]`);
+    await page.click(`${r} [data-read="2"]`);
+    await expectText(page, `${r} [data-said]`, /^C gave no answer: C can reach only itself, which is 1 of 3 and not a majority\./);
+    await expectText(page, `${r} [data-verdict]`, /The history is linearizable\.$/);
+    await ticks(page, r, 4);
+    await page.selectOption(`${r} [data-cut]`, '-1');
+    await page.click(`${r} [data-read="2"]`);
+    await expectText(page, `${r} [data-said]`, /^C asked the nodes it can reach and answered with the newest copy among them: 1\. Its own copy still says 0, and no client can be shown that\.$/);
+    await expectText(page, `${r} [data-verdict]`, /^One copy could have produced these 2 answers/);
+    await ticks(page, r, 5);
+    // The three histories. The tempting answer to the third is wrong, and says why.
+    await page.click(`${r} [data-puzzle="overlap"] [data-answer="yes"]`);
+    await expectText(page, `${r} [data-puzzle="overlap"] [data-result]`, /^Right\. One copy could have produced this\. The checker found an order that works: Ben's read of 0, then Ana's write of 1\./);
+    await page.click(`${r} [data-puzzle="stale"] [data-answer="no"]`);
+    await expectText(page, `${r} [data-puzzle="stale"] [data-result]`, /^Right\. No single copy could have produced this\./);
+    await page.click(`${r} [data-puzzle="backwards"] [data-answer="yes"]`);
+    await expectText(page, `${r} [data-puzzle="backwards"] [data-result]`, /^Not so\. No single copy could have produced this\./);
+    await notFinished(page, r);
+    await page.click(`${r} [data-puzzle="backwards"] [data-answer="no"]`);
+    await finished(page, r, 6);
+  });
+
+  await both('consensus', '/learn/concurrency/consensus/', async (page) => {
+    await runCode(page, /^1 machines: majority 1, survives 0 stopped\n[\s\S]*5 machines: majority 3, survives 2 stopped\n[\s\S]*10 majorities, 100 pairs, 100 share a machine\n/);
+    const r = '[data-conslab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const all = (kind, ballot) => page.click(`${r} [data-all="${kind}:${ballot}"]`);
+    const round = async (p, ballot, kinds = ['prepare', 'promise', 'accept']) => { await page.click(`${r} [data-start="${p}"]`); for (const k of kinds) await all(k, ballot); };
+    await ticks(page, r, 0);
+    // Under Paxos's rules a second proposer cannot get its own value chosen.
+    await round(0, 1);
+    await round(1, 2);
+    await expectText(page, `${r} [data-chosen]`, /^X is chosen: proposal 1 was accepted by acceptors 1, 2, 3, 4, 5, and proposal 2 was accepted by acceptors 1, 2, 3, 4, 5\.$/);
+    await ticks(page, r, 0);
+    // With the proposer's rule off, it can.
+    await page.selectOption(`${r} [data-adopt]`, '0');
+    await expectText(page, `${r} [data-chosen]`, /^Nothing is chosen yet\./);
+    await round(0, 1);
+    await expectText(page, `${r} [data-chosen]`, /^X is chosen: proposal 1 was accepted by acceptors 1, 2, 3, 4, 5\.$/);
+    await ticks(page, r, 1);
+    await round(1, 2);
+    await expectText(page, `${r} [data-chosen]`, /^Two values are chosen: X \(proposal 1, accepted by acceptors 1, 2, 3, 4, 5\) and Y \(proposal 2, accepted by acceptors 1, 2, 3, 4, 5\)\. Agreement is broken, and nothing that happens next can mend it\.$/);
+    await ticks(page, r, 2);
+    await page.click(`${r} [data-replay]`);
+    await expectText(page, `${r} [data-searched]`, /^Replayed the same 32 steps with both rules on\. Only X is chosen this time\./);
+    await expectText(page, `${r} [data-log]`, /proposer Y has promises from a majority\. One of them had accepted proposal 1 with value X\. So it must propose X, not its own Y: it asks every acceptor to accept proposal 2 with value X\./);
+    await ticks(page, r, 3);
+    // The search: it must find the failure with a rule off, and none with both on.
+    await page.selectOption(`${r} [data-promise]`, '0');
+    await page.click(`${r} [data-search]`);
+    await expectText(page, `${r} [data-searched]`, /^With these rules, for 3 acceptors and 2 proposers, each proposer using one proposal number: found a run of 14 steps after which two values are chosen: X and Y\. No shorter run does it\./, 30000);
+    const listed = await page.locator(`${r} [data-found] li`).count();
+    if (listed !== 14) throw new Error(`the run the search found lists ${listed} steps, not 14`);
+    await ticks(page, r, 3);
+    await page.selectOption(`${r} [data-promise]`, '1');
+    await page.click(`${r} [data-search]`);
+    await expectText(page, `${r} [data-searched]`, /5,489 different situations, 17,884 steps, runs up to 22 steps long\. In none of them are two values chosen\. .* That is a search of this small system, not a proof for every size\.$/, 60000);
+    await ticks(page, r, 4);
+    // The duel: each side has its accept requests ignored, and nothing is chosen.
+    await page.click(`${r} [data-reset]`);
+    await round(0, 1, ['prepare', 'promise']);
+    await round(1, 2, ['prepare', 'promise']);
+    await all('accept', 1);
+    await expectText(page, `${r} [data-log]`, /Ignored: acceptor 5 promised to accept nothing numbered below 2, so it ignores proposal 1\./);
+    await ticks(page, r, 4);
+    await round(0, 3, ['prepare', 'promise']);
+    await all('accept', 2);
+    await expectText(page, `${r} [data-chosen]`, /^Nothing is chosen yet\./);
+    await ticks(page, r, 5);
+    // Two of five stopped: still a majority. Three: nothing more can be chosen, and nothing is lost.
+    await page.click(`${r} [data-reset]`);
+    await page.click(`${r} [data-stop="3"]`);
+    await page.click(`${r} [data-stop="4"]`);
+    await round(0, 1);
+    await expectText(page, `${r} [data-chosen]`, /^X is chosen: proposal 1 was accepted by acceptors 1, 2, 3\. 2 of 5 acceptors are stopped\.$/);
+    await ticks(page, r, 6);
+    await page.click(`${r} [data-stop="2"]`);
+    await expectText(page, `${r} [data-acc="2"]`, /^3: STOPPED\. promised 1, accepted proposal 1 = X$/);
+    await round(1, 2, ['prepare', 'promise']);
+    await expectText(page, `${r} [data-prop="1"]`, /^Proposer Y wants Y\. Proposal 2: has 2 of the 3 promises it needs\.$/);
+    await expectText(page, `${r} [data-chosen]`, /^X is chosen: proposal 1 was accepted by acceptors 1, 2, 3\. 3 of 5 acceptors are stopped\.$/);
+    await finished(page, r, 7);
+  });
+
+  await both('safety-liveness', '/learn/concurrency/safety-and-liveness/', async (page) => {
+    await runCode(page, /^both inside: A B A B\nboth inside: A B B A\nboth inside: B A A B\nboth inside: B A B A\n4 of 6 orders break it\n/);
+    const r = '[data-slive]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const run = async (s) => { for (const c of s) await page.click(`${r} [data-step="${c === 'A' ? 0 : 1}"]`); };
+    await ticks(page, r, 0);
+    // Taking turns properly breaks nothing, and a waiting process cannot be stepped.
+    await run('AA');
+    await run('B');
+    await expectText(page, `${r} [data-said]`, /^B cannot step\. Its next line is line 1, "wait until lock == 0", and that wait is not over\. Nothing changed\.$/);
+    await ticks(page, r, 0);
+    await page.click(`${r} [data-reset]`);
+    await run('ABAB');
+    await expectText(page, `${r} [data-verdict]`, /^A and B are both in the critical section, after 4 steps: A B A B\. That is a safety failure\. It has happened, at this step, and nothing that runs afterwards can make it not have happened\.$/);
+    await ticks(page, r, 1);
+    await page.selectOption(`${r} [data-protocol]`, 'flags');
+    await run('AB');
+    await expectText(page, `${r} [data-verdict]`, /^Deadlock after 2 steps: A B\. Each is waiting for the other, and neither can step\. That is a safety failure too/);
+    await ticks(page, r, 2);
+    // A loop in which somebody got in is not a failure. The loop in which nobody does is.
+    await page.selectOption(`${r} [data-protocol]`, 'polite');
+    await run('AAA');
+    await expectText(page, `${r} [data-verdict]`, /^You are back in the state you were in at the very start\. Somebody got into the critical section on the way round \(A A A\), so this loop is the protocol working\.$/);
+    await ticks(page, r, 2);
+    await page.click(`${r} [data-reset]`);
+    await run('ABABAB');
+    await expectText(page, `${r} [data-verdict]`, /^You are back in the state you were in at the very start\. On the way round \(A B A B A B\) both processes took steps and nobody got into the critical section\. Nothing stops those same steps repeating for ever\. No single step was wrong, and no state was bad: the failure is the whole endless run\. That is a liveness failure\.$/);
+    await ticks(page, r, 3);
+    await expectText(page, `${r} [data-r="live"]`, /^not checked$/);
+    await page.click(`${r} [data-search]`);
+    await expectText(page, `${r} [data-searched]`, /^Checked all 15 states that any order of steps can reach\.$/);
+    await expectText(page, `${r} [data-r="mutex"]`, /^Holds in all 15 states\.$/);
+    await expectText(page, `${r} [data-r="deadlock"]`, /^Holds in all 15 states\.$/);
+    await expectText(page, `${r} [data-r="live"]`, /^Broken, by a loop and not by any one step\. After .*, the steps .* lead back to the same state, so they can repeat for ever, and A never gets in\. The scheduler is being fair: A takes steps in the loop, and B takes steps in the loop\. The same can be done to B\.$/);
+    await ticks(page, r, 4);
+    // Peterson: both get in, and all three checks hold over its 20 states.
+    await page.selectOption(`${r} [data-protocol]`, 'peterson');
+    await expectText(page, `${r} [data-r="live"]`, /^not checked$/);
+    await run('AAA');
+    await ticks(page, r, 4);
+    await run('ABBB');
+    await ticks(page, r, 5);
+    await notFinished(page, r);
+    await page.click(`${r} [data-search]`);
+    await expectText(page, `${r} [data-r="mutex"]`, /^Holds in all 20 states\.$/);
+    await expectText(page, `${r} [data-r="deadlock"]`, /^Holds in all 20 states\.$/);
+    await expectText(page, `${r} [data-r="live"]`, /^Holds, on every run where the scheduler is fair/);
+    await finished(page, r, 6);
+    // The first protocol's safety failure, as the search reports it.
+    await page.selectOption(`${r} [data-protocol]`, 'check');
+    await page.click(`${r} [data-search]`);
+    await expectText(page, `${r} [data-r="mutex"]`, /^Broken\. The shortest run that does it has 4 steps: A B A B\. That run is the whole proof\.$/);
+  });
+}
+
 await browser.close();
 server?.kill();
 

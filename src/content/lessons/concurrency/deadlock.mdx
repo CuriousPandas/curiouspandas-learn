@@ -1,0 +1,134 @@
+---
+title: "Deadlock: everyone polite, nobody moving"
+summary: Five philosophers each pick up one fork and wait for a second that never comes. Step two threads into a deadlock in two moves, find it in a check without needing luck, learn the four conditions it needs, and design it out by taking locks in one agreed order.
+minutes: 22
+xp: 60
+tiers: [browser]
+builds_on: [concurrency/locks]
+sources:
+  - title: Edsger W. Dijkstra - EWD310, Hierarchical Ordering of Sequential Processes (transcription, University of Texas)
+    url: https://www.cs.utexas.edu/~EWD/transcriptions/EWD03xx/EWD310.html
+  - title: Crossref record for the published version of EWD310 (Acta Informatica, volume 1, issue 2, pages 115-138, 1971)
+    url: https://api.crossref.org/works/10.1007/BF00289519
+  - title: Remzi and Andrea Arpaci-Dusseau - Operating Systems, Three Easy Pieces, chapter 32, Common Concurrency Problems (free)
+    url: https://pages.cs.wisc.edu/~remzi/OSTEP/threads-bugs.pdf
+  - title: PostgreSQL 17 - explicit locking, section 13.3.4, Deadlocks
+    url: https://www.postgresql.org/docs/17/explicit-locking.html
+---
+
+Edsger Dijkstra wrote this puzzle down in a paper published in 1971. Five philosophers live in a house and share a table. Each has a place at it, and their life "consists of an alternation of thinking and eating". The trouble, he wrote, "is that the dish served is a very difficult kind of spaghetti, that has to be eaten with two forks". There's one fork between each pair of neighbours, five in all, so a philosopher needs the fork on the left and the fork on the right, and no two neighbours can eat at once.
+
+The obvious rule for a hungry philosopher is: pick up your left fork, then your right fork, eat, and put both down. Dijkstra showed why that rule "must be rejected":
+
+> When all five philosophers get hungry simultaneously, each will grab his left hand fork and from that moment onwards the group is stuck.
+
+Nobody did anything wrong. Each followed the rule, each is holding one fork, and each is waiting, patiently and for ever, for a neighbour to put one down. Dijkstra called it "the deadly embrace". We call it **deadlock**.
+
+It's a puzzle about forks, and it's also what happens to two bank transfers, two database transactions, or two threads that each need two locks.
+
+## Two steps to stuck
+
+[The last lesson](/learn/concurrency/locks/) ended with a warning: fine locking, with a separate lock for each piece of data, lets more happen at once and gives you more ways to go wrong. Here's the main one.
+
+The lab has two accounts, each with its own lock. Thread T1 moves 10 from alice to bob. Thread T2 moves 20 from bob to alice. A transfer changes both accounts, so each thread takes both locks. T1 takes `a` then `b`. T2 takes `b` then `a`, because bob's account is the one it starts from. Both look sensible. As in the last two lessons, the lab is a simulation: you choose which thread takes each step, and nothing on this page runs in parallel.
+
+<InterleaveLab lab="deadlock" />
+
+Two steps were enough. T1 holds `a` and wants `b`. T2 holds `b` and wants `a`. Neither will ever move again, and nothing in the program will say so: there's no error and no crash. With ordinary locks, which put a waiting thread to sleep, a real program in this state sits there, using no processor at all, looking exactly like a program with nothing to do. With the spin locks of the last lesson it would do the same nothing with a core running flat out for each stuck thread.
+
+The check counted 6 schedules for this program, 4 that finish and 2 that stick. As in the first lesson, that isn't the chance of it happening. On a real machine a transfer is over quickly, so two of them would usually run one after the other, and a program like this could work for a long time. Then one day both transfers start within the same few instructions.
+
+## Four conditions
+
+A deadlock needs four things to be true at once. The wording here is from *Operating Systems: Three Easy Pieces*, which credits them to a 1971 paper by Coffman, Elphick and Shoshani:
+
+1. **Mutual exclusion.** "Threads claim exclusive control of resources that they require". A lock can be held by one thread only.
+2. **Hold and wait.** "Threads hold resources allocated to them ... while waiting for additional resources". T1 keeps `a` while it waits for `b`.
+3. **No preemption.** "Resources (e.g., locks) cannot be forcibly removed from threads that are holding them." Nobody can take `a` away from T1.
+4. **Circular wait.** "There exists a circular chain of threads such that each thread holds one or more resources ... that are being requested by the next thread in the chain." T1 waits for T2, and T2 waits for T1.
+
+The useful part is the sentence that follows the list: "If any of these four conditions are not met, deadlock cannot occur." So there are four places to break it, and each has a price.
+
+| Break | How | The price |
+|---|---|---|
+| Circular wait | Everyone takes locks in one agreed order | Every programmer has to know the order and keep to it |
+| Hold and wait | Take all your locks in one go, or let go of the first before asking for the second | All at once means holding locks longer. Letting go means the job is no longer one unbroken step |
+| No preemption | Try for the second lock, and if it's taken, give the first one back and start again | Wasted work, and a new failure, shown below |
+| Mutual exclusion | Don't use a lock: use an atomic instruction | Only fits small jobs, as the last lesson showed |
+
+## An agreed order
+
+The first row is the one the textbook calls "probably the most practical", and the mission's third step is to do it: make both threads take `a` first, then `b`.
+
+Why does it work? A circle of threads, each waiting for the next, needs somebody in it to be holding a later lock while asking for an earlier one. If everyone takes locks in the same order, nobody is ever in that position, so the circle can't close. T2 now waits at `a` holding nothing, which is ordinary waiting: T1 finishes, releases, and T2 goes.
+
+The same idea solves the philosophers. Number the forks. If every philosopher picks up the lower-numbered of their two forks first, then all but one go left-then-right as before, and the one sitting between the highest fork and fork 1 goes the other way round. That one change breaks the circle, and the mission's fourth step has you check it.
+
+Databases meet this constantly. PostgreSQL's manual describes two transactions updating two account rows in opposite orders, which is our lab exactly, and gives the same advice: "The best defense against deadlocks is generally to avoid them by being certain that all applications using a database acquire locks on multiple objects in a consistent order."
+
+<Callout kind="trap">
+An order is only an agreement. Nothing in most languages checks it. One function, written a year later by someone who didn't know, that takes `b` and then calls something that takes `a`, brings the deadlock back, and no test will notice unless two threads happen to arrive at the same moment. It's also hard to see from outside: if the lock is taken inside a function you call, you may not know you're holding one at all. Write the order down where the locks are declared.
+</Callout>
+
+## Too polite
+
+The third row of the table sounds like good manners. Take one lock, *try* for the other, and if someone has it, put yours down and start again. Nobody ever waits while holding anything, so there's no deadlock. Load **Too polite** and check it: no schedule gets stuck.
+
+Now step it yourself, alternating T1 and T2. Each takes its first lock. Each tries for the second, and fails. Each lets go. Each starts again. After twelve steps the program is in exactly the state it was in after two, and it can go round like that for as long as the scheduler keeps alternating. Both threads are busy and nothing is getting done. That's **livelock**: like two people in a corridor who each step aside, in the same direction, again and again.
+
+The check reports it differently from a deadlock, and the difference matters. A deadlocked program *can't* move. A livelocked one can always still finish, if the timing changes. The usual repair is to wait a random time before each new attempt, so that two threads are unlikely to stay in step for long.
+
+## Letting it happen, and noticing
+
+There's a fifth approach, which is to break none of the conditions. Let deadlocks happen, detect them, and recover. PostgreSQL does this: it "automatically detects deadlock situations and resolves them by aborting one of the transactions involved, allowing the other(s) to complete". That works for a database because a transaction can be undone and run again, as [the transactions lesson](/learn/databases/transactions/) said an application must be ready to do. An ordinary thread half-way through changing memory usually can't be.
+
+Detection is a search for a circle. Draw an arrow from each waiting thread to the thread holding what it wants. If the arrows ever form a loop, those threads are deadlocked. The lab's status lines give you the arrows in words: "T1 is waiting for lock b, held by T2". When a run stops with threads unfinished, the lab follows those arrows itself, and says "deadlock" only if they form a loop. A thread waiting for a lock whose holder has finished, or for a signal that nobody is left to send, is stuck too, with no circle, and the lab says "stuck" and no more.
+
+<Callout kind="real">
+This lab finds deadlocks by trying every schedule, which only works because the programs are a few lines long. In a real program you usually find one by its symptom, a process that has stopped responding while using no processor (if its locks sleep), and then by asking every thread what it's waiting for. Real deadlocks also involve more than locks: anything a thread can wait for will do, such as a full queue, a reply from another service, or a file. And the lab leaves out time. It can show that a livelock is possible, but not how likely it is, or how long a real system would stay in one.
+
+How common are these bugs? One study of 105 concurrency bugs in four large open-source programs, reported in *Operating Systems: Three Easy Pieces*, found that 31 were deadlocks. Nearly all of the other 74 were of two kinds: steps that were meant to happen together and didn't, as in the first lesson, and things that happened in the wrong order.
+</Callout>
+
+<GoDeeper title="Why an order is enough, starvation, and the banker">
+**The argument for ordering, carefully.** Give every lock a number and require that a thread only asks for a lock numbered higher than all the locks it holds. Suppose there were a circle: thread 1 waits for a lock held by thread 2, which waits for a lock held by thread 3, and so on back to thread 1. Thread 1 holds some lock `p` and wants a lock `q`, so `q > p`. Thread 2 holds `q` and wants something higher still. Going round the circle the numbers keep rising, and they have to arrive back at `p`, which is lower than where they started. That's a contradiction, so there's no circle. The order doesn't have to cover every lock in the program. It only has to be consistent among the locks that are ever held together, which is called a partial order.
+
+**Starvation is different again.** A thread starves when it could run but never gets its turn, because others always get in first. In a deadlock nobody in the circle moves. In a livelock everybody moves and nobody gets anywhere. In starvation the system as a whole does fine and one thread is left out. A philosopher whose two neighbours take turns eating, so that one of the forks is always in use, starves in the literal sense.
+
+**Avoidance: the banker's algorithm.** If every thread says in advance the most it will ever need, a scheduler can refuse any request that could lead to a state with no safe way out, the way a banker with limited cash might refuse a loan it could cover today. The textbook credits it to Dijkstra, in 1964. Its judgement is that such methods are "only useful in very limited environments", such as an embedded system where every task and every lock is known in advance.
+
+**Two ways to break hold-and-wait, compared.** In the lab you can make T2 release `b` before it takes `a`. The check passes: no deadlock, and the final balances are right. What's lost is that the transfer is no longer one unbroken step. Between the two halves, 20 has left bob and hasn't reached alice, and another thread adding up the two accounts at that moment would find money missing. Whether that matters depends on who else is looking.
+</GoDeeper>
+
+<Quiz
+  id="conc-deadlock-1"
+  q="Thread 1 takes lock a, then lock b. Thread 2 takes lock b, then lock a. When does the program deadlock?"
+  options={["Every time it runs", "Only when each thread takes its first lock before the other takes its second. Otherwise one thread goes first and both finish", "Never, because each thread releases its locks when it's done"]}
+  answer={1}
+  explain="The lab's check found 6 schedules: 4 finish and 2 stick. It needs the two threads to overlap in a particular way, which is why this kind of bug can sit unnoticed in a program for a long time."
+/>
+
+<Quiz
+  id="conc-deadlock-2"
+  q="Why does making every thread take its locks in the same order prevent deadlock?"
+  options={["Because threads then never wait for a lock", "Because a circle of waiting threads needs someone to hold a later lock while asking for an earlier one, and with one order nobody ever does", "Because it makes the program run on one core"]}
+  answer={1}
+  explain="Threads still wait. But they wait holding only earlier locks, so the waiting can't loop back on itself. Circular wait is one of the four conditions, and removing any one of the four is enough."
+/>
+
+<Quiz
+  id="conc-deadlock-3"
+  q="Two threads each take one lock, try for a second, fail, release the first and try again, over and over in step with each other. What is this?"
+  options={["Deadlock: neither can move", "Livelock: both keep moving and neither makes progress. A change in timing could still let one through", "Starvation: one thread is getting all the turns"]}
+  answer={1}
+  explain="In a deadlock the threads are blocked. Here they're running and getting nowhere. The usual repair is to wait a random time before retrying, so the two stop mirroring each other."
+/>
+
+## What to remember
+
+- A deadlock is a circle of threads, each holding something the next one wants. Nothing crashes. It stops.
+- It needs four conditions together: mutual exclusion, hold and wait, no preemption and circular wait. Break any one and it can't happen.
+- The usual repair is an agreed order for taking locks. It's a convention, so write it down.
+- Trying and backing off swaps deadlock for possible livelock: busy, and getting nowhere.
+- Databases detect deadlocks and abort a transaction, because a transaction can be run again.
+- A program that deadlocks once in a million runs passes its tests. The lab found it by checking every schedule, which only a small model allows.
