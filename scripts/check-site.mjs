@@ -6203,7 +6203,17 @@ for (const deck of Object.values(DECKS).filter((d) => d.id.startsWith('tool-')))
   const count = async (page, sel, n, what) => { const got = await page.locator(sel).count(); if (got !== n) throw new Error(`${what}: ${got}, expected ${n}`); };
 
   await scenario('limits-b-halting', '/learn/limits/halting/', async (page) => {
-    await runCode(page, 0, /^\(1, 1, 3\)\n\(-1, -1, 2\)\n42\n/);
+    // Every code lab that took its program from the lesson used to show Python
+    // indented by 2, 6 and 10 spaces: the MDX compiler strips two from each
+    // line of a prop. It ran all the same, so nothing failed. This is the one
+    // place that proves the fix in astro.config.mjs is wired into the real
+    // build, not only unit tested. It has to be a lab with a code prop: a lab
+    // that names a mission gets its program another way and was never affected.
+    const starter = await page.locator('[data-codelab] [data-src]').first().inputValue();
+    if (!/\n {4}\S/.test(starter) || /\n(?: {2}| {6})\S/.test(starter)) {
+      throw new Error(`the code lab's starter program has lost its indentation: ${JSON.stringify(starter.slice(0, 200))}`);
+    }
+    await runCode(page, 0,/^\(1, 1, 3\)\n\(-1, -1, 2\)\n42\n/);
     await runCode(page, 1, /^checker says it halts: False\nwhat it did: stopped\n/);
     const r = '[data-haltlab]';
     await page.locator(r).scrollIntoViewIfNeeded();
