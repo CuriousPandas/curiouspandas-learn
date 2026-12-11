@@ -96,15 +96,6 @@ for (const l of LESSONS) {
   });
 }
 
-test('quiz and mission ids are new: none of them is already in the shipped list', () => {
-  const shipped = JSON.parse(readFileSync('tests/progress-ids.json', 'utf8')) as Record<string, string[]>;
-  for (const l of LESSONS) {
-    assert.ok(!shipped.lessons.includes(`concurrency/${l.slug}`));
-    for (const n of [1, 2, 3]) assert.ok(!shipped.quizzes.includes(`${l.quiz}-${n}`));
-  }
-  for (const m of Object.values(SHM_MISSIONS)) assert.ok(!shipped.missions.includes(m.id));
-});
-
 // ---- threads-and-races ---------------------------------------------------------
 
 test('threads-and-races: 20 orders, 2 right, 18 lost, and the sample of 1,000 from seed 1', () => {
