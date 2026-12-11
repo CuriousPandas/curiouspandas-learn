@@ -374,11 +374,11 @@ export const TRACKS: Track[] = [
   {
     id: 'concurrency', group: 'foundations', title: 'Concurrency & Agreement', tagline: 'Two things at once on one machine, then many machines trying to agree.', icon: 'crew', hue: 60,
     lessons: [
-      { slug: 'threads-and-races', title: 'Two threads, one counter, the wrong answer', status: 'soon' },
-      { slug: 'locks', title: 'Locks, and what they cost', status: 'soon' },
-      { slug: 'deadlock', title: 'Deadlock: everyone polite, nobody moving', status: 'soon' },
-      { slug: 'producers-and-consumers', title: 'Semaphores, condition variables and the bounded queue', status: 'soon' },
-      { slug: 'memory-ordering', title: 'Your CPU reordered that', status: 'soon' },
+      { slug: 'threads-and-races', title: 'Two threads, one counter, the wrong answer', status: 'ready' },
+      { slug: 'locks', title: 'Locks, and what they cost', status: 'ready' },
+      { slug: 'deadlock', title: 'Deadlock: everyone polite, nobody moving', status: 'ready' },
+      { slug: 'producers-and-consumers', title: 'Semaphores, condition variables and the bounded queue', status: 'ready' },
+      { slug: 'memory-ordering', title: 'Your CPU reordered that', status: 'ready' },
       { slug: 'async-and-event-loops', title: 'One thread, many waits: the event loop', status: 'soon' },
       { slug: 'message-passing', title: 'Share nothing: channels and RPC', status: 'soon' },
       { slug: 'speedup', title: 'Amdahl and the core that did not help', status: 'soon' },

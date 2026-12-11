@@ -1,0 +1,175 @@
+---
+title: Semaphores, condition variables and the bounded queue
+summary: Every pipe, print queue and web server hides the same small problem, a queue with one side filling it and the other emptying it. Break it two ways, a pop from an empty queue and a sleep nobody wakes from, repair both, then build it again from three counters.
+minutes: 24
+xp: 60
+tiers: [browser]
+builds_on: [concurrency/locks]
+sources:
+  - title: Remzi and Andrea Arpaci-Dusseau - Operating Systems, Three Easy Pieces, chapter 30, Condition Variables (free)
+    url: https://pages.cs.wisc.edu/~remzi/OSTEP/threads-cv.pdf
+  - title: Remzi and Andrea Arpaci-Dusseau - Operating Systems, Three Easy Pieces, chapter 31, Semaphores (free)
+    url: https://pages.cs.wisc.edu/~remzi/OSTEP/threads-sema.pdf
+  - title: Python 3.12 documentation - threading (Condition and Semaphore objects)
+    url: https://docs.python.org/3.12/library/threading.html
+  - title: Python 3.12 documentation - queue, a synchronized queue class
+    url: https://docs.python.org/3.12/library/queue.html
+---
+
+Type this into a terminal:
+
+```bash
+grep panda notes.txt | wc -l
+```
+
+Two programs start at once. `grep` finds the lines with "panda" in them and writes them out. `wc -l` reads lines and counts them. Between them is a pipe, which [the pipes lesson](/learn/linux/pipes/) introduced as a way to join small tools together. What it left out is that the pipe is a queue of limited size, and two things have to be true of it. If `grep` is faster and the pipe fills up, `grep` must pause until there's room. If `wc` is faster and the pipe is empty, `wc` must pause until something arrives.
+
+The same shape is everywhere. A web server puts incoming requests in a queue and a pool of worker threads takes them out. A printer's jobs wait in one. The side that adds is the **producer**, the side that removes is the **consumer**, and the queue with a limit is a **bounded buffer** or **bounded queue**. *Operating Systems: Three Easy Pieces* calls it "the famous (and still important) producer/consumer problem", says it "was first posed by Dijkstra", and adds that it was this problem that led him and his co-workers to invent the semaphore, which the second half of this lesson builds with.
+
+It looks easy, and [the locks lesson](/learn/concurrency/locks/) seems to have covered it: put a lock round the queue. But a lock only says "one at a time". This problem needs something a lock can't say: "not yet".
+
+## Waiting for something to be true
+
+A consumer that finds the queue empty has to wait. It could spin, checking again and again, but it has to release the lock between checks or no producer could ever add anything, and it burns a core the whole time. What it wants is to sleep until there's a reason to look again.
+
+A **condition variable** is a place to sleep. It has three operations, always used with a lock:
+
+- `wait(c, m)` releases lock `m` and puts the caller to sleep on `c`, as one step. When the thread is woken, it takes `m` back before it carries on.
+- `signal(c)` wakes one thread that's asleep on `c`, if there is one.
+- `broadcast(c)` wakes all of them.
+
+Releasing the lock and going to sleep have to be one step. If they were two, a producer could add an item and signal in the gap between them. The consumer would then go to sleep having missed the only signal that was coming.
+
+The first program in the lab is a queue with room for one item, one producer `P` that adds two items, and two consumers, `C1` and `C2`, that take one each. It reads sensibly: take the lock, and *if* the queue isn't ready for you, wait. It has two separate bugs. Find the first by checking every schedule. As before, this is a simulation: you choose which thread takes each step, and nothing on this page runs in parallel.
+
+<InterleaveLab lab="queue" />
+
+## Bug one: woken is not the same as ready
+
+The schedule you replayed went like this. `C1` found the queue empty and went to sleep. `P` added an item and signalled, so `C1` woke up and needed the lock back. Before it got the lock, `C2` arrived, found an item, and took it. Then `C1` got the lock, carried on from where it had stopped, which was *after* its `if`, and popped from an empty queue.
+
+A signal doesn't hand you the thing you were waiting for. It says that the world has changed and is worth another look. The textbook's word for it is a **hint**. By the time the woken thread runs, "there is no guarantee that ... the state will still be as desired".
+
+So the test has to be made again after every wake-up, and that's the difference between `if` and `while`. Python's documentation puts the rule in one sentence:
+
+> The while loop checking for the application's condition is necessary because wait() can return after an arbitrary long time, and the condition which prompted the notify() call may no longer hold true.
+
+(`notify()` is Python's name for signal.) The textbook is shorter still: "always use while loops".
+
+## Bug two: the wrong sleeper
+
+With `while` in place, the check finds no more pops from an empty queue. It finds 28 schedules, out of 4,552, that end with everyone asleep.
+
+Here's one. Both consumers sleep on the empty queue. `P` adds an item, signals, and wakes `C1`. `P` comes round again, finds the queue full, and sleeps. `C1` takes the item and signals, to say there's room. But there's only one condition, and the thread that has slept longest on it is `C2`, a consumer. `C2` wakes, finds nothing, and goes back to sleep. `C1` is finished. `P` and `C2` are both asleep, each waiting for a signal that only the other could send.
+
+The signal was meant for a producer and reached a consumer. There are two repairs:
+
+- **Two conditions.** One means "the queue is not full" and one means "the queue is not empty". Producers sleep on the first and signal the second. Consumers sleep on the second and signal the first. A signal can then only reach the kind of thread that can use it.
+- **Broadcast.** Wake everyone and let the `while` loops sort it out. Each thread looks again, and the ones with nothing to do go back to sleep. It's correct, and it wakes threads for nothing, so the textbook's advice is to treat needing it as a warning sign unless you can say why.
+
+<Callout kind="trap">
+Each of these bugs needs at least three threads. With one producer and one consumer, the `if` version and the single condition both work, in every schedule. So the simple test, one of each, passes. It keeps passing until someone adds a second worker to make things faster. When a program with threads is tested, the number of threads is one of the inputs.
+</Callout>
+
+## Semaphores: counting instead of sleeping on a condition
+
+A **semaphore** is an older tool for the same job. Python's documentation calls it "one of the oldest synchronization primitives in the history of computer science, invented by the early Dutch computer scientist Edsger W. Dijkstra". It's a whole number that can't go below zero, with two operations. The names here are the ones the POSIX standard uses:
+
+- `sem_wait(s)` takes one away. If the number is 0, the caller sleeps until it isn't.
+- `sem_post(s)` adds one, which lets a sleeper through.
+
+Dijkstra called them P and V. The difference from a condition variable is memory. A signal sent when nobody is asleep is lost: the lab says so when it happens. A `sem_post` is never lost, because the number goes up and stays up until someone takes it.
+
+What a semaphore means depends on the number it starts at.
+
+- **Start at 1** and it's a lock: the first thread through takes it to 0, and everyone else waits until it's posted back.
+- **Start at 0** and it's a way to wait for an event. Load **Wait for a worker to finish**: the parent's `sem_wait` can't get through until the worker has posted, however the two are scheduled, so the parent always reads the finished result. That's what `join()` did in the first lesson's Python program.
+- **Start at N** and it counts N of something. That's what solves the queue.
+
+Load **Three semaphores**. `slots` starts at the size of the queue and counts empty places. `items` starts at 0 and counts things waiting to be taken. A producer takes a slot before it pushes and posts an item after. A consumer takes an item before it pops and posts a slot after. The third semaphore, `mutex`, starts at 1 and is a lock round the queue itself. There are no `while` loops and no conditions to re-test, because the counts do the testing: a consumer that gets past `sem_wait(items)` has taken one from the count, and that one can't also be given to anyone else.
+
+The trap is the order of the two waits, and the mission's last step is to find it. If a producer takes the mutex first and *then* sleeps for a slot, it's asleep holding the only thing a consumer needs in order to free a slot. Everyone is waiting for someone else, for good. That's a **deadlock**, and [it has a lesson of its own](/learn/concurrency/deadlock/). The rule to take from this one: don't go to sleep holding a lock that the thread who would wake you needs.
+
+## What you'd really write
+
+In most languages you don't build this. You use the queue that comes with the language, which was built this way by someone else. Python's is `queue.Queue`, whose documentation says it "implements all the required locking semantics". This program isn't run on this page:
+
+```python
+import queue
+import threading
+
+q = queue.Queue(maxsize=2)
+total = 0
+
+def producer():
+    for n in range(1, 101):
+        q.put(n)          # waits while the queue is full
+    q.put(None)           # "no more"
+
+def consumer():
+    global total
+    while True:
+        n = q.get()       # waits while the queue is empty
+        if n is None:
+            break
+        total += n
+
+threads = [threading.Thread(target=producer), threading.Thread(target=consumer)]
+for t in threads:
+    t.start()
+for t in threads:
+    t.join()
+print(total)
+```
+
+On CPython 3.12.3 it printed 5050 in each of five runs, the sum of 1 to 100. `put` will "block if necessary until a free slot is available", and `get` does the same when the queue is empty. Only one thread touches `total`, so that needs no lock.
+
+The limit matters as much as the locking. A queue with no limit never makes a producer wait, which sounds like a good thing. But if producers are faster than consumers for long enough, the queue grows until the machine runs out of memory. A bounded queue slows the producer down to the speed the consumers can manage. That's called **backpressure**, and it's what the pipe at the top of this lesson does to `grep`.
+
+<Callout kind="real">
+The lab's condition variables are simpler than real ones in three ways. When you step it, a signal wakes whoever has slept longest. Don't count on any such order in real code. The check here doesn't: where a signal could wake more than one sleeper, it tries each of them. Real systems can also wake two threads for a single signal, called a spurious wake-up, which is one more reason for `while`. And the lab's queue can't be corrupted by two threads pushing at once, because here a push is one step. A real queue is several memory writes, which is what the mutex is for. The lab also has no clock: it can show that a schedule gets stuck, not how long a real program would wait.
+</Callout>
+
+<GoDeeper title="Mesa and Hoare, and building each tool from the other">
+**Two meanings of signal.** In C. A. R. Hoare's design of 1974, the woken thread ran immediately, so what it had been waiting for was still true when it looked. That's a stronger promise and harder to build. The design used almost everywhere today is named after Mesa, the language its first builders used. In it, the woken thread only becomes ready and has to compete for the lock like anyone else. The textbook's summary: "Virtually every system ever built employs Mesa semantics." Under Hoare's rule an `if` might have been enough. Under Mesa's it isn't. `while` is right under both.
+
+**A semaphore from a lock and a condition.** Keep a count. `sem_wait` takes the lock, and *while* the count is 0 waits on the condition, then subtracts one. `sem_post` takes the lock, adds one and signals. That's the whole thing. The textbook builds one this way and calls it a Zemaphore.
+
+**A lock and a condition from semaphores.** A lock is a semaphore that starts at 1. A condition variable is harder, because a signal with no sleeper must be forgotten and a semaphore remembers. The textbook calls it "a much trickier proposition", and reports that experienced programmers who tried it produced "many different bugs".
+
+**Why the lab needs three threads to show bug two.** With one producer and one consumer sharing one condition, whenever one of them sleeps the other is the only thread that can signal, and its signal can only reach the sleeper. A misdirected signal needs two sleepers of different kinds, or two of the same kind and a third thread.
+</GoDeeper>
+
+<Quiz
+  id="conc-queue-1"
+  q="A consumer thread is woken by a signal from a producer that has added an item. Why must it test the queue again before taking anything?"
+  options={["It needn't: a signal means the item is reserved for it", "Between being woken and getting the lock back, another consumer may have taken the item. A signal is a hint to look again, not a promise", "Because signals are sometimes sent twice"]}
+  answer={1}
+  explain="The woken thread still has to get the lock, and others can get in first. Testing with 'while' makes it look again each time it wakes. With 'if', it carries on and pops from an empty queue, which is the first bug the lab's check found."
+/>
+
+<Quiz
+  id="conc-queue-2"
+  q="A producer signals a condition variable when nobody is asleep on it. A moment later a consumer starts waiting on it. What happens?"
+  options={["The consumer wakes immediately, because the signal was saved for it", "The signal was lost, so the consumer sleeps until some later signal. A semaphore's post would have been remembered in its count", "The program stops with an error"]}
+  answer={1}
+  explain="A condition variable has no memory, which is why the test and the wait are done holding the lock: nothing can change the queue between them. A semaphore is a number, so a post with nobody waiting still raises it."
+/>
+
+<Quiz
+  id="conc-queue-3"
+  q="In the three-semaphore queue, a producer runs sem_wait(mutex) and then sem_wait(slots). What can go wrong?"
+  options={["Nothing: the order of two waits never matters", "If the queue is full, the producer sleeps for a slot while holding the mutex, and no consumer can get the mutex to free one", "The queue can end up holding more items than it has room for"]}
+  answer={1}
+  explain="Everyone is stuck: the producer waits for a slot that only a consumer can free, and every consumer waits for the mutex that the producer holds. Taking the slot first means the producer only sleeps while holding nothing."
+/>
+
+## What to remember
+
+- A bounded queue makes producers wait when it's full and consumers wait when it's empty. A lock alone can't say "wait until".
+- `wait` releases the lock and sleeps in one step. A signal is a hint: test again with `while`, never `if`.
+- Send each signal where it can be used: two conditions, or broadcast.
+- A semaphore is a count that can't go below zero. Start it at 1 for a lock, 0 to wait for an event, N to count N things. Unlike a signal, a post is remembered.
+- Never sleep holding a lock that the thread who would wake you needs.
+- These bugs can need three threads to appear. Test with more than one of each.
+- In real code, use your language's queue, and give it a limit.
