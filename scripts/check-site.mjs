@@ -6518,6 +6518,259 @@ for (const deck of Object.values(DECKS).filter((d) => d.id.startsWith('tool-')))
   });
 }
 
+// ---- concurrency: many machines trying to agree (writer concurrency-c)
+// Each lab is driven as a learner would drive it, through its whole mission, and judged on
+// what is on screen. Every number asserted here is computed again in tests/concurrency-c-*.test.ts.
+// Each runs twice: at desktop width, and at 375 px, where the page must still not scroll
+// sideways once the lab is full of the things driving it creates (rows of messages, long verdicts).
+{
+  const ticks = async (page, r, n) => {
+    const got = await page.locator(`${r} .m-steps li.done`).count();
+    if (got !== n) throw new Error(`${r}: ${got} mission steps ticked, expected ${n}`);
+  };
+  const finished = async (page, r, n) => {
+    await page.locator(`${r} .m-debrief`).waitFor({ state: 'visible', timeout: 15000 });
+    await ticks(page, r, n);
+  };
+  const notFinished = async (page, r) => { if (await page.locator(`${r} .m-debrief`).isVisible()) throw new Error(`${r}: mission finished too early`); };
+  const runCode = async (page, re) => {
+    const lab = page.locator('[data-codelab]').first();
+    await lab.scrollIntoViewIfNeeded();
+    await lab.locator('[data-run]').click();
+    await expectText(page, '[data-codelab] >> nth=0 >> [data-out]', re);
+  };
+  const fits = async (page, what) => {
+    const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    if (over > 1) throw new Error(`${what}: the page scrolls sideways by ${over} px after the lab was driven`);
+  };
+  const both = async (name, path, fn) => {
+    await scenario(`concurrency-c-${name}`, path, fn);
+    await scenario(`concurrency-c-${name}-phone`, path, async (page) => { await fn(page); await fits(page, name); }, { width: 375 });
+  };
+
+  await both('clocks', '/learn/concurrency/logical-clocks/', async (page) => {
+    await runCode(page, /^before the message, B reads 1\nafter it, B reads 3\nTrue False\nFalse False\n/);
+    const r = '[data-lclock]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    await ticks(page, r, 0);
+    for (const p of [0, 1, 2]) await page.click(`${r} [data-local="${p}"]`);
+    await expectText(page, `${r} [data-clock="2"]`, /^C: L 1, V \[0, 0, 1\]$/);
+    await ticks(page, r, 1);
+    // A sends to B. The message waits until it is delivered, and the receive is max + 1.
+    await page.click(`${r} [data-send]`);
+    await expectText(page, `${r} [data-said]`, /^A2: A ticked to 2 and sent message m1 to B, stamped with time 2\. It is in flight until you deliver it\.$/);
+    await ticks(page, r, 1);
+    await page.click(`${r} [data-deliver="0"]`);
+    await expectText(page, `${r} [data-said]`, /^B2: B received m1\. Its clock read 1 and the message carried 2, so the clock becomes max\(1, 2\) \+ 1 = 3\. It jumped: the message came from further ahead\.$/);
+    await ticks(page, r, 2);
+    // The other kind of delivery: C is already past the message's time, so it only ticks.
+    for (let i = 0; i < 3; i++) await page.click(`${r} [data-local="0"]`);
+    for (let i = 0; i < 6; i++) await page.click(`${r} [data-local="2"]`);
+    await page.selectOption(`${r} [data-to]`, '2');
+    await page.click(`${r} [data-send]`);
+    await page.click(`${r} [data-deliver="1"]`);
+    await expectText(page, `${r} [data-said]`, /^C8: C received m2\. Its clock read 7 and the message carried 6, so the clock becomes max\(7, 6\) \+ 1 = 8\.$/);
+    await ticks(page, r, 3);
+    // Two messages from A to B, the second delivered first.
+    await page.selectOption(`${r} [data-to]`, '1');
+    await page.click(`${r} [data-send]`);
+    await page.click(`${r} [data-send]`);
+    await page.click(`${r} [data-deliver="3"]`);
+    await ticks(page, r, 3);
+    await page.click(`${r} [data-deliver="2"]`);
+    await ticks(page, r, 4);
+    // A2 (the send) and B2 (its receipt): ordered, with the chain shown.
+    await page.click(`${r} [data-event="3"]`);
+    await page.click(`${r} [data-event="4"]`);
+    await expectText(page, `${r} [data-verdict]`, /^A2 happened before B2\. The chain of arrows: A2 → B2\. Lamport times: A2 is 2, B2 is 3\. Vectors: \[2, 0, 0\] and \[2, 2, 0\]\. As the rules promise, the earlier event has the smaller Lamport time \(2 < 3\), and its vector is no bigger in any position\.$/);
+    await ticks(page, r, 5);
+    await notFinished(page, r);
+    // A1 and C1: concurrent with equal times, which is not the trap the last step asks for.
+    await page.click(`${r} [data-event="3"]`);
+    await page.click(`${r} [data-event="4"]`);
+    await page.click(`${r} [data-event="0"]`);
+    await page.click(`${r} [data-event="2"]`);
+    await expectText(page, `${r} [data-verdict]`, /^A1 and C1 are concurrent: .* Their Lamport times are equal\. /);
+    await ticks(page, r, 5);
+    // A2 (time 2) and C1 (time 1): the smaller number did not happen first.
+    await page.click(`${r} [data-event="0"]`);
+    await page.click(`${r} [data-event="3"]`);
+    await expectText(page, `${r} [data-verdict]`, /^C1 and A2 are concurrent: no chain of arrows leads from either to the other, so neither could have affected the other\. Lamport times: C1 is 1, A2 is 2\. Vectors: \[0, 0, 1\] and \[2, 0, 0\]\. The Lamport times differ, and that tells you nothing here: C1 has the smaller number and did not happen first\. The vectors show it: C1 is ahead in position C, and A2 is ahead in position A\.$/);
+    await finished(page, r, 6);
+    // Clearing the run keeps the mission.
+    await page.click(`${r} [data-reset]`);
+    await expectText(page, `${r} [data-clock="0"]`, /^A: L 0, V \[0, 0, 0\]$/);
+    await ticks(page, r, 6);
+  });
+
+  await both('partition', '/learn/concurrency/consistency-and-partitions/', async (page) => {
+    await runCode(page, /^kept: milk, eggs\nthrown away: bread\n/);
+    const r = '[data-partlab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    await ticks(page, r, 0);
+    await page.click(`${r} [data-write="0"]`);
+    await page.click(`${r} [data-read="2"]`);
+    await expectText(page, `${r} [data-verdict]`, /^One copy could have produced these 2 answers, taking the requests in this order: write 1 \(request 1\), read 1 \(request 2\)\. The history is linearizable\.$/);
+    await ticks(page, r, 1);
+    // Cut C off: the write reaches A and B only, and C answers from its old copy.
+    await page.selectOption(`${r} [data-cut]`, '2');
+    await page.click(`${r} [data-write="0"]`);
+    await expectText(page, `${r} [data-said]`, /^A confirmed the write of 2\. It reached A, B, and not C\.$/);
+    await page.click(`${r} [data-read="1"]`);
+    await ticks(page, r, 1);
+    await page.click(`${r} [data-read="2"]`);
+    await expectText(page, `${r} [data-verdict]`, /^No single copy could have produced these answers\. Request 5 read 1, after request 3 had been told its write of 2 succeeded\. The checker looked for an order of the requests that would explain them, tried \d+ placements, and found none\. The history is not linearizable\.$/);
+    await ticks(page, r, 2);
+    // A write on each side, then mend: one of them is gone.
+    await page.click(`${r} [data-write="2"]`);
+    await expectText(page, `${r} [data-node="2"]`, /^C holds 3, stamp 2 from C\. Cut off: it can reach nobody$/);
+    await page.selectOption(`${r} [data-cut]`, '-1');
+    await expectText(page, `${r} [data-lost]`, /^Lost: the write of 2 at A \(stamp 2 from A\)\. Its client was told it succeeded\. When the nodes compared copies, the write of 3 \(stamp 2 from C\) had the higher stamp, or the same stamp and the later letter, so every node kept that one\. No client was told\.$/);
+    await expectText(page, `${r} [data-node="0"]`, /^A holds 3, stamp 2 from C$/);
+    await ticks(page, r, 3);
+    // The majority design refuses where the other answered.
+    await page.selectOption(`${r} [data-mode]`, 'majority');
+    await expectText(page, `${r} [data-verdict]`, /^No requests yet\.$/);
+    await page.selectOption(`${r} [data-cut]`, '2');
+    await page.click(`${r} [data-write="0"]`);
+    await page.click(`${r} [data-read="2"]`);
+    await expectText(page, `${r} [data-said]`, /^C gave no answer: C can reach only itself, which is 1 of 3 and not a majority\./);
+    await expectText(page, `${r} [data-verdict]`, /The history is linearizable\.$/);
+    await ticks(page, r, 4);
+    await page.selectOption(`${r} [data-cut]`, '-1');
+    await page.click(`${r} [data-read="2"]`);
+    await expectText(page, `${r} [data-said]`, /^C asked the nodes it can reach and answered with the newest copy among them: 1\. Its own copy still says 0, and no client can be shown that\.$/);
+    await expectText(page, `${r} [data-verdict]`, /^One copy could have produced these 2 answers/);
+    await ticks(page, r, 5);
+    // The three histories. The tempting answer to the third is wrong, and says why.
+    await page.click(`${r} [data-puzzle="overlap"] [data-answer="yes"]`);
+    await expectText(page, `${r} [data-puzzle="overlap"] [data-result]`, /^Right\. One copy could have produced this\. The checker found an order that works: Ben's read of 0, then Ana's write of 1\./);
+    await page.click(`${r} [data-puzzle="stale"] [data-answer="no"]`);
+    await expectText(page, `${r} [data-puzzle="stale"] [data-result]`, /^Right\. No single copy could have produced this\./);
+    await page.click(`${r} [data-puzzle="backwards"] [data-answer="yes"]`);
+    await expectText(page, `${r} [data-puzzle="backwards"] [data-result]`, /^Not so\. No single copy could have produced this\./);
+    await notFinished(page, r);
+    await page.click(`${r} [data-puzzle="backwards"] [data-answer="no"]`);
+    await finished(page, r, 6);
+  });
+
+  await both('consensus', '/learn/concurrency/consensus/', async (page) => {
+    await runCode(page, /^1 machines: majority 1, survives 0 stopped\n[\s\S]*5 machines: majority 3, survives 2 stopped\n[\s\S]*10 majorities, 100 pairs, 100 share a machine\n/);
+    const r = '[data-conslab]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const all = (kind, ballot) => page.click(`${r} [data-all="${kind}:${ballot}"]`);
+    const round = async (p, ballot, kinds = ['prepare', 'promise', 'accept']) => { await page.click(`${r} [data-start="${p}"]`); for (const k of kinds) await all(k, ballot); };
+    await ticks(page, r, 0);
+    // Under Paxos's rules a second proposer cannot get its own value chosen.
+    await round(0, 1);
+    await round(1, 2);
+    await expectText(page, `${r} [data-chosen]`, /^X is chosen: proposal 1 was accepted by acceptors 1, 2, 3, 4, 5, and proposal 2 was accepted by acceptors 1, 2, 3, 4, 5\.$/);
+    await ticks(page, r, 0);
+    // With the proposer's rule off, it can.
+    await page.selectOption(`${r} [data-adopt]`, '0');
+    await expectText(page, `${r} [data-chosen]`, /^Nothing is chosen yet\./);
+    await round(0, 1);
+    await expectText(page, `${r} [data-chosen]`, /^X is chosen: proposal 1 was accepted by acceptors 1, 2, 3, 4, 5\.$/);
+    await ticks(page, r, 1);
+    await round(1, 2);
+    await expectText(page, `${r} [data-chosen]`, /^Two values are chosen: X \(proposal 1, accepted by acceptors 1, 2, 3, 4, 5\) and Y \(proposal 2, accepted by acceptors 1, 2, 3, 4, 5\)\. Agreement is broken, and nothing that happens next can mend it\.$/);
+    await ticks(page, r, 2);
+    await page.click(`${r} [data-replay]`);
+    await expectText(page, `${r} [data-searched]`, /^Replayed the same 32 steps with both rules on\. Only X is chosen this time\./);
+    await expectText(page, `${r} [data-log]`, /proposer Y has promises from a majority\. One of them had accepted proposal 1 with value X\. So it must propose X, not its own Y: it asks every acceptor to accept proposal 2 with value X\./);
+    await ticks(page, r, 3);
+    // The search: it must find the failure with a rule off, and none with both on.
+    await page.selectOption(`${r} [data-promise]`, '0');
+    await page.click(`${r} [data-search]`);
+    await expectText(page, `${r} [data-searched]`, /^With these rules, for 3 acceptors and 2 proposers, each proposer using one proposal number: found a run of 14 steps after which two values are chosen: X and Y\. No shorter run does it\./, 30000);
+    const listed = await page.locator(`${r} [data-found] li`).count();
+    if (listed !== 14) throw new Error(`the run the search found lists ${listed} steps, not 14`);
+    await ticks(page, r, 3);
+    await page.selectOption(`${r} [data-promise]`, '1');
+    await page.click(`${r} [data-search]`);
+    await expectText(page, `${r} [data-searched]`, /5,489 different situations, 17,884 steps, runs up to 22 steps long\. In none of them are two values chosen\. .* That is a search of this small system, not a proof for every size\.$/, 60000);
+    await ticks(page, r, 4);
+    // The duel: each side has its accept requests ignored, and nothing is chosen.
+    await page.click(`${r} [data-reset]`);
+    await round(0, 1, ['prepare', 'promise']);
+    await round(1, 2, ['prepare', 'promise']);
+    await all('accept', 1);
+    await expectText(page, `${r} [data-log]`, /Ignored: acceptor 5 promised to accept nothing numbered below 2, so it ignores proposal 1\./);
+    await ticks(page, r, 4);
+    await round(0, 3, ['prepare', 'promise']);
+    await all('accept', 2);
+    await expectText(page, `${r} [data-chosen]`, /^Nothing is chosen yet\./);
+    await ticks(page, r, 5);
+    // Two of five stopped: still a majority. Three: nothing more can be chosen, and nothing is lost.
+    await page.click(`${r} [data-reset]`);
+    await page.click(`${r} [data-stop="3"]`);
+    await page.click(`${r} [data-stop="4"]`);
+    await round(0, 1);
+    await expectText(page, `${r} [data-chosen]`, /^X is chosen: proposal 1 was accepted by acceptors 1, 2, 3\. 2 of 5 acceptors are stopped\.$/);
+    await ticks(page, r, 6);
+    await page.click(`${r} [data-stop="2"]`);
+    await expectText(page, `${r} [data-acc="2"]`, /^3: STOPPED\. promised 1, accepted proposal 1 = X$/);
+    await round(1, 2, ['prepare', 'promise']);
+    await expectText(page, `${r} [data-prop="1"]`, /^Proposer Y wants Y\. Proposal 2: has 2 of the 3 promises it needs\.$/);
+    await expectText(page, `${r} [data-chosen]`, /^X is chosen: proposal 1 was accepted by acceptors 1, 2, 3\. 3 of 5 acceptors are stopped\.$/);
+    await finished(page, r, 7);
+  });
+
+  await both('safety-liveness', '/learn/concurrency/safety-and-liveness/', async (page) => {
+    await runCode(page, /^both inside: A B A B\nboth inside: A B B A\nboth inside: B A A B\nboth inside: B A B A\n4 of 6 orders break it\n/);
+    const r = '[data-slive]';
+    await page.locator(r).scrollIntoViewIfNeeded();
+    const run = async (s) => { for (const c of s) await page.click(`${r} [data-step="${c === 'A' ? 0 : 1}"]`); };
+    await ticks(page, r, 0);
+    // Taking turns properly breaks nothing, and a waiting process cannot be stepped.
+    await run('AA');
+    await run('B');
+    await expectText(page, `${r} [data-said]`, /^B cannot step\. Its next line is line 1, "wait until lock == 0", and that wait is not over\. Nothing changed\.$/);
+    await ticks(page, r, 0);
+    await page.click(`${r} [data-reset]`);
+    await run('ABAB');
+    await expectText(page, `${r} [data-verdict]`, /^A and B are both in the critical section, after 4 steps: A B A B\. That is a safety failure\. It has happened, at this step, and nothing that runs afterwards can make it not have happened\.$/);
+    await ticks(page, r, 1);
+    await page.selectOption(`${r} [data-protocol]`, 'flags');
+    await run('AB');
+    await expectText(page, `${r} [data-verdict]`, /^Deadlock after 2 steps: A B\. Each is waiting for the other, and neither can step\. That is a safety failure too/);
+    await ticks(page, r, 2);
+    // A loop in which somebody got in is not a failure. The loop in which nobody does is.
+    await page.selectOption(`${r} [data-protocol]`, 'polite');
+    await run('AAA');
+    await expectText(page, `${r} [data-verdict]`, /^You are back in the state you were in at the very start\. Somebody got into the critical section on the way round \(A A A\), so this loop is the protocol working\.$/);
+    await ticks(page, r, 2);
+    await page.click(`${r} [data-reset]`);
+    await run('ABABAB');
+    await expectText(page, `${r} [data-verdict]`, /^You are back in the state you were in at the very start\. On the way round \(A B A B A B\) both processes took steps and nobody got into the critical section\. Nothing stops those same steps repeating for ever\. No single step was wrong, and no state was bad: the failure is the whole endless run\. That is a liveness failure\.$/);
+    await ticks(page, r, 3);
+    await expectText(page, `${r} [data-r="live"]`, /^not checked$/);
+    await page.click(`${r} [data-search]`);
+    await expectText(page, `${r} [data-searched]`, /^Checked all 15 states that any order of steps can reach\.$/);
+    await expectText(page, `${r} [data-r="mutex"]`, /^Holds in all 15 states\.$/);
+    await expectText(page, `${r} [data-r="deadlock"]`, /^Holds in all 15 states\.$/);
+    await expectText(page, `${r} [data-r="live"]`, /^Broken, by a loop and not by any one step\. After .*, the steps .* lead back to the same state, so they can repeat for ever, and A never gets in\. The scheduler is being fair: A takes steps in the loop, and B takes steps in the loop\. The same can be done to B\.$/);
+    await ticks(page, r, 4);
+    // Peterson: both get in, and all three checks hold over its 20 states.
+    await page.selectOption(`${r} [data-protocol]`, 'peterson');
+    await expectText(page, `${r} [data-r="live"]`, /^not checked$/);
+    await run('AAA');
+    await ticks(page, r, 4);
+    await run('ABBB');
+    await ticks(page, r, 5);
+    await notFinished(page, r);
+    await page.click(`${r} [data-search]`);
+    await expectText(page, `${r} [data-r="mutex"]`, /^Holds in all 20 states\.$/);
+    await expectText(page, `${r} [data-r="deadlock"]`, /^Holds in all 20 states\.$/);
+    await expectText(page, `${r} [data-r="live"]`, /^Holds, on every run where the scheduler is fair/);
+    await finished(page, r, 6);
+    // The first protocol's safety failure, as the search reports it.
+    await page.selectOption(`${r} [data-protocol]`, 'check');
+    await page.click(`${r} [data-search]`);
+    await expectText(page, `${r} [data-r="mutex"]`, /^Broken\. The shortest run that does it has 4 steps: A B A B\. That run is the whole proof\.$/);
+  });
+}
+
 await browser.close();
 server?.kill();
 
