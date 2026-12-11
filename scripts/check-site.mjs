@@ -6636,6 +6636,11 @@ for (const deck of Object.values(DECKS).filter((d) => d.id.startsWith('tool-')))
     await ticks(page, r, 2);
     await press(page, `${r} [data-step="B"]`);
     await note(page, r, /^B can't take a step: it is waiting for lock m, held by A\.$/);
+    // A holder that finishes without unlocking leaves B stuck with no circle of waits. The page
+    // used to call that a deadlock too (review C1-16); the word is kept for a circle.
+    await load(page, r, swap(locked, '    counter = a\n    unlock(m)\n', '    counter = a\n'));
+    await step(page, r, 'A A A A');
+    await note(page, r, /Nothing can move, and not every thread has finished: the program is stuck for good\.$/);
     await preset(page, r, 'homemade');
     await check(page, r);
     await expectText(page, `${r} [data-results]`, /Finishes with counter = 1, flag = 0\s+can't be counted/);

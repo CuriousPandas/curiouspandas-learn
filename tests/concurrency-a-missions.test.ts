@@ -9,7 +9,9 @@ import type { Mission } from '../src/lib/missions.ts';
 import { ShmLab } from '../src/lib/concurrency/shm-lab.ts';
 import { DEADLOCK_MISSION, LOCKS_MISSION, ORDER_MISSION, QUEUE_MISSION, RACE_MISSION, SHM_MISSIONS } from '../src/lib/concurrency/shm-missions.ts';
 import type { LabKind } from '../src/lib/concurrency/shm-programs.ts';
-import { ATOMIC, CV_BROADCAST, CV_TWO, CV_WHILE, LOCKED, PHIL_ORDERED, SB_FENCED, SB_ONE_FENCE, SB_TSO, SEM_FIXED, TRANSFER, TRANSFER_ORDERED, source } from './helpers/concurrency-a.ts';
+import { ATOMIC, CV_BROADCAST, CV_TWO, CV_WHILE, LOCKED, PHIL_ORDERED, SB_FENCED, SB_ONE_FENCE, SB_TSO, SEM_FIXED, SEM_SWAPPED, TRANSFER, TRANSFER_ORDERED, prog, source } from './helpers/concurrency-a.ts';
+import { explore } from '../src/lib/concurrency/shm-explore.ts';
+import { apply, initial, status, stuckSentence, waitCircle } from '../src/lib/concurrency/shm-vm.ts';
 
 /** How many steps are ticked, counting in order as the panel does. */
 const ticks = (m: Mission<ShmLab>, l: ShmLab) => { let n = 0; while (n < m.steps.length && m.steps[n].done(l)) n++; return n; };
@@ -168,6 +170,31 @@ test('locks mission: the no-lock step refuses a lock, and accepts compare-and-sw
   assert.equal(ticks(m, l), 4);
 });
 
+test('locks mission: a second thread that is there and does nothing is refused, with or without a lock', () => {
+  // Review finding C1-13: the lock step passed with thread B hollowed out to "b = 0" and thread A
+  // adding 2. It ended at 2 from 0 and at 7 from 5, used a lock and had two threads, so every
+  // check the judge made was satisfied by a program in which nothing was ever shared.
+  const m = LOCKS_MISSION;
+  const hollow = 'shared counter = 0\nlock m\nthread A:\n    lock(m)\n    a = counter\n    a = a + 2\n    counter = a\n    unlock(m)\nthread B:\n    b = 0\n';
+  assert.deepEqual(explore(prog(hollow)).outcomes.map((o) => o.text), ['counter = 2'], 'the dodge does end at 2, which is why the ending alone cannot judge it');
+  const l = new ShmLab('locks');
+  load(l, hollow); l.check();
+  assert.equal(ticks(m, l), 0);
+  assert.match(why(m, l), /A adds 2 to the counter when it runs with nobody else moving/);
+  // B reading the counter, or writing back what it read, is still not adding to it.
+  load(l, hollow.replace('    b = 0\n', '    lock(m)\n    b = counter\n    counter = b\n    unlock(m)\n')); l.check();
+  assert.equal(ticks(m, l), 0);
+  assert.match(why(m, l), /A adds 2 to the counter/);
+  // The same hole in the step with no lock.
+  load(l, LOCKED); l.check(); step(l, 'A');
+  l.loadPreset('spin'); step(l, 'A B B B');
+  load(l, 'shared counter = 0\nthread A:\n    atomic_add(counter, 2)\nthread B:\n    b = 0\n'); l.check();
+  assert.equal(ticks(m, l), 3);
+  assert.match(why(m, l), /A adds 2 to the counter/);
+  load(l, ATOMIC); l.check();
+  assert.equal(ticks(m, l), 4, 'and the honest answer still passes');
+});
+
 // ---- deadlock ------------------------------------------------------------------
 
 test('deadlock mission, played through', () => {
@@ -306,6 +333,52 @@ test('queue mission: wrong repairs are refused, each with its reason', () => {
   tryIt(source('queue', 'sem-swapped').replace('    sem_wait(mutex)\n    sem_wait(slots)\n    push(q, 8)\n    sem_post(mutex)\n    sem_post(items)', '    x2 = 0'), /Keep both producers/, 3);
 });
 
+test('queue mission: a bigger queue is not a repair, in the condition step or the semaphore step', () => {
+  // Review finding C1-17. Step 3 passed with "queue q[2]" and P testing "len(q) == 2": with two
+  // items and room for two the producer never sleeps, so the misdirected signal that is still in
+  // the program has no wrong sleeper to reach. Step 4 passed with "queue q[2]" and "slots = 2",
+  // leaving P2 taking the mutex before the slot. Neither judge looked at the queue's size.
+  const m = QUEUE_MISSION;
+  const upTo = (n: number) => {
+    const l = new ShmLab('queue');
+    l.check(); replayRow(l, (_t, kind) => kind === 'crashed');
+    load(l, CV_WHILE); l.check();
+    if (n >= 3) { load(l, CV_TWO); l.check(); l.loadPreset('sem-swapped'); l.check(); }
+    return l;
+  };
+  const roomy = CV_WHILE.replace('queue q[1]', 'queue q[2]').replace('while len(q) == 1', 'while len(q) == 2');
+  assert.notEqual(roomy, CV_WHILE);
+  const r3 = explore(prog(roomy));
+  assert.ok(r3.complete && r3.outcomes.every((o) => o.kind === 'finished'), 'the dodge does finish in every schedule, which is why the judge has to look at the size');
+  let l = upTo(2);
+  load(l, roomy); l.check();
+  assert.equal(ticks(m, l), 2);
+  assert.match(why(m, l), /Keep the queue at one place/);
+
+  const roomySem = SEM_SWAPPED.replace('queue q[1]', 'queue q[2]').replace('semaphore slots = 1', 'semaphore slots = 2');
+  const r4 = explore(prog(roomySem));
+  assert.ok(r4.complete && r4.outcomes.every((o) => o.kind === 'finished'));
+  assert.ok(roomySem.includes('    sem_wait(mutex)\n    sem_wait(slots)\n    push(q, 8)'), 'the two lines are still in the wrong order');
+  l = upTo(3);
+  load(l, roomySem); l.check();
+  assert.equal(ticks(m, l), 3);
+  assert.match(why(m, l), /Keep the queue at one place/);
+  // More slots than places is caught by the queue itself: two pushes into one place.
+  load(l, SEM_SWAPPED.replace('semaphore slots = 1', 'semaphore slots = 2')); l.check();
+  assert.equal(ticks(m, l), 3);
+  assert.match(why(m, l), /already full/);
+  // Found while fixing C1-17: taking the mutex out of P2 altogether also passed, because in the
+  // lab a push is one step and cannot be corrupted. The step is "swap two lines", not "drop the lock".
+  const bare = SEM_SWAPPED.replace('    sem_wait(mutex)\n    sem_wait(slots)\n    push(q, 8)\n    sem_post(mutex)\n', '    sem_wait(slots)\n    push(q, 8)\n');
+  assert.notEqual(bare, SEM_SWAPPED);
+  assert.ok(explore(prog(bare)).outcomes.every((o) => o.kind === 'finished'));
+  load(l, bare); l.check();
+  assert.equal(ticks(m, l), 3);
+  assert.match(why(m, l), /P2 no longer waits on two semaphores/);
+  load(l, SEM_FIXED); l.check();
+  assert.equal(ticks(m, l), 4, 'and the honest answer still passes');
+});
+
 // ---- store buffers -------------------------------------------------------------
 
 test('order mission, played through', () => {
@@ -353,12 +426,81 @@ test('order mission: wrong repairs are refused, each with its reason', () => {
   tryIt(SB_TSO.replace('    x = 1\n', '    r1 = 5\n'), /ends with x = 0, not 1/);
 });
 
-test('order mission: a lock around each thread is accepted as a repair, since taking and releasing it empties the buffer', () => {
+test('order mission: one lock that both threads take round their writes is accepted as a repair', () => {
+  // Sound on real x86 too, even with a lock released by a plain write: the second thread cannot
+  // take the lock until the first one's release has reached memory, and the store buffer is first
+  // in, first out, so the first one's write to x or y is in memory by then.
   const src = SB_TSO.replace('watch r1, r2', 'watch r1, r2\nlock m').replace('    x = 1\n    r1 = y\n', '    lock(m)\n    x = 1\n    unlock(m)\n    r1 = y\n').replace('    y = 1\n    r2 = x\n', '    lock(m)\n    y = 1\n    unlock(m)\n    r2 = x\n');
   const l = new ShmLab('order');
   l.check(); l.loadPreset('sb-tso'); step(l, 'A A B B A~ B~'); l.check();
   load(l, src); l.check();
   assert.equal(ticks(ORDER_MISSION, l), 4);
+});
+
+test('order mission: a different lock round each write is refused, because only the unlock of this lab makes it look like a repair', () => {
+  // Review finding C1-23: the fence step accepted thread A using lock m and thread B using lock n.
+  // That is the "a lock each is no lock" mistake of the locks lesson, and it passed only because
+  // every unlock in the lab empties the store buffer, which a real unlock need not do.
+  const m = ORDER_MISSION;
+  const tryIt = (src: string) => {
+    const l = new ShmLab('order');
+    l.check(); l.loadPreset('sb-tso'); step(l, 'A A B B A~ B~'); l.check();
+    load(l, src); l.check();
+    assert.equal(ticks(m, l), 3, src);
+    assert.match(why(m, l), /one lock that both threads take/, src);
+  };
+  const locked = (a: string, b: string) => SB_TSO.replace('watch r1, r2', 'watch r1, r2\nlock m, n').replace('    x = 1\n    r1 = y\n', `    lock(${a})\n    x = 1\n    unlock(${a})\n    r1 = y\n`).replace('    y = 1\n    r2 = x\n', `    lock(${b})\n    y = 1\n    unlock(${b})\n    r2 = x\n`);
+  const two = locked('m', 'n');
+  assert.equal(explore(prog(two)).outcomes.length, 3, 'in the lab the dodge does remove the fourth ending, which is why the judge has to look at the locks');
+  tryIt(two);
+  // A lock in one thread and a fence in the other: the lock is still being used as a fence.
+  tryIt(SB_TSO.replace('watch r1, r2', 'watch r1, r2\nlock m').replace('    x = 1\n    r1 = y\n', '    lock(m)\n    x = 1\n    unlock(m)\n    r1 = y\n').replace('    y = 1\n', '    y = 1\n    fence()\n'));
+
+  // The reason, in the lab's own language: a lock each, taken with test_and_set and released by a
+  // plain write, as the Linux spinlock in the x86-TSO paper is. Both threads can read 0.
+  const plain = (fa: string, fb: string, loop: boolean) => {
+    const take = (f: string) => `    got = test_and_set(${f})\n${loop ? `    while got == 1:\n        got = test_and_set(${f})\n` : ''}`;
+    return `memory tso\nshared x = 0\nshared y = 0\n${[...new Set([fa, fb])].map((f) => `shared ${f} = 0\n`).join('')}watch r1, r2\n\nthread A:\n${take(fa)}    x = 1\n    ${fa} = 0\n    r1 = y\n\nthread B:\n${take(fb)}    y = 1\n    ${fb} = 0\n    r2 = x\n`;
+  };
+  const both0 = (src: string) => { const r = explore(prog(src)); assert.ok(r.complete); return r.outcomes.some((o) => /r1 = 0, r2 = 0$/.test(o.text)); };
+  assert.equal(both0(plain('fa', 'fb', false)), true, 'a lock each, released by a plain write, lets both read 0');
+  assert.equal(both0(plain('f', 'f', true)), false, 'one shared lock released by a plain write does not');
+});
+
+test('the lab keeps the word deadlock for a circle of lock-waits, and calls any other stuck state stuck', () => {
+  // Review finding C1-16: the page said "this is a deadlock" for every state in which nothing could
+  // move, including a thread waiting for a lock whose holder had finished and a parent waiting on a
+  // semaphore nobody would post. The deadlock lesson defines the word by a circular wait.
+  const stuckAfter = (src: string, names: string) => {
+    const p = prog(src);
+    let s = initial(p);
+    for (const n of names.trim().split(/\s+/)) s = apply(p, s, { t: p.threads.findIndex((x) => x.name === n), kind: 'step' }).state;
+    assert.equal(status(p, s), 'deadlock', 'nothing can move');
+    return { circle: waitCircle(p, s)?.map((t) => p.threads[t].name).sort() ?? null, says: stuckSentence(p, s) };
+  };
+  const transfer = stuckAfter(TRANSFER, 'T1 T2');
+  assert.deepEqual(transfer.circle, ['T1', 'T2']);
+  assert.match(transfer.says, /this is a deadlock\.$/);
+  const phil = stuckAfter(source('deadlock', 'philosophers'), 'P1 P2 P3');
+  assert.deepEqual(phil.circle, ['P1', 'P2', 'P3']);
+  const self = stuckAfter(source('locks', 'twice'), 'A A');
+  assert.deepEqual(self.circle, ['A'], 'a thread waiting for itself is a circle of one');
+  assert.match(self.says, /this is a deadlock\.$/);
+  // No circle: the holder has finished without unlocking.
+  const forgot = stuckAfter(LOCKED.replace('    counter = a\n    unlock(m)\n', '    counter = a\n'), 'A A A A');
+  assert.equal(forgot.circle, null);
+  assert.match(forgot.says, /stuck for good\.$/);
+  assert.doesNotMatch(forgot.says, /deadlock/);
+  // No circle: a parent waiting for a post that nobody is left to make.
+  const join = source('queue', 'join');
+  assert.notEqual(join.replace('    sem_post(done)\n', ''), join);
+  const orphan = stuckAfter(join.replace('    sem_post(done)\n', ''), 'worker');
+  assert.equal(orphan.circle, null);
+  assert.doesNotMatch(orphan.says, /deadlock/);
+  // No circle the lab can see: everyone asleep on a condition.
+  const asleep = stuckAfter(CV_WHILE, 'C1 C1 C1  C2 C2 C2  P P P P P P  P P P P  C1 C1 C1 C1 C1  C2 C2 C2');
+  assert.equal(asleep.circle, null);
+  assert.doesNotMatch(asleep.says, /deadlock/);
 });
 
 // ---- the lab object ------------------------------------------------------------

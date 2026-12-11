@@ -8,6 +8,7 @@ import type { Mission } from '../missions.ts';
 import { uses, type Program } from './shm-lang.ts';
 import { explore, type Report } from './shm-explore.ts';
 import type { LabEvent, ShmLab } from './shm-lab.ts';
+import { actions, apply, blocked, initial } from './shm-vm.ts';
 
 type Check = Extract<LabEvent, { k: 'check' }>;
 type End = Extract<LabEvent, { k: 'end' }>;
@@ -50,6 +51,25 @@ const changed = (e: Check, what: string): Verdict | null => (e.preset ? no(`That
 
 const shared = (p: Program, ...names: string[]) => names.every((n) => p.shared.some((v) => v.name === n));
 
+/**
+ * What one shared variable holds after thread `t` has run to its end with no other thread ever
+ * scheduled, or null if it cannot finish that way. The endings of the whole program cannot tell
+ * "each thread adds 1" from "one thread adds 2 and the other is an empty shell": both end at 2
+ * from 0 and at 7 from 5. Running each thread with nobody else moving can.
+ */
+function alone(p: Program, t: number, name: string, init: Record<string, number>): number | null {
+  let s = initial(p, init);
+  // 400 steps is far past anything the 40-line limit allows a thread that is not looping for ever.
+  for (let n = 0; n < 400 && blocked(p, s, t).kind !== 'done'; n++) {
+    if (!actions(p, s).some((a) => a.t === t && a.kind === 'step')) return null;
+    s = apply(p, s, { t, kind: 'step' }).state;
+  }
+  if (blocked(p, s, t).kind !== 'done') return null;
+  // Under "memory tso" its last writes may still be in its buffer.
+  while (s.threads[t].buf.length) s = apply(p, s, { t, kind: 'flush' }).state;
+  return s.shared[p.shared.findIndex((v) => v.name === name)];
+}
+
 export function judgeCounter(e: Check | undefined, mode: 'lock' | 'atomic'): Verdict {
   return judged(`counter-${mode}`, e, (c) => {
     const p = c.program;
@@ -68,7 +88,15 @@ export function judgeCounter(e: Check | undefined, mode: 'lock' | 'atomic'): Ver
     if (!first.ok) return first;
     // From 5 it must end at 7. A program that writes "counter = 2" passes the first test and fails this one.
     const again = always(explore(p, { init: { counter: 5 } }), { counter: '7' });
-    return again.ok ? yes : no('Started from 0 it ends at 2, but started from 5 it does not end at 7. Each thread should add 1 to whatever is there.');
+    if (!again.ok) return no('Started from 0 it ends at 2, but started from 5 it does not end at 7. Each thread should add 1 to whatever is there.');
+    // Both threads must do their own share. Without this, one thread adding 2 beside a thread
+    // that does nothing passed: the lock was there and nothing was shared for it to protect.
+    for (let t = 0; t < p.threads.length; t++) {
+      const got = alone(p, t, 'counter', { counter: 5 });
+      if (got === null) return no(`${p.threads[t].name} can't reach its end with nobody else moving. Each thread should be able to add its 1 whether or not the other has started.`);
+      if (got !== 6) return no(`${p.threads[t].name} adds ${got - 5} to the counter when it runs with nobody else moving. Each of the two threads should add exactly 1: the point is that they share the counter.`);
+    }
+    return yes;
   });
 }
 
@@ -129,15 +157,28 @@ export function judgeQueue(e: Check | undefined): Verdict {
     if (!uses(p, 'wait')) return no('This step is about the version with a lock and condition variables.');
     if (p.threads.length !== 3 || pushers(p) !== 1 || poppers(p) !== 2) return no('Keep the one producer and both consumers. A queue with one consumer hides the bug instead of fixing it.');
     if (ifGuardsWait(p)) return no('There is still an "if" in front of a wait().');
+    if (!onePlace(p)) return no(ROOMY);
     return always(c.report, { q: '[]' });
   });
 }
+
+// With room for both items the producer never sleeps, so a signal has no wrong sleeper to reach
+// and every schedule finishes with the misdirected signal still in the program. The same goes
+// for the semaphore step: two places and two slots, and a producer asleep on the mutex is never
+// seen. A judge that only reads the endings takes both for repairs.
+const onePlace = (p: Program) => p.queues.length === 1 && p.queues[0].cap === 1;
+const ROOMY = 'Keep the queue at one place: "queue q[1]". A bigger queue hides the bug until there is more to carry, and it is still in the program.';
+const semsWaited = (p: Program, t: number) => new Set(p.threads[t].code.flatMap((c) => (c.op === 'semwait' ? [c.s] : []))).size;
 
 export function judgeSemaphores(e: Check | undefined): Verdict {
   return judged('queue-sem', e, (c) => {
     const p = c.program;
     if (!uses(p, 'semwait') || uses(p, 'wait', 'lock')) return no('This step is about the semaphore version. Load "Two producers, two lines swapped".');
     if (pushers(p) !== 2 || poppers(p) !== 1) return no('Keep both producers and the consumer. Load "Two producers, two lines swapped" and change only the order of two lines.');
+    if (!onePlace(p)) return no(ROOMY);
+    // Every thread waits for its count and for the mutex. In the lab a push is one step, so a
+    // producer with no mutex at all finishes in every schedule; in a real queue it would not be safe.
+    for (let t = 0; t < p.threads.length; t++) if (semsWaited(p, t) < 2) return no(`${p.threads[t].name} no longer waits on two semaphores: one that counts (slots or items) and the mutex round the queue. In this lab a push is one step, so the check can't see what dropping the mutex would break. Change only the order of two lines.`);
     return always(c.report, { q: '[]' });
   });
 }
@@ -152,6 +193,16 @@ export function judgeFence(e: Check | undefined): Verdict {
     const base = always(r, { x: '1', y: '1' });
     if (!base.ok) return base;
     if (r.outcomes.some((o) => val(o, 'r1') === '0' && val(o, 'r2') === '0')) return no('Some schedule still ends with r1 = 0 and r2 = 0. Replay it. Each thread\'s write has to be in memory before that thread reads.');
+    // In this lab every unlock empties the store buffer, so "lock(m) x = 1 unlock(m)" in one thread
+    // and the same with lock n in the other removes the fourth ending here. On a lock that releases
+    // with a plain write (the Linux spinlock in the x86-TSO paper) it does not: the release waits
+    // in the buffer behind x = 1 and both threads still read 0. One lock that BOTH threads take is
+    // sound either way, because the second can't get in until the first one's release, and so
+    // everything buffered before it, has reached memory. So locks are accepted only in that form.
+    if (uses(p, 'lock', 'unlock', 'trylock', 'wait')) {
+      const per = p.threads.map((t) => new Set(t.code.flatMap((i) => (i.op === 'lock' || i.op === 'unlock' || i.op === 'trylock' || i.op === 'wait' ? [i.m] : []))));
+      if (new Set(per.flatMap((s) => [...s])).size !== 1 || per.some((s) => s.size === 0)) return no('In this lab an unlock empties the store buffer, so a lock of its own round each write looks like a repair. On a real processor an unlock can be an ordinary write that waits in the buffer like any other, and then both threads can still read 0. Use fence() after each write, or one lock that both threads take.');
+    }
     // The three endings that writes landing at once allow, and all three: a thread that sets
     // r1 = 1 instead of reading y loses "r1 = 0", so a program that never reads is not a repair.
     const pairs = [...new Set(r.outcomes.map((o) => `${val(o, 'r1')},${val(o, 'r2')}`))].sort().join(' ');

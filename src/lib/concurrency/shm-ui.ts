@@ -7,7 +7,7 @@
 import { el, mountMission } from '../ui.ts';
 import { ShmLab, sample } from './shm-lab.ts';
 import { SHM_MISSIONS } from './shm-missions.ts';
-import { blocked, blockedText, type Action } from './shm-vm.ts';
+import { blocked, blockedText, stuckSentence, type Action } from './shm-vm.ts';
 import type { LabKind } from './shm-programs.ts';
 import type { Outcome, Report } from './shm-explore.ts';
 
@@ -104,7 +104,7 @@ export function mountShmLab(root: HTMLElement, kind: LabKind) {
     for (const f of cells) f();
     const n = lab.trace.length;
     schedule.textContent = n ? `Schedule so far, ${plural(n, 'step')}: ${lab.scheduleText()}` : 'Schedule so far: nothing yet. Every thread is at its first line.';
-    const ending = st === 'finished' ? ' Every thread has finished.' : st === 'deadlock' ? ' Nothing can move, and not every thread has finished: this is a deadlock.' : st === 'crashed' ? ' The program has stopped.' : '';
+    const ending = st === 'finished' ? ' Every thread has finished.' : st === 'deadlock' ? ` ${stuckSentence(p, s)}` : st === 'crashed' ? ' The program has stopped.' : '';
     note.textContent = (lab.note || 'Press a Step button to let that thread run its next line.') + ending;
     note.className = `il-note ${st === 'deadlock' || st === 'crashed' ? 'bad' : st === 'finished' ? 'good' : ''}`;
     refresh();

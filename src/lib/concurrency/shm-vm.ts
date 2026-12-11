@@ -293,6 +293,33 @@ export const observedText = (p: Program, s: State) => observed(p, s).map((o) => 
 export const stuckText = (p: Program, s: State) =>
   p.threads.map((t, i) => ({ t, why: blockedText(p, s, i), kind: blocked(p, s, i).kind })).filter((x) => x.kind !== 'done').map((x) => `${x.t.name} is ${x.why}`).join('; ');
 
+/**
+ * The threads in a circle of lock-waits, each waiting for a lock the next one holds, or null.
+ * A thread waiting for a lock it holds itself is a circle of one. Only locks have a holder to
+ * point at: a thread asleep on a condition or waiting on a semaphore has no arrow, because
+ * nothing in the state says who was supposed to wake it.
+ */
+export function waitCircle(p: Program, s: State): number[] | null {
+  const next = (t: number) => { const b = blocked(p, s, t); return b.kind === 'lock' || b.kind === 'woken' ? b.holder : -1; };
+  for (let from = 0; from < s.threads.length; from++) {
+    const seen: number[] = [];
+    let t = from;
+    while (t >= 0 && !seen.includes(t)) { seen.push(t); t = next(t); }
+    if (t >= 0) return seen.slice(seen.indexOf(t));
+  }
+  return null;
+}
+
+/**
+ * What the page says when nothing can move and not every thread has finished. "Deadlock" is
+ * kept for the case the deadlock lesson defines, a circular wait. Saying it of a thread waiting
+ * for a lock whose holder has finished, or for a signal nobody is left to send, would use the
+ * word for states that fail the lesson's own fourth condition. The other sentence does not say
+ * "this is not a deadlock" either: with semaphores there can be a circle this function cannot see.
+ */
+export const stuckSentence = (p: Program, s: State) =>
+  `Nothing can move, and not every thread has finished: ${waitCircle(p, s) ? 'this is a deadlock.' : 'the program is stuck for good.'}`;
+
 /** A small seeded generator (mulberry32), so a "random" schedule can be run again exactly. */
 export function rng(seed: number) {
   let a = seed >>> 0;
