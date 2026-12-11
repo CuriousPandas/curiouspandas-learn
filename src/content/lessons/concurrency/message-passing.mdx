@@ -1,0 +1,270 @@
+---
+title: "Share nothing: channels and RPC"
+summary: One way to stop two threads fighting over a variable is to give the variable a single owner and make everyone else send it messages. See what that buys, what it doesn't, and what changes when the messages cross a network that can delay, reorder or lose them, until a timeout leaves you unable to say whether a payment went through.
+minutes: 26
+xp: 60
+tiers: [browser]
+builds_on: [concurrency/threads-and-races]
+sources:
+  - title: C. A. R. Hoare - Communicating Sequential Processes (Communications of the ACM, August 1978)
+    url: https://www.cs.cmu.edu/~crary/819-f09/Hoare78.pdf
+  - title: The Go Authors - Effective Go, section "Concurrency"
+    url: https://go.dev/doc/effective_go
+  - title: Erlang/OTP documentation - Getting Started, Concurrent Programming
+    url: https://www.erlang.org/doc/system/conc_prog.html
+  - title: Erlang/OTP documentation - Reference Manual, Processes
+    url: https://www.erlang.org/doc/system/ref_man_processes.html
+  - title: Python 3.12 documentation - queue, a synchronized queue class
+    url: https://docs.python.org/3.12/library/queue.html
+  - title: Andrew Birrell and Bruce Nelson - Implementing Remote Procedure Calls (ACM Transactions on Computer Systems, February 1984)
+    url: https://web.eecs.umich.edu/~mosharaf/Readings/RPC.pdf
+  - title: Jim Waldo, Geoff Wyant, Ann Wollrath and Sam Kendall - A Note on Distributed Computing (Sun Microsystems Laboratories TR-94-29, November 1994)
+    url: https://sites.cc.gatech.edu/classes/AY2010/cs4210_fall/papers/smli_tr-94-29.pdf
+  - title: RFC 9293 - Transmission Control Protocol (2022)
+    url: https://www.rfc-editor.org/rfc/rfc9293.txt
+  - title: Stripe API reference - Idempotent requests
+    url: https://docs.stripe.com/api/idempotent_requests
+---
+
+You press **Pay**. The button spins for a while. Then: "Something went wrong. Try again?"
+
+Should you? If the payment never reached the bank, pressing again is the only way to pay. If it did reach the bank and only the answer got lost, pressing again pays twice. Your screen looks the same in both cases.
+
+That is not sloppy programming by the shop. It is a property of every program that talks to another machine, and by the end of this lesson you'll have caused it yourself and fixed it.
+
+## Give the variable one owner
+
+[The last lesson](/learn/concurrency/threads-and-races/) lost an update because two threads could both reach the same counter. Locks are one answer: keep sharing, and take turns. There is another: **stop sharing**.
+
+Put the counter inside one thread of execution and let nothing else touch it. Anything else that wants it changed has to ask, by sending a **message**. The owner takes its messages one at a time, so no two changes can overlap. There is nothing to lock because there is nothing two parties can reach.
+
+The idea is old. In 1978 C. A. R. Hoare proposed building programs out of sequential processes whose only contact is sending and receiving. His paper "suggests that input and output are basic primitives of programming", and its rule for the processes is blunt: "They may not communicate with each other by updating global variables."
+
+Erlang's documentation uses the same rule to define its terms: "the term "process" is usually used when the threads of execution share no data with each other and the term "thread" when they share data in some way." This lesson follows that usage. A **process** here is a running program with memory nobody else can see.
+
+The Go language turned it into a slogan: "Do not communicate by sharing memory; instead, share memory by communicating."
+
+## Channels
+
+A **channel** is a queue with two ends. One process puts values in. Another takes them out, and waits if there is nothing to take.
+
+This is Go, taken from its guide *Effective Go*. It is shown, not run by this page. `c <- 1` sends the value 1 into channel `c`, and `<-c` receives from it.
+
+```go
+c := make(chan int)  // Allocate a channel.
+// Start the sort in a goroutine; when it completes, signal on the channel.
+go func() {
+    list.Sort()
+    c <- 1  // Send a signal; value does not matter.
+}()
+doSomethingForAWhile()
+<-c   // Wait for sort to finish; discard sent value.
+```
+
+Receiving is also how the two sides get in step. The guide again: "Receivers always block until there is data to receive. If the channel is unbuffered, the sender blocks until the receiver has received the value." A **buffered** channel has room for some values, and the sender waits only when the room is full.
+
+Python's standard library has the same thing under the name `queue.Queue`. Here four threads each send 100,000 messages saying "add 1", and one thread owns the total. This is real Python with real threads, which this page's Python does not have. We ran it with Python 3.11 on a real machine and it printed `400000`.
+
+```python
+import queue, threading
+
+inbox = queue.Queue()
+total = 0
+
+def owner():
+    global total
+    while True:
+        msg = inbox.get()
+        if msg == "stop":
+            return
+        total += msg
+
+def sender():
+    for _ in range(100_000):
+        inbox.put(1)
+
+keeper = threading.Thread(target=owner)
+keeper.start()
+senders = [threading.Thread(target=sender) for _ in range(4)]
+for s in senders: s.start()
+for s in senders: s.join()
+inbox.put("stop")
+keeper.join()
+print(total)
+```
+
+Only `owner` ever touches `total`, so there is no lost update to have. One honest footnote: the sharing has moved, not vanished. Python's documentation says of this class that it "implements all the required locking semantics". Somebody wrote the lock once, inside the queue, so that you don't write one in every program.
+
+<Callout kind="trap" title="Share nothing does not mean no races">
+Suppose the counter's owner understands two messages, "get" and "set". A client that wants to add 1 sends "get", receives "value is 0", adds 1 in its own memory and sends "set 1".
+
+Two clients doing that at once is the last lesson's bug again, moved onto the wire: both can be told 0, and both then send "set 1". No memory was shared at any point.
+
+The cure is to send the whole intention in one message. "add 1" can't be split, because the owner handles a message from start to finish before it looks at the next.
+</Callout>
+
+This program tries every order in which the six messages of two "get, then set" clients can be delivered. Each client's own three arrive in order, and the two clients' can interleave any way at all.
+
+<CodeLab code={`def orders(a, b):
+    if not a:
+        return [b]
+    if not b:
+        return [a]
+    first_a = [[a[0]] + rest for rest in orders(a[1:], b)]
+    first_b = [[b[0]] + rest for rest in orders(a, b[1:])]
+    return first_a + first_b
+
+def run(order):
+    counter = 0
+    reply = {}
+    seen = {}
+    for who, what in order:
+        if what == "get arrives":
+            reply[who] = counter
+        elif what == "value arrives":
+            seen[who] = reply[who]
+        elif what == "set arrives":
+            counter = seen[who] + 1
+        elif what == "add arrives":
+            counter += 1
+    return counter
+
+steps = ["get arrives", "value arrives", "set arrives"]
+all_orders = orders([("a", s) for s in steps], [("b", s) for s in steps])
+ends = [run(o) for o in all_orders]
+print(len(all_orders), "orders: ends on 1 in", ends.count(1), "and on 2 in", ends.count(2))
+
+adds = orders([("a", "add arrives")], [("b", "add arrives")])
+print(len(adds), "orders of two adds:", [run(o) for o in adds])
+`} />
+
+Twenty orders, and 18 of them lose an update. Only the two orders where one client finishes completely before the other starts give 2.
+
+## Across a network
+
+So far the messages arrived, and arrived in the order sent. Inside one program, a queue like the ones above gives you that. Between two machines you can't count on it. A message crossing a network can be:
+
+- **delayed**, for as long as you like;
+- **reordered**, overtaken by a message sent after it;
+- **lost**, with nobody told.
+
+There are tools that hide some of this. TCP, the subject of [ports and the handshake](/learn/network/ports-and-tcp/), numbers what it sends and resends what goes missing. Its specification says it "provides a reliable, in-order, byte-stream service to applications". That holds on one connection, for as long as that connection lasts. It can't help when the connection drops with your message somewhere in the middle.
+
+In the lab you are the network. Every message in flight is yours to deliver now, deliver later, or lose.
+
+<MessageLab />
+
+## A call that looks local
+
+Sending a message and waiting for the reply is so common that it has a name and a disguise. A **remote procedure call**, or RPC, makes the pair look like an ordinary function call. A 1984 paper by Andrew Birrell and Bruce Nelson describes it: when a remote procedure is invoked, "the calling environment is suspended, the parameters are passed across the network to the environment where the procedure is to execute", and when it finishes the results travel back the same way.
+
+Small generated pieces of code, which they called **stubs**, do the packing and unpacking at each end. Your code calls `bank.pay(10)`, and the fact that `bank` is on another continent is hidden.
+
+Ten years later four engineers at Sun Microsystems, Jim Waldo, Geoff Wyant, Ann Wollrath and Sam Kendall, argued that the disguise can't be made perfect, and listed what shows through. Their list: "latency, memory access, partial failure, and concurrency."
+
+- **Latency.** In 1994 they put the gap between a local call and a remote one at "between four and five orders of magnitude". A loop that makes a thousand calls is fine locally and painful remotely. [The latency lesson](/learn/computer/latency-numbers/) has the scale.
+- **Memory access.** The two sides share nothing, so arguments are copied into the message. You can't pass a pointer: "pointers in a local address space are not valid in another (remote) address space."
+- **Concurrency.** The other machine is serving other callers at the same time as you.
+- **Partial failure.** This is the one with no local equivalent, and the rest of the lesson is about it.
+
+## What a timeout tells you
+
+When a local function fails, your whole program fails with it, or you get an error that says what happened. On a network, one side can fail while the other carries on, and Waldo's group point out the consequence: "the failure of a network link is indistinguishable from the failure of a processor on the other side of that link." There is "no common agent that is able to determine what component has failed and inform the other components of that failure".
+
+All the caller can do is stop waiting after a while. That is a **timeout**, and it is worth being exact about what it tells you:
+
+| What happened | What the shop sees | What the bank did |
+|---|---|---|
+| The request was lost | no answer, timeout | nothing |
+| The request arrived, the answer was lost | no answer, timeout | took the money |
+| Everything is fine but slow | no answer, timeout | took the money, or is about to |
+
+One observation, three different worlds. **A timeout tells you that no answer has arrived yet. It does not tell you that the request failed.**
+
+Birrell and Nelson wrote that limit into their guarantee in 1984. If the call returns, the procedure ran "precisely once". Otherwise "the procedure will have been invoked either once or not at all--the user is not told which."
+
+So the caller has two choices after a timeout, and both have a name:
+
+- **Give up.** The request was carried out **at most once**. It may not have happened.
+- **Send it again.** The request was carried out **at least once**. It may have happened twice.
+
+Try both in the lab's last scenario. The page will also try every sequence of delivering, losing and timing out for you: with retries and nothing else, the bank can end having taken 0, 10, 20 or 30 for one 10 payment.
+
+## Make doing it twice the same as doing it once
+
+There is no third choice for the sender. Sending once risks the request never arriving, and sending again risks it arriving twice. What you can do is arrange for a repeat to do no harm.
+
+An operation is **idempotent** if doing it twice leaves things as doing it once would. "Set the balance to 50" is idempotent. "Take 10" is not. To make "take 10" safe to repeat, the shop numbers its request and sends the same number on every retry, and the bank remembers which numbers it has already carried out. A repeat gets the answer and no second withdrawal.
+
+<CodeLab code={`def bank(requests, remember):
+    taken = 0
+    done = set()
+    for request_id, amount in requests:
+        if remember and request_id in done:
+            continue
+        taken += amount
+        done.add(request_id)
+    return taken
+
+# Request 1 arrives twice: its answer was lost, and the shop sent it again.
+arrived = [(1, 10), (1, 10), (2, 5)]
+print("no memory:", bank(arrived, False))
+print("remembers request numbers:", bank(arrived, True))
+`} />
+
+Real payment systems work this way. Stripe's API reference: "The API supports idempotency for safely retrying requests without accidentally performing the same operation twice." The client "generates an idempotency key, which is a unique key that the server uses to recognize subsequent retries of the same request."
+
+With request numbers on, the lab's search finds that the bank ends having taken 0 or 10, never more, and that whenever the shop got its "ok" the bank had taken exactly 10. That search covers one payment, up to three sends, and every sequence of delivering, losing and timing out. It is a check within those bounds, not a proof for every system.
+
+<Callout kind="real" title="What the lab leaves out">
+The lab's timeout is a button, pressed whenever you like. A real one is a clock, and choosing its length is a trade: too short and you retry requests that were only slow, too long and your user stares at a spinner.
+
+The lab's network delays, reorders and loses. A retry also puts two copies of one request on the wire, which is why TCP's specification needs "duplicate detection in the presence of retransmission". The lab's request numbers do the same job one level up.
+
+The lab's bank never forgets. A real server can crash and lose its memory of which requests it carried out, unless it stores that memory as carefully as the money. Stripe's reference says that for version 1 of its API it "automatically removes keys after they're at least 24 hours old", so its protection has an age limit as well.
+
+And the lab has one payment. With many clients, the request numbers need to be unique across all of them. Stripe's advice is "V4 UUIDs, or another random string with enough entropy to avoid collisions".
+</Callout>
+
+<GoDeeper title="Rendezvous, mailboxes, and why exactly-once delivery can't be had">
+**Two styles of channel.** In Hoare's 1978 design a send and its matching receive happen together: "an input or output command is delayed until the other process is ready with the corresponding output or input." This meeting is often called a rendezvous, and Go's unbuffered channels behave the same way. Erlang attaches the queue to the receiver instead. Its reference manual says processes communicate "by sending and receiving asynchronous signals", and a received message "can be fetched from the message queue by the receiving process". A design where every process has its own mailbox like this is commonly called the **actor** model. Both styles keep the rule that matters here: state has one owner.
+
+**Why not always share nothing?** *Effective Go* itself says the approach "can be taken too far. Reference counts may be best done by putting a mutex around an integer variable, for instance." A message is a copy, a queue, and a hand-over to another thread. For a single number that is a lot of machinery.
+
+**The last message.** Suppose the shop wants to be certain the bank acted, and the bank wants to be certain the shop knows. The bank's "ok" might be lost, so the shop could acknowledge it. But that acknowledgement might be lost too, so the bank would need one for it, and so on without end. Whichever message is the last one sent, its sender can't know it arrived. That regress is why "exactly once" is achieved in the effect (by idempotency) and never in the delivery.
+
+**Deadlock moves too.** Two processes that each wait to receive from the other before sending are stuck for ever, with no lock anywhere. Message passing removes data races on memory. It does not remove waiting for each other.
+</GoDeeper>
+
+<Quiz
+  id="conc-msg-1"
+  q="A counter lives inside one process. Two clients each send it 'get', wait for the value, add 1 themselves, and send 'set'. No memory is shared. Can an update be lost?"
+  options={["No: without shared memory there is nothing to race on", "Yes: both can be told the same old value before either 'set' arrives. Sending one 'add 1' message removes the gap", "Only if a message is lost on the way"]}
+  answer={1}
+  explain="The read and the write are still two separate steps, with room for the other client between them. Of the 20 delivery orders, 18 end on 1. The owner handles each message whole, so a single 'add 1' leaves no gap to get into."
+/>
+
+<Quiz
+  id="conc-msg-2"
+  q="Your program calls a payment service and the call times out. What do you know?"
+  options={["The payment failed, so it is safe to try again", "The payment succeeded but the service is slow", "Only that no answer arrived in time: the request may have been lost, or carried out with the answer lost, or still be on its way"]}
+  answer={2}
+  explain="A timeout is the absence of an answer, and three different situations look identical from the caller's side. Birrell and Nelson's 1984 guarantee says it plainly: the procedure was invoked once or not at all, and the user is not told which."
+/>
+
+<Quiz
+  id="conc-msg-3"
+  q="You decide to retry after a timeout. What makes that safe for a request like 'take 10 from this account'?"
+  options={["Waiting twice as long before each retry", "Sending the same request number each time, with a server that remembers the numbers it has carried out", "Using TCP, which never loses data"]}
+  answer={1}
+  explain="Retrying means the request may arrive twice, so the server has to recognise a repeat and answer without acting again. A longer wait only makes duplicates rarer. TCP orders and resends within one connection, and can't tell you what happened to a request when the connection itself drops."
+/>
+
+## What to remember
+
+- Share nothing: give each piece of state one owner, and have everyone else send it messages. A channel is the queue those messages travel through.
+- Messages don't end races by themselves. Read-then-write over two messages is still a lost update. Send the whole intention in one message.
+- Between machines a message can be delayed, reordered or lost.
+- A remote call looks like a local one and differs in latency, in copying its arguments, and above all in partial failure.
+- A timeout means "no answer yet", never "it failed". Give up and it happened at most once. Retry and it happened at least once.
+- Retries are safe when the operation is idempotent. A request number that the server remembers makes it so.

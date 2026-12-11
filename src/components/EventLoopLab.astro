@@ -1,0 +1,160 @@
+---
+import '../styles/widgets.css';
+import '../styles/concurrency-b.css';
+---
+<div class="widget card cb evlab" data-evlab>
+  <div class="widget-head">
+    <strong>Event Loop Lab</strong>
+    <span class="pill info">a simulation on a made-up clock: nothing here really waits, and nothing runs in parallel</span>
+  </div>
+  <div class="cb-grid">
+    <div class="cb-main">
+      <div class="controls">
+        <label>Scenario
+          <select data-scenario>
+            <option value="orders">Three requests</option>
+            <option value="report">A report and two quick requests</option>
+            <option value="counter">Two requests, one counter</option>
+          </select>
+        </label>
+        <label>The thread
+          <select data-mode>
+            <option value="blocking">serves one request at a time</option>
+            <option value="loop">runs an event loop</option>
+          </select>
+        </label>
+        <label data-for="report" hidden>The report is computed
+          <select data-how>
+            <option value="one">in one piece</option>
+            <option value="chunks50">in 50 ms pieces</option>
+            <option value="chunks10">in 10 ms pieces</option>
+            <option value="worker">by a worker thread</option>
+          </select>
+        </label>
+        <label data-for="counter" hidden>Second request arrives
+          <select data-gap>
+            <option value="0">at the same moment</option>
+            <option value="20">20 ms later</option>
+          </select>
+        </label>
+        <label data-for="counter" hidden>Each request
+          <select data-pause>
+            <option value="yes">waits between reading and writing</option>
+            <option value="no">reads and writes with no wait between</option>
+          </select>
+        </label>
+      </div>
+      <p class="cb-note" data-about></p>
+      <div class="controls">
+        <button class="btn small primary" type="button" data-turn>Next turn</button>
+        <button class="btn small" type="button" data-run>Run to the end</button>
+        <button class="btn small" type="button" data-reset>Start again</button>
+      </div>
+      <p class="cb-note" data-clock role="status"></p>
+      <div class="cb-scroll">
+        <table class="cb-table">
+          <caption class="sr-only">Each request: when it arrives, what it is doing now, when it finished and how long that took from its arrival.</caption>
+          <thead><tr><th scope="col">Request</th><th scope="col" class="num">Arrives</th><th scope="col">Now</th><th scope="col" class="num">Finished</th><th scope="col" class="num">Took</th></tr></thead>
+          <tbody data-tasks></tbody>
+        </table>
+      </div>
+      <div class="ev-strip" data-strip role="img" aria-label="The thread has done nothing yet."></div>
+      <p class="ev-key"><b class="run"></b> running a request's code &nbsp; <b class="sleep"></b> z: asleep, waiting for one answer &nbsp; <b class="idle"></b> -: nothing is ready</p>
+      <p class="cb-note" data-total role="status"></p>
+      <ol class="cb-log" data-log aria-label="What the thread did, turn by turn"></ol>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { EVENT_LOOP_MISSION } from '../lib/concurrency/b-missions.ts';
+  import { LoopSim, build, finishedRun, type How, type LabConfig, type Mode } from '../lib/concurrency/evloop.ts';
+  import { mountMission, el } from '../lib/ui.ts';
+
+  const ABOUT: Record<LabConfig['scenario'], string> = {
+    orders: 'Requests A, B and C arrive together. Each needs 2 ms of the thread to be read, an answer from the database (60, 20 and 40 ms away), then 2 ms to send the reply.',
+    report: 'A report needs 200 ms of sums. A quick request arrives at 5 ms and another at 50 ms: each needs 2 ms, a 20 ms database answer, and 2 ms more.',
+    counter: 'Two requests each add 1 to the same counter, which starts at 0: read it, then write back one more.',
+  };
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-evlab]')) {
+    const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = EVENT_LOOP_MISSION.setup();
+    const refresh = mountMission(q('[data-mission-panel]'), EVENT_LOOP_MISSION, () => state);
+    const sel = (k: string) => q<HTMLSelectElement>(`[data-${k}]`);
+    const config = (): LabConfig => ({
+      scenario: sel('scenario').value as LabConfig['scenario'], mode: sel('mode').value as Mode, how: sel('how').value as How,
+      gap: Number(sel('gap').value) as 0 | 20, pause: sel('pause').value === 'yes',
+    });
+    let cfg = config();
+    let sim = new LoopSim(build(cfg), cfg.mode);
+    let recorded = false;
+    // The rows are made once per run and only their text changes after that.
+    let rows: { now: HTMLElement; done: HTMLElement; took: HTMLElement }[] = [];
+
+    const start = () => {
+      cfg = config();
+      sim = new LoopSim(build(cfg), cfg.mode);
+      recorded = false;
+      for (const l of root.querySelectorAll<HTMLElement>('[data-for]')) l.hidden = l.dataset.for !== cfg.scenario;
+      q('[data-about]').textContent = ABOUT[cfg.scenario];
+      rows = sim.status().map((t) => {
+        const now = el('td'), done = el('td', { class: 'num' }), took = el('td', { class: 'num' });
+        q('[data-tasks]').append(el('tr', { 'data-task': t.name }, el('th', { scope: 'row' }, t.name), el('td', { class: 'num' }, `${t.arrive} ms`), now, done, took));
+        return { now, done, took };
+      });
+      q('[data-log]').replaceChildren();
+      paint();
+    };
+
+    const paint = () => {
+      const st = sim.status();
+      st.forEach((t, i) => {
+        rows[i].now.textContent = t.state === 'waiting' ? `waiting for an answer due at ${t.until} ms` : t.state === 'not here yet' ? `arrives at ${t.until} ms` : t.state === 'ready' ? 'ready for the thread' : 'done';
+        rows[i].done.textContent = t.done === null ? '' : `${t.done} ms`;
+        rows[i].took.textContent = t.done === null ? '' : `${t.done - t.arrive} ms`;
+      });
+      const ready = sim.queue();
+      q('[data-clock]').textContent = sim.finished ? `Clock: ${sim.clock} ms. Everything is finished.`
+        : `Clock: ${sim.clock} ms. ${cfg.mode === 'loop' ? (ready.length ? `Ready, in the order the loop will take them: ${ready.join(', ')}.` : 'Nothing is ready: every request is waiting for an answer or has not arrived.') : 'The thread takes the requests in the order they arrived.'}`;
+      const span = Math.max(1, sim.clock);
+      // Not interactive and not on a timer, so replacing the pieces loses no click and no focus.
+      q('[data-strip]').replaceChildren(...sim.slices.filter((s) => s.to > s.from).map((s) => {
+        const i = el('i', { class: s.kind }, s.kind === 'run' ? (s.task ?? '')[0].toUpperCase() : s.kind === 'sleep' ? 'z' : '-');
+        i.style.width = `${((s.to - s.from) / span) * 100}%`;
+        return i;
+      }));
+      const spent = `${sim.spent('run')} ms running requests' code, ${sim.spent('sleep')} ms asleep waiting for one answer, ${sim.spent('idle')} ms with nothing ready`;
+      q('[data-strip]').setAttribute('aria-label', sim.clock ? `The thread's time so far: ${spent}.` : 'The thread has done nothing yet.');
+      const total = q('[data-total]');
+      if (!sim.finished) total.textContent = sim.clock ? `So far: ${spent}.` : 'Not started.';
+      else {
+        const f = finishedRun(cfg, sim);
+        total.textContent = `All done at ${f.total} ms. The thread spent ${spent}.`
+          + (cfg.scenario === 'report' ? ` The slower of the two quick requests took ${f.worstQuick} ms from arriving to being answered.` : '')
+          + (cfg.scenario === 'counter' ? ` Two requests each added 1, and the counter ends on ${f.shared}.` : '');
+        if (!recorded) { recorded = true; state.runs.push(f); }
+      }
+      q<HTMLButtonElement>('[data-turn]').disabled = sim.finished;
+      q<HTMLButtonElement>('[data-run]').disabled = sim.finished;
+      refresh();
+    };
+
+    const guard = (fn: () => void) => () => {
+      try { fn(); }
+      catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        q('[data-total]').textContent = `This is a bug in this page's simulator, not something you did. Details for a bug report: ${msg}`;
+        console.error(`The event loop lab failed: ${msg}`);
+      }
+    };
+    const turn = () => { q('[data-log]').append(el('li', {}, sim.turn())); };
+    q('[data-turn]').addEventListener('click', guard(() => { turn(); paint(); }));
+    q('[data-run]').addEventListener('click', guard(() => { while (!sim.finished) turn(); paint(); }));
+    const restart = guard(() => { q('[data-tasks]').replaceChildren(); start(); });
+    q('[data-reset]').addEventListener('click', restart);
+    for (const s of root.querySelectorAll('select')) s.addEventListener('change', restart);
+    start();
+  }
+</script>
