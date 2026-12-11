@@ -8,6 +8,7 @@
 //   npm run build && npm run check:site            (screenshots in .site-check/)
 //   SITE_URL=https://learn.curiouspandas.dev npm run check:site   (check the live site)
 //   BROWSER=webkit npm run check:site              (Safari's engine; also firefox)
+//   ONLY=limits/halting npm run check:site         (one page and its scenarios, in seconds; never a pass for the site)
 //
 // WebKit matters most: every browser on an iPhone is WebKit underneath, and
 // phones are where most learners will meet this site first.
@@ -24,6 +25,13 @@ const ENGINE = process.env.BROWSER ?? 'chromium';
 // can run the thirds as separate jobs at once. Unset runs everything.
 const SHARD = parseShard(process.env.SHARD);
 const ran = { pages: 0, pagesSkipped: 0, scenarios: 0, scenariosSkipped: 0 };
+// ONLY=/learn/limits/halting/ checks the pages whose path contains that text and the
+// scenarios whose path or name does: seconds, where the whole check is 45 minutes, so
+// a fix can be tried before the full run and not instead of it. Never a pass for the
+// site: it says so at the end, and it refuses to run where a green tick would be read
+// as one (CI, or one part of a split).
+const ONLY = process.env.ONLY || undefined;
+if (ONLY && (process.env.CI || process.env.SHARD)) throw new Error('ONLY is for a desk, not for CI or a SHARD run: it would report a pass for a site it mostly did not look at');
 if (!['chromium', 'webkit', 'firefox'].includes(ENGINE)) throw new Error(`BROWSER must be chromium, webkit or firefox, not ${ENGINE}`);
 // One folder per engine, so a WebKit run never overwrites Chromium's evidence.
 const OUT = join('.site-check', ENGINE);
@@ -50,10 +58,18 @@ if (!base) {
   const busy = await fetch(base).then(() => true, () => false);
   if (busy) { console.error(`Port ${port} is already serving something. Stop it or set CHECK_PORT.`); process.exit(2); }
   server = spawn(process.execPath, ['node_modules/astro/bin/astro.mjs', 'preview', '--port', port, '--host', '127.0.0.1'], { stdio: 'pipe' });
-  for (let i = 0; i < 60; i++) {
-    try { if ((await fetch(base)).ok) break; } catch {}
-    await new Promise((r) => setTimeout(r, 250));
+  let said = '', up = false;
+  server.stdout.on('data', (d) => { said += d; });
+  server.stderr.on('data', (d) => { said += d; });
+  for (let i = 0; i < 60 && !up; i++) {
+    try { up = (await fetch(base)).ok; } catch {}
+    if (!up) await new Promise((r) => setTimeout(r, 250));
   }
+  // Say why, with the server's own words. This loop used to fall through, and the
+  // first page then died with a bare ERR_CONNECTION_REFUSED: astro preview refuses to
+  // start while another preview of the same folder is running on any port, which the
+  // "port is busy" test above cannot see.
+  if (!up) { server.kill(); console.error(`The preview server did not come up on ${base} in 15s. It said: ${said.trim() || '(nothing)'}`); process.exit(2); }
 }
 
 const browser = await engines[ENGINE].launch();
@@ -80,6 +96,7 @@ async function visit(path, { dark = false, width = 1280 } = {}) {
 // internal link must name a built page (or a file in public/).
 const known = new Set([...pages('dist'), '/favicon.svg']);
 for (const [nth, path] of pages('dist').entries()) {
+  if (ONLY && !path.includes(ONLY)) { ran.pagesSkipped++; continue; }
   if (!SHARD.mine(nth)) { ran.pagesSkipped++; continue; }
   ran.pages++;
   // A redirect page has no content of its own to check; what matters is that
@@ -113,6 +130,24 @@ for (const [nth, path] of pages('dist').entries()) {
     // Innermost only: every ancestor of the culprit overflows too, and filled the list.
     .filter((e, _, all) => !all.some((o) => o !== e && e.contains(o)))
     .slice(0, 4).map((e) => `${e.tagName.toLowerCase()}.${[...e.classList].join('.')} right=${Math.round(e.getBoundingClientRect().left + Math.max(e.scrollWidth, e.getBoundingClientRect().width))}`)) : [];
+  // Nothing named: look inside the scroll boxes skipped above. A box that scrolls only
+  // clips an absolutely positioned child when it is that child's containing block. A
+  // visually-hidden heading label in the last column of a scrolling table widened a
+  // page by 7px, and the failure read "scrolls sideways by 7px at 375px wide: " with
+  // no name after the colon.
+  if (overflow > 1 && !wide.length) wide.push(...await page.evaluate(() => [...document.querySelectorAll('main *')]
+    .filter((e) => /absolute|fixed/.test(getComputedStyle(e).position) && e.getBoundingClientRect().right > window.innerWidth + 1)
+    .filter((e) => {
+      // Its containing block is the nearest positioned ancestor (not offsetParent,
+      // which also stops at any th, td or table). Boxes between the two do not clip
+      // it; the containing block and everything above it do. Stop below body, whose
+      // overflow-x: hidden belongs to the viewport and hides nothing from scrollWidth.
+      let block = getComputedStyle(e).position === 'fixed' ? null : e.parentElement;
+      while (block && block !== document.body && getComputedStyle(block).position === 'static') block = block.parentElement;
+      for (let a = block; a && a !== document.body; a = a.parentElement) if (/auto|scroll|hidden|clip/.test(getComputedStyle(a).overflowX)) return false;
+      return true;
+    })
+    .slice(0, 4).map((e) => `${e.tagName.toLowerCase()}.${[...e.classList].join('.')} right=${Math.round(e.getBoundingClientRect().right)} (position: ${getComputedStyle(e).position}, escapes a scroll box that is not its containing block)`)));
   // Every link in the top bar has to be on screen at phone width. The bar used
   // to scroll sideways with its scrollbar hidden, so "Videos" and "Progress"
   // sat off the right edge on every page, and "scrolls sideways" above never
@@ -125,6 +160,19 @@ for (const [nth, path] of pages('dist').entries()) {
       .map((a) => a.textContent.trim());
   });
   report.push({ path, h1, chars: text.length, errors, failed, overflow, wide, shot });
+  // Accessibility once more at phone width, before going back to desktop. A table
+  // that fits at 1280px is a scroll area at 375px, and 29 of them on 21 pages had no
+  // way in for a keyboard (scrollable-region-focusable) while the desktop pass below
+  // reported nothing. One scheme is enough here: the colours were measured below and
+  // do not change with width.
+  if (ENGINE === 'chromium') {
+    // src/lib/scroll-focus.ts reacts to the resize 150ms later. A timer set in the
+    // page after the resize fires after that one, however slow the runner is.
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 300))));
+    const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+    for (const v of violations.filter((v) => v.impact === 'serious' || v.impact === 'critical'))
+      fail(path, `a11y (375px wide) ${v.id}: ${v.help} - ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(', ')}${v.nodes.length > 3 ? ` +${v.nodes.length - 3} more` : ''}`);
+  }
   // Accessibility, in both colour schemes: the site shipped 73 serious axe
   // violations (gold text at 2.6:1, links nested in links) that no other check
   // here could see. axe reads structure and computed colour, which do not vary
@@ -198,6 +246,7 @@ for (const [nth, path] of pages('dist').entries()) {
 // ---- drive the widgets --------------------------------------------------
 
 async function scenario(name, path, fn, opts) {
+  if (ONLY && !path.includes(ONLY) && !name.includes(ONLY)) { ran.scenariosSkipped++; return; }
   // Counted in the order the file calls them, which is the same in every job.
   if (!SHARD.mine(ran.scenarios + ran.scenariosSkipped)) { ran.scenariosSkipped++; return; }
   ran.scenarios++;
@@ -1773,6 +1822,33 @@ await scenario('alg-what-is-an-algorithm', '/learn/algorithms/what-is-an-algorit
     await page.waitForTimeout(100);
   }
 });
+
+// A wide table at phone width is a scroll area, and must be reachable and scrollable
+// from the keyboard. The page-level axe pass at 375px says the attribute is there; this
+// says a learner can actually Tab to the table and read the columns off the right edge.
+await scenario('scroll-focus-phone', '/learn/algorithms/arrays-and-lists/', async (page) => {
+  const table = page.locator('main .body > table[data-scroll-focus]').first();
+  await table.waitFor({ state: 'attached' });
+  const wide = await table.evaluate((t) => t.scrollWidth - t.clientWidth);
+  if (wide < 2) throw new Error(`expected a table wider than the phone screen, it overflows by ${wide}px`);
+  if (await table.getAttribute('tabindex') !== '0') throw new Error('the scrolling table has no tabindex="0"');
+  await table.focus();
+  if (!(await table.evaluate((t) => document.activeElement === t))) throw new Error('the scrolling table did not take focus');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction((t) => t.scrollLeft > 0, await table.elementHandle(), { timeout: 5000 }).catch(() => { throw new Error('ArrowRight did not scroll the focused table'); });
+  // Tab must land on it, not only script focus: walk the page and look for it.
+  await page.evaluate(() => { document.activeElement.blur(); scrollTo(0, 0); });
+  let reached = false;
+  // Esc first each time: the code editor on this page keeps Tab for indenting until Esc is
+  // pressed, by design, and without it the walk sits in the first editor for all 200 presses.
+  for (let i = 0; i < 200 && !reached; i++) { await page.keyboard.press('Escape'); await page.keyboard.press('Tab'); reached = await page.evaluate(() => document.activeElement?.hasAttribute('data-scroll-focus') ?? false); }
+  if (!reached) throw new Error('200 presses of Tab never reached a scrolling table');
+  // The other half: widen the screen and the Tab stop must go, or every table that
+  // fits is a dead stop on the way through the page.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.waitForFunction(() => document.querySelectorAll('main .body > table[data-scroll-focus]').length === 0, null, { timeout: 5000 }).catch(() => { throw new Error('tables that fit at 1280px kept their Tab stop'); });
+}, { width: 375 });
 
 await scenario('layout-lab', '/learn/algorithms/arrays-and-lists/', async (page) => {
   const r = '[data-layout]';
@@ -7428,7 +7504,7 @@ server?.kill();
 // A part that checked nothing would pass with nothing to fail. With fewer
 // items than parts that could happen honestly, but not on this site, so it is
 // treated as the split having gone wrong.
-if (!ran.pages || !ran.scenarios) fail('shard', `${SHARD.label} ran ${ran.pages} pages and ${ran.scenarios} scenarios`);
+if (ONLY ? !(ran.pages + ran.scenarios) : !ran.pages || !ran.scenarios) fail(ONLY ? `ONLY=${ONLY} matched nothing` : 'shard', `${SHARD.label} ran ${ran.pages} pages and ${ran.scenarios} scenarios`);
 console.log(`${ENGINE}, ${SHARD.label}: ${ran.pages} pages checked (${ran.pagesSkipped} left to other parts), ${ran.scenarios} scenarios run (${ran.scenariosSkipped} left to other parts)`);
 writeFileSync(join(OUT, 'report.json'), JSON.stringify({ base, shard: SHARD.label, ran, failures, report }, null, 2));
 for (const r of report) {
@@ -7440,4 +7516,6 @@ if (failures.length) {
   console.error(`\n${failures.length} problem(s):\n  - ${failures.join('\n  - ')}`);
   process.exit(1);
 }
-console.log(`\nAll ${report.length} checks passed in ${ENGINE}. Screenshots in ${OUT}/ - look at them.`);
+console.log(ONLY
+  ? `\nPARTIAL RUN, ONLY=${ONLY}: ${report.length} checks passed in ${ENGINE}, ${ran.pagesSkipped} pages and ${ran.scenariosSkipped} scenarios NOT looked at. Not a pass for the site.`
+  : `\nAll ${report.length} checks passed in ${ENGINE}. Screenshots in ${OUT}/ - look at them.`);
