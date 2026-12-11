@@ -1,0 +1,212 @@
+---
+title: Getting five machines to agree on one thing
+summary: The Paxos algorithm was first written up as the story of a parliament on a Greek island, and went unpublished for eight years. Play the network for five acceptors and two rival proposers, break agreement with one rule switched off, then have the page try every order of messages with the rule back on.
+minutes: 25
+xp: 60
+tiers: [browser]
+builds_on: [concurrency/consistency-and-partitions]
+sources:
+  - title: Leslie Lamport - Paxos Made Simple (2001)
+    url: https://lamport.azurewebsites.net/pubs/paxos-simple.pdf
+  - title: Leslie Lamport - notes on his own papers (the history of The Part-Time Parliament)
+    url: https://lamport.azurewebsites.net/pubs/pubs.html
+  - title: Michael Fischer, Nancy Lynch and Michael Paterson - Impossibility of distributed consensus with one faulty process (Journal of the ACM, 1985)
+    url: https://groups.csail.mit.edu/tds/papers/Lynch/jacm85.pdf
+  - title: Diego Ongaro and John Ousterhout - In search of an understandable consensus algorithm, extended version (the Raft paper)
+    url: https://raft.github.io/raft.pdf
+  - title: GitHub - October 21 post-incident analysis (2018)
+    url: https://github.blog/news-insights/company-news/oct21-post-incident-analysis/
+---
+
+In the late 1980s a team at a research lab built a file system meant to keep working when machines failed. Leslie Lamport thought its goal could not be met: "I decided that what they were trying to do was impossible, and set out to prove it. Instead, I discovered the Paxos algorithm".
+
+He wrote it up as a piece of archaeology, casting the algorithm, as he puts it, "in terms of a parliament on an ancient Greek island." He gave lectures on it in the character of an archaeologist. By his own account it didn't work: "People who attended my lecture remembered Indiana Jones, but not the algorithm."
+
+He sent the paper to a journal in 1990. The referees wanted the Greek story taken out, and for years he did nothing more with it. It was published in 1998. In 2001 he tried again with a paper whose whole abstract reads: "The Paxos algorithm, when presented in plain English, is very simple."
+
+The algorithm is short. The reason each line is there is not obvious, and this lesson is about those reasons.
+
+## The problem
+
+In [the last lesson](/learn/concurrency/consistency-and-partitions/), a store stayed consistent during a network split by answering only when a majority of its nodes could talk. That quietly assumed the nodes could agree on things: which write came next, or which node is the primary. GitHub's failover tool in that story relied on one: in GitHub's words it "is built on top of Raft for consensus".
+
+**Consensus** is that agreement, reduced to its smallest form. Several machines may each propose a value. One value gets chosen. Lamport's 2001 paper lists what must never go wrong:
+
+- "Only a value that has been proposed may be chosen,"
+- "Only a single value is chosen, and"
+- "A process never learns that a value has been chosen unless it actually has been."
+
+On top of those, you'd like a value to be chosen eventually. Keep that wish separate from the list. The list is about never doing something bad. The wish is about something good happening in the end. They turn out to behave very differently, and [the last lesson of this trail](/learn/concurrency/safety-and-liveness/) is about that difference.
+
+The machines are the unreliable kind you met in the message-passing lesson. In the paper's words, they "operate at arbitrary speed, may fail by stopping, and may restart", and messages "can take arbitrarily long to be delivered, can be duplicated, and can be lost, but they are not corrupted." No machine lies. Machines that send false messages are a different and harder problem.
+
+## Two ideas that don't work, and what they teach
+
+The paper builds the algorithm by trying the obvious things first.
+
+**One machine decides.** Send every proposal to a single machine, which picks the first one it receives. That works until that machine stops, and then nothing can be chosen.
+
+**Several machines vote, and a majority wins.** Use several machines, called **acceptors**. A value is chosen when a majority of them have accepted it. If each acceptor accepts the first value it hears, two proposals arriving at about the same time can split the vote, leaving "a situation in which every acceptor has accepted a value, but no single value is accepted by a majority of them." So acceptors must be able to change their minds. And once they can, you need a rule that stops them changing it after a value has been chosen.
+
+The second idea does leave one thing worth keeping, and everything else rests on it.
+
+## Any two majorities share a machine
+
+Take five machines. A majority is three. Pick any three, then pick any three again: the two groups always have at least one machine in common, because two groups of three would need six machines to avoid each other.
+
+So if a majority has accepted a value, **anyone** who later asks a majority will reach at least one machine that knows about it. No machine needs to be special, and the system can lose a minority of its machines and carry on.
+
+| Machines | Majority | Can lose |
+|---|---|---|
+| 1 | 1 | 0 |
+| 2 | 2 | 0 |
+| 3 | 2 | 1 |
+| 4 | 3 | 1 |
+| 5 | 3 | 2 |
+| 6 | 4 | 2 |
+| 7 | 4 | 3 |
+
+Going from three machines to four buys nothing: you still survive only one failure, and now there are more machines to fail. That's why clusters come in odd sizes. The Raft paper, which you'll meet below, gives the standard example: "a typical cluster of five servers can tolerate the failure of any two servers."
+
+<CodeLab code={`def majority(n):
+    return n // 2 + 1
+
+for n in range(1, 8):
+    print(n, "machines: majority", str(majority(n)) + ", survives", n - majority(n), "stopped")
+
+# Every way to pick 3 machines out of 5.
+groups = []
+for a in range(5):
+    for b in range(a + 1, 5):
+        for c in range(b + 1, 5):
+            groups.append([a, b, c])
+
+pairs = 0
+sharing = 0
+for g in groups:
+    for h in groups:
+        pairs += 1
+        common = False
+        for machine in g:
+            if machine in h:
+                common = True
+        if common:
+            sharing += 1
+print(len(groups), "majorities,", pairs, "pairs,", sharing, "share a machine")`} />
+
+Change the `3`-machine groups to groups of 2 out of 4 and some pairs stop sharing. Half is not enough.
+
+## Paxos, in two phases
+
+Paxos has two roles. A **proposer** wants a value chosen. The **acceptors** vote. (A real machine usually plays both, and a third role that only listens.) Every proposal carries a number, and no two proposals ever share one: each proposer draws from its own set, so with two proposers one uses 1, 3, 5 and the other 2, 4, 6.
+
+**Phase 1: ask before proposing.**
+
+- The proposer picks a new number `n` and sends **prepare n** to the acceptors.
+- An acceptor that has not already answered a prepare with a higher number replies with a **promise**: it will never again accept a proposal numbered below `n`. With the promise it reports the highest-numbered proposal it has already accepted, if any.
+
+**Phase 2: propose.**
+
+- Once the proposer has promises from a majority, it sends **accept n, v**. Here is the rule everything turns on. If any promise reported an accepted proposal, `v` **must** be the value of the highest-numbered one reported. Only if nobody reported anything may the proposer use its own value.
+- An acceptor accepts the proposal unless it has since promised a higher number.
+
+A value is **chosen** when a majority of acceptors have accepted the same proposal.
+
+Why must a proposer give up its own value? Suppose X has been chosen by proposal 1, so three acceptors accepted it. A proposer now tries number 2 and gathers promises from some majority. That majority shares an acceptor with the three, and that acceptor reports X. So proposal 2 carries X as well. The proposer doesn't know X was chosen. It only knows X **might** have been, and that's enough reason to push X instead of its own value.
+
+## Be the network
+
+Five acceptors and two proposers. X wants the value X chosen and Y wants Y. You are the network: every message waits until you deliver it, you choose the order, and a message you never deliver is lost. You can stop acceptors. And you can switch off either of the two rules above to see what each is for.
+
+<ConsensusLab />
+
+<Callout kind="real">
+What this lab leaves out. Every machine here either works or has stopped for good. A real acceptor can crash and come back, and the algorithm is only safe if it wrote its promises to disk before answering: the paper says an acceptor "must remember this information even if it fails and then restarts." Nothing here restarts. There are no clocks, so no timeouts and no retries: you play those. Nobody lies. The set of machines never changes. And the lab chooses a single value, once. A real system has to agree on a long series of values, which the last section covers.
+</Callout>
+
+## One run shows almost nothing
+
+When you replayed your steps with both rules on, the second proposer adopted X and agreement held. That was one order of messages out of a very large number. A protocol that works in the order you happened to try, and fails in one you didn't think of, is the normal way for a consensus bug to reach production.
+
+So the lab has a second button. **Try every order** takes a smaller system and explores every situation any order of events can reach: every message delivered early, late, twice or never, and each proposer starting at any moment. For 3 acceptors and 2 proposers, each using one proposal number, that is 5,489 situations and 17,884 steps, and in none of them are two values chosen. With a rule switched off, the same search finds a run that chooses both X and Y, and the shortest such run has 14 steps.
+
+<Callout kind="trap">
+That is a search, not a proof. It says: for this many machines and this many proposal numbers, no order of messages breaks agreement. It says nothing about seven acceptors, or a proposer that tries ten times. The reason to believe Paxos is safe at every size is the argument about majorities sharing a machine, which Lamport gives in full. The search is a check that the page's version of the algorithm matches the argument, and it catches the mistakes an argument lets through.
+</Callout>
+
+Here is everything the site's tests search, each time looking for a run that chooses two values and finding none:
+
+| Machines | What may happen | Situations |
+|---|---|---|
+| 3 acceptors, 2 proposers, one number each | any order, any loss or repeat | 5,489 |
+| the same, counting renamed acceptors separately | any order, any loss or repeat | 31,329 |
+| the same | and any machine may stop for good at any step | 171,344 |
+| 3 acceptors, X with two numbers, Y with one | any order, any loss or repeat | 216,213 |
+| 5 acceptors, 2 proposers, one number each | any order, any loss or repeat | 25,686 |
+
+Go deeper, below, says how the counting works.
+
+## The thing Paxos doesn't promise
+
+Use the lab to make the proposers duel. X completes phase 1 with number 1. Before its accept requests arrive, Y completes phase 1 with number 2, so every acceptor has now promised to ignore number 1, and X's requests are dropped. X starts again with 3, and now Y's requests are dropped. Nothing ever goes wrong. Nothing ever gets chosen. Lamport describes exactly this: "two proposers each keep issuing a sequence of proposals with increasing numbers, none of which are ever chosen."
+
+This isn't a flaw that a cleverer algorithm would fix. In 1985 Michael Fischer, Nancy Lynch and Michael Paterson proved a result usually called **FLP**, after their initials. In their words, "no completely asynchronous consensus protocol can tolerate even a single unannounced process death". "Completely asynchronous" means there is no bound on how long a message or a step may take, and no clocks. In that setting, they write, it is impossible for one process "to tell whether another has died (stopped entirely) or is just running very slowly", and their proof shows that any protocol which never gives two answers must have some run in which it never gives one.
+
+So every practical system picks the same compromise. It stays safe no matter what the network does, and it makes progress when the network behaves. Paxos does this by electing a single leader to be the only proposer, using timeouts. Lamport notes that, because of FLP, electing one reliably "must use either randomness or real time". If the election goes wrong and two machines both think they lead, you get a duel and a delay. You never get two values.
+
+## From one value to a running system
+
+One chosen value isn't much use. What systems need is an agreed **list** of commands: write this, delete that. If every replica starts in the same state and applies the same commands in the same order, every replica ends in the same state. So run consensus again and again: the first round chooses command 1, the second chooses command 2, and so on. This is the state machine idea from the end of [the logical clocks lesson](/learn/concurrency/logical-clocks/).
+
+**Raft** is a later algorithm for exactly this job, designed by Diego Ongaro and John Ousterhout as an alternative to Paxos. Its paper says it "produces a result equivalent to (multi-)Paxos", and that it was designed to be easier to follow: in a study of 43 students who learned both, "33 of these students were able to answer questions about Raft better than questions about Paxos."
+
+Raft's vocabulary maps onto what you've done:
+
+- Time is divided into numbered **terms**, which do a job much like proposal numbers. A machine that sees a higher term than its own knows its information is out of date.
+- Each term starts with an election. A candidate needs votes from a majority, and each server gives one vote per term, so "at most one leader can be elected in a given term."
+- The leader takes commands from clients, appends them to its log and sends them to the others. An entry from the leader's current term is committed once it's stored on a majority.
+- Split votes are settled with random timeouts, so that candidates rarely try at the same moment. That's the randomness FLP says you need.
+
+What you get for the extra machines is narrow and worth stating exactly. A five-machine cluster survives two machines stopping, or being cut off, with no human stepping in and no confirmed write lost. It does not survive three. It does not protect against a bug that every replica runs faithfully, or a command someone shouldn't have sent: those are copied to all five. And it assumes machines stop and don't lie.
+
+<GoDeeper title="How the counting works, why the rule is enough, and what FLP assumes">
+**What a "situation" is.** The search keeps track of everything that could matter later: what each acceptor has promised and accepted, where each proposer has got to, and the set of every message ever sent. A message stays in that set for ever and can be delivered at any later step, or at no step. That one device covers delay, reordering, duplication and loss together. A step is a proposer starting, or one message being delivered and changing something. The search follows every possible step from every situation it reaches, and stops when it finds nothing new. Two situations that differ only in which acceptor is called 1, 2 or 3 are counted once, because all acceptors follow the same rule and a majority is counted, not named. The tests check that shortcut by running the smallest search both ways: 31,329 situations without it, 5,489 with it, and the same answer.
+
+**Stopping.** A machine that stops is a machine that never takes another step. The plain search already includes every run in which some machine happens never to receive another message, so stopping adds nothing new for safety. The tests run it as explicit "this machine stops now" steps anyway, for acceptors and proposers, which is the 171,344 row. In the five-acceptor row the proposers are never told that their proposal was accepted. That removes steps that only affect what a proposer knows, and leaves proposers free to act for longer, so it searches more behaviour of the acceptors, not less. Two larger searches were run while writing this lesson and are not part of the tests that run on every change, because they take minutes: five acceptors with nothing left out, 851,820 situations, and three acceptors with two numbers for each proposer, 1,389,661 situations. Neither found a run that chooses two values.
+
+**Why adopting is enough.** Lamport's argument, compressed. Say proposal `m` with value `v` was chosen, so a majority `C` accepted it. Take the next proposal number above `m` that anyone issues, `n`. Its proposer heard promises from a majority `S`, and `S` shares a member with `C`. Could that member have promised `n` before accepting `m`? No: having promised `n`, it would have refused `m`. So it had accepted `m` when it promised, and reported it. Nothing between `m` and `n` exists, so `m` is the highest proposal reported and the proposer must use `v`. For the number after that, the highest proposal reported is `m` or a later one, and every later one already carries `v`. And so on upwards. The paper states this as its invariant P2c.
+
+**What FLP assumes, and what it doesn't say.** The model is generous to the protocol: the message system is reliable, delivering every message "correctly and exactly once", and at most one process stops. The only freedom the adversary has is timing. The result is that some run never decides. It doesn't say such runs are likely, and as Lamport's remark above says, real systems step around it with randomness or with timeouts. The paper's own summary of what this means in practice is that every such protocol has a "window of vulnerability" in which a badly timed delay holds everything up.
+</GoDeeper>
+
+<Quiz
+  id="conc-consensus-1"
+  q="A proposer sends prepare 7 to five acceptors. Three reply. One reports it accepted proposal 4 with value A, one reports proposal 6 with value B, and one reports nothing. What must the proposer do?"
+  options={["Propose its own value, since no value has a majority among the replies", "Propose A, because it was accepted first", "Propose B, the value of the highest-numbered proposal reported"]}
+  answer={2}
+  explain="The rule is the value of the highest-numbered proposal among the responses. The proposer can't tell whether B was chosen: two acceptors it didn't hear from might have accepted proposal 6 as well. It doesn't need to know. Proposing B is safe either way, and proposing anything else might not be."
+/>
+
+<Quiz
+  id="conc-consensus-2"
+  q="A team runs four machines instead of three 'for extra safety'. How many stopped machines can each cluster survive?"
+  options={["Three machines survive one, four machines survive two", "Both survive one, and the cluster of four has one more machine that can fail", "Four machines survive one, three machines survive none"]}
+  answer={1}
+  explain="A majority of three is two, so it can lose one. A majority of four is three, so it can also lose only one. The fourth machine adds something that can break without adding a failure you can survive. Five is the next size that helps."
+/>
+
+<Quiz
+  id="conc-consensus-3"
+  q="Two proposers keep overtaking each other for a minute, and no value is chosen. Which statement is right?"
+  options={["Paxos has a bug: it should always choose a value", "Agreement was never broken. Paxos promises that two values are never chosen, and by the FLP result no protocol can also promise a value is always chosen when messages can be delayed without limit", "The acceptors should accept the older proposal to break the tie"]}
+  answer={1}
+  explain="Nothing bad happened: no two machines disagree. What failed to happen was something good. Real systems make the duel unlikely with a single leader and timeouts, and accept that an unlucky run can stall. Accepting an older proposal after promising a newer one is exactly the rule whose removal the lab lets you try, and the search finds the run where it chooses two values."
+/>
+
+## What to remember
+
+- Consensus means several machines choosing one value, so that no two of them ever disagree about it.
+- Any two majorities share a machine. That's why a majority is the unit of agreement, why five machines survive two failures, and why four are no better than three.
+- Paxos: ask a majority to promise first, and if anyone reports an accepted value, propose **that** value and not your own.
+- Paxos never chooses two values. It doesn't promise to choose one, and the FLP result says nothing could promise both when messages can be delayed without limit.
+- Trying every order of messages on a small system is a search with stated bounds. It finds bugs that reading the code doesn't. It isn't a proof.

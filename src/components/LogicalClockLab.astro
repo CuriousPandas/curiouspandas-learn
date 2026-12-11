@@ -1,0 +1,239 @@
+---
+import '../styles/widgets.css';
+import '../styles/concurrency-c.css';
+---
+<div class="widget card dc lclock" data-lclock>
+  <div class="widget-head">
+    <strong>Logical Clock Lab</strong>
+    <span class="pill info">three processes, stepped by you</span>
+  </div>
+  <div class="dc-grid">
+    <div class="dc-main">
+      <p class="dc-h">1. Make things happen</p>
+      <div class="controls">
+        <button class="btn small" type="button" data-local="0">Event on A</button>
+        <button class="btn small" type="button" data-local="1">Event on B</button>
+        <button class="btn small" type="button" data-local="2">Event on C</button>
+      </div>
+      <div class="controls">
+        <label>From <select data-from><option value="0">A</option><option value="1">B</option><option value="2">C</option></select></label>
+        <label>to <select data-to><option value="0">A</option><option value="1" selected>B</option><option value="2">C</option></select></label>
+        <button class="btn small primary" type="button" data-send>Send</button>
+        <button class="btn small" type="button" data-reset>Start again</button>
+      </div>
+      <p class="dc-note" data-said role="status">Nothing has happened yet. Every clock reads 0.</p>
+
+      <p class="dc-h">2. In flight: press a message to deliver it, in any order you like</p>
+      <ul class="dc-list" data-flight aria-label="Messages sent and not yet delivered"></ul>
+      <p class="dc-note" data-noflight>No messages in flight.</p>
+
+      <p class="dc-h">3. The run so far</p>
+      <ul class="dc-chips" data-clocks aria-label="Each process's clocks now">
+        <li data-clock="0"></li><li data-clock="1"></li><li data-clock="2"></li>
+      </ul>
+      <div class="dc-scroll" tabindex="0" role="group" aria-label="The diagram of the run. It scrolls sideways when it is wider than the screen">
+        <svg data-svg role="img" aria-labelledby="lclock-title" width="400" height="168" viewBox="0 0 400 168">
+          <title id="lclock-title" data-svgtitle>A diagram with one line for each of A, B and C. No events yet.</title>
+          <defs>
+            <marker id="lclock-tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="lc-tip" /></marker>
+          </defs>
+          <g data-lanes></g>
+          <g data-arrows></g>
+          <g data-dots></g>
+        </svg>
+      </div>
+      <p class="dc-note">Each circle is an event, and the number in it is its Lamport time. Time on this picture runs left to right in the order you pressed the buttons, which no process in the lab can see.</p>
+
+      <p class="dc-h">4. Events: press two to compare them</p>
+      <ul class="dc-list" data-events aria-label="Every event, with its Lamport time L and its vector V"></ul>
+      <p class="dc-note" data-noevents>No events yet.</p>
+      <p class="dc-verdict" data-verdict role="status"></p>
+    </div>
+    <div data-mission-panel></div>
+  </div>
+</div>
+
+<script>
+  import { CLOCK_MISSION } from '../lib/concurrency/dist-missions.ts';
+  import { PROC_NAMES, evName, vecLeq, type Ev, type Msg } from '../lib/concurrency/dist-clocks.ts';
+  import { mountMission, el } from '../lib/ui.ts';
+
+  const MAX = 24;
+  const SVG = 'http://www.w3.org/2000/svg';
+  const svgEl = (tag: string, attrs: Record<string, string | number>, text?: string) => {
+    const e = document.createElementNS(SVG, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+    if (text !== undefined) e.textContent = text;
+    return e;
+  };
+  const X = (id: number) => 46 + id * 44, Y = (proc: number) => 34 + proc * 50;
+  const vec = (v: number[]) => `[${v.join(', ')}]`;
+  const WHAT: Record<string, string> = { local: 'local event', send: 'sent', recv: 'received' };
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-lclock]')) {
+    const q = <T extends Element = HTMLElement>(s: string) => root.querySelector<T>(s)!;
+    const state = CLOCK_MISSION.setup();
+    const refresh = mountMission(q('[data-mission-panel]'), CLOCK_MISSION, () => state);
+    const svg = q<SVGSVGElement>('[data-svg]');
+    let picked: number[] = [];
+    let stubs = new Map<number, SVGElement>();
+    let flightButtons = new Map<number, HTMLElement>();
+    let eventButtons: HTMLButtonElement[] = [];
+
+    const drawLanes = () => {
+      const w = Math.max(400, X(Math.max(7, state.lab.sim.events.length)) + 20);
+      svg.setAttribute('width', String(w));
+      svg.setAttribute('viewBox', `0 0 ${w} 168`);
+      q('[data-lanes]').replaceChildren(...[0, 1, 2].flatMap((p) => [
+        svgEl('line', { x1: 26, x2: w - 8, y1: Y(p), y2: Y(p), class: 'lc-lane' }),
+        svgEl('text', { x: 6, y: Y(p) + 5, class: 'lc-name' }, PROC_NAMES[p]),
+      ]));
+    };
+
+    const describe = (e: Ev) => {
+      const m = e.msg === undefined ? null : state.lab.sim.msgs[e.msg];
+      const detail = e.kind === 'send' ? ` to ${PROC_NAMES[m!.to]}` : e.kind === 'recv' ? ` from ${PROC_NAMES[m!.from]}` : '';
+      return `${evName(e)}: ${WHAT[e.kind]}${detail}. L ${e.lamport}, V ${vec(e.vector)}`;
+    };
+
+    const showClocks = () => {
+      const sim = state.lab.sim;
+      [0, 1, 2].forEach((p) => { q(`[data-clock="${p}"]`).textContent = `${PROC_NAMES[p]}: L ${sim.lamport[p]}, V ${vec(sim.vector[p])}`; });
+      q('[data-noflight]').hidden = sim.pending().length > 0;
+      q('[data-noevents]').hidden = sim.events.length > 0;
+      const arrows = sim.msgs.filter((m) => m.received !== null).length;
+      q('[data-svgtitle]').textContent = sim.events.length
+        ? `A diagram with one line for each of A, B and C: ${sim.events.length} events, ${arrows} delivered messages drawn as arrows and ${sim.pending().length} still in flight. The list of events below says the same in words.`
+        : 'A diagram with one line for each of A, B and C. No events yet.';
+    };
+
+    const addEvent = (e: Ev) => {
+      drawLanes();
+      q('[data-dots]').append(
+        svgEl('circle', { cx: X(e.id), cy: Y(e.proc), r: 13, class: `lc-dot lc-${e.kind}`, 'data-dot': e.id }),
+        svgEl('text', { x: X(e.id), y: Y(e.proc) + 4.5, class: 'lc-time' }, String(e.lamport)),
+        svgEl('text', { x: X(e.id), y: Y(e.proc) - 17, class: 'lc-label' }, evName(e)),
+      );
+      const b = el('button', { type: 'button', class: 'btn small', 'aria-pressed': 'false', 'data-event': String(e.id) }, describe(e));
+      b.addEventListener('click', guard(() => pick(e.id)));
+      eventButtons.push(b);
+      q('[data-events]').append(el('li', {}, b));
+    };
+
+    const addMessage = (m: Msg) => {
+      const send = state.lab.sim.events[m.sent];
+      const down = m.to > m.from ? 1 : -1;
+      const stub = svgEl('line', { x1: X(send.id), y1: Y(send.proc) + down * 13, x2: X(send.id) + 14, y2: Y(send.proc) + down * 30, class: 'lc-stub', 'marker-end': 'url(#lclock-tip)' });
+      q('[data-arrows]').append(stub);
+      stubs.set(m.id, stub);
+      const b = el('button', { type: 'button', class: 'btn small', 'data-deliver': String(m.id) }, `m${m.id + 1}: ${PROC_NAMES[m.from]} to ${PROC_NAMES[m.to]}, carrying time ${m.lamport}`);
+      const li = el('li', {}, b);
+      b.addEventListener('click', guard(() => deliver(m.id)));
+      flightButtons.set(m.id, li);
+      q('[data-flight]').append(li);
+    };
+
+    const full = () => {
+      if (state.lab.sim.events.length < MAX) return false;
+      q('[data-said]').textContent = `This lab holds ${MAX} events, and it is full. Press "Start again" to clear it. Your mission progress stays.`;
+      return true;
+    };
+
+    const local = (p: number) => {
+      if (full()) return;
+      const before = state.lab.sim.lamport[p];
+      const e = state.lab.local(p);
+      addEvent(e);
+      q('[data-said]').textContent = `${evName(e)}: an event on ${PROC_NAMES[p]}. Its clock went from ${before} to ${e.lamport}. Nobody else's moved.`;
+    };
+    const send = () => {
+      if (full()) return;
+      const from = Number(q<HTMLSelectElement>('[data-from]').value), to = Number(q<HTMLSelectElement>('[data-to]').value);
+      if (from === to) { q('[data-said]').textContent = 'Choose two different processes: a message goes from one to another.'; return; }
+      const m = state.lab.send(from, to);
+      addEvent(state.lab.sim.events[m.sent]);
+      addMessage(m);
+      q('[data-said]').textContent = `${evName(state.lab.sim.events[m.sent])}: ${PROC_NAMES[from]} ticked to ${m.lamport} and sent message m${m.id + 1} to ${PROC_NAMES[to]}, stamped with time ${m.lamport}. It is in flight until you deliver it.`;
+    };
+    const deliver = (id: number) => {
+      if (full()) return;
+      const m = state.lab.sim.msgs[id];
+      const e = state.lab.deliver(id);
+      addEvent(e);
+      stubs.get(id)?.remove();
+      const s = state.lab.sim.events[m.sent];
+      q('[data-arrows]').append(svgEl('line', { x1: X(s.id), y1: Y(s.proc) + (e.proc > s.proc ? 13 : -13), x2: X(e.id), y2: Y(e.proc) + (e.proc > s.proc ? -13 : 13), class: 'lc-arrow', 'marker-end': 'url(#lclock-tip)' }));
+      const li = flightButtons.get(id);
+      // The button that was pressed is about to go. Move focus somewhere that still exists first.
+      if (li?.contains(document.activeElement)) q<HTMLElement>('[data-send]').focus();
+      li?.remove();
+      const jumped = e.lamport - e.before! > 1;
+      q('[data-said]').textContent = `${evName(e)}: ${PROC_NAMES[e.proc]} received m${id + 1}. Its clock read ${e.before} and the message carried ${m.lamport}, so the clock becomes max(${e.before}, ${m.lamport}) + 1 = ${e.lamport}.${jumped ? ' It jumped: the message came from further ahead.' : ''}`;
+    };
+
+    const pick = (id: number) => {
+      picked = picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id].slice(-2);
+      eventButtons.forEach((b, i) => b.setAttribute('aria-pressed', String(picked.includes(i))));
+      root.querySelectorAll('[data-dot]').forEach((d) => d.classList.toggle('lc-picked', picked.includes(Number(d.getAttribute('data-dot')))));
+      const verdict = q('[data-verdict]');
+      if (picked.length < 2) { verdict.textContent = picked.length ? `${evName(state.lab.sim.events[picked[0]])} chosen. Press a second event to compare.` : ''; verdict.className = 'dc-verdict'; return; }
+      const sim = state.lab.sim;
+      const c = state.lab.compare(picked[0], picked[1]);
+      const a = sim.events[c.a], b = sim.events[c.b];
+      const [first, second] = c.truth === 'after' ? [b, a] : [a, b];
+      const numbers = `Lamport times: ${evName(a)} is ${a.lamport}, ${evName(b)} is ${b.lamport}. Vectors: ${vec(a.vector)} and ${vec(b.vector)}.`;
+      if (c.truth === 'concurrent') {
+        const ahead = (x: Ev, y: Ev) => x.vector.map((v, i) => (v > y.vector[i] ? PROC_NAMES[i] : '')).filter(Boolean).join(' and ');
+        const lam = a.lamport === b.lamport ? 'Their Lamport times are equal.' : `The Lamport times differ, and that tells you nothing here: ${evName(a.lamport < b.lamport ? a : b)} has the smaller number and did not happen first.`;
+        verdict.textContent = `${evName(a)} and ${evName(b)} are concurrent: no chain of arrows leads from either to the other, so neither could have affected the other. ${numbers} ${lam} The vectors show it: ${evName(a)} is ahead in position ${ahead(a, b)}, and ${evName(b)} is ahead in position ${ahead(b, a)}.`;
+        verdict.className = 'dc-verdict';
+      } else {
+        const chain = sim.path(first.id, second.id)!.map((i) => evName(sim.events[i])).join(' → ');
+        const leq = vecLeq(first.vector, second.vector);
+        verdict.textContent = `${evName(first)} happened before ${evName(second)}. The chain of arrows: ${chain}. ${numbers} As the rules promise, the earlier event has the smaller Lamport time (${first.lamport} < ${second.lamport}), and its vector is ${leq ? 'no bigger in any position' : 'NOT smaller, which is a bug in this page'}.`;
+        verdict.className = 'dc-verdict good';
+      }
+    };
+
+    const reset = () => {
+      // The lab keeps what the learner has already seen, so clearing a full run costs no mission progress.
+      state.lab.clear();
+      picked = []; stubs = new Map(); flightButtons = new Map(); eventButtons = [];
+      for (const s of ['[data-arrows]', '[data-dots]', '[data-flight]', '[data-events]']) q(s).replaceChildren();
+      q('[data-verdict]').textContent = '';
+      q('[data-said]').textContent = 'Cleared. Every clock reads 0 again.';
+      drawLanes();
+    };
+
+    function guard(fn: () => void) {
+      return () => {
+        try { fn(); showClocks(); refresh(); }
+        catch (e) {
+          q('[data-said]').textContent = `This is a bug in this page's lab, not something you did. Details for a bug report: ${e instanceof Error ? e.message : String(e)}`;
+          console.error(`The logical clock lab failed: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      };
+    }
+
+    root.querySelectorAll<HTMLElement>('[data-local]').forEach((b) => b.addEventListener('click', guard(() => local(Number(b.dataset.local)))));
+    q('[data-send]').addEventListener('click', guard(send));
+    q('[data-reset]').addEventListener('click', guard(reset));
+    drawLanes(); showClocks(); refresh();
+  }
+</script>
+
+<style is:global>
+  /* Keeps its drawn size and scrolls inside its wrapper. Shrunk to fit, 24 events on a phone were unreadable. */
+  .lclock svg[data-svg] { max-width: none; flex: none; }
+  .lclock .lc-lane { stroke: var(--line-2); stroke-width: 2; }
+  .lclock .lc-name { font: 700 14px var(--sans); fill: var(--ink); }
+  .lclock .lc-dot { fill: var(--panel); stroke: var(--ink-2); stroke-width: 2; }
+  .lclock .lc-dot.lc-send { stroke: var(--sky); }
+  .lclock .lc-dot.lc-recv { stroke: var(--bamboo); }
+  .lclock .lc-dot.lc-picked { stroke-width: 4; stroke-dasharray: 5 3; }
+  .lclock .lc-time { font: 700 12px var(--sans); fill: var(--ink); text-anchor: middle; }
+  .lclock .lc-label { font: 11px var(--sans); fill: var(--ink-2); text-anchor: middle; }
+  .lclock .lc-arrow { stroke: var(--ink-2); stroke-width: 1.6; }
+  .lclock .lc-stub { stroke: var(--ink-2); stroke-width: 1.6; stroke-dasharray: 4 3; }
+  .lclock .lc-tip { fill: var(--ink-2); }
+</style>

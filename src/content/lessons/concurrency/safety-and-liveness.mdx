@@ -1,0 +1,196 @@
+---
+title: Nothing bad, and something good, eventually
+summary: A set of traffic lights stuck on red in every direction has never caused a crash. Every promise a concurrent system makes is one of two kinds, and the two fail in different ways - one with a step you can point to, the other with a loop that never ends. Break five small protocols both ways, then have the page check every state.
+minutes: 20
+xp: 50
+tiers: [browser]
+builds_on: [concurrency/deadlock]
+sources:
+  - title: Leslie Lamport - Proving the correctness of multiprocess programs (IEEE Transactions on Software Engineering, 1977)
+    url: https://lamport.azurewebsites.net/pubs/proving.pdf
+  - title: Bowen Alpern and Fred Schneider - Defining liveness (Information Processing Letters, 1985)
+    url: https://www.cs.cornell.edu/fbs/publications/DefLiveness.pdf
+  - title: Gary Peterson - Myths about the mutual exclusion problem (Information Processing Letters, 1981)
+    url: https://zoo.cs.yale.edu/classes/cs323/doc/Peterson.pdf
+  - title: Leslie Lamport - The temporal logic of actions (ACM TOPLAS, 1994)
+    url: https://lamport.azurewebsites.net/pubs/lamport-actions.pdf
+  - title: Leslie Lamport - notes on his own papers (where the two words came from)
+    url: https://lamport.azurewebsites.net/pubs/pubs.html
+---
+
+Here is a set of traffic lights with a perfect safety record. It shows red in every direction, all day, every day. No two cars have ever met in the middle of that junction.
+
+Nobody would call it correct. But try to say what is wrong with it using the kind of rule the last few lessons have been about. "Two threads are never inside at once": it obeys that. "The total is never wrong": nothing is ever counted wrongly, because nothing is ever counted.
+
+What the red lights break is a different kind of rule: every car that arrives gets through in the end. And that kind of rule has an odd feature. Stand at the junction for an hour and you have not seen it broken. The light might change in the next minute. To see the rule fail you would have to wait for ever.
+
+Those two kinds of rule have names, and telling them apart is one of the most useful habits in this whole trail.
+
+## Two kinds of promise
+
+In 1977 Leslie Lamport was working out how to prove that a program with several processes is correct, and found he needed two different sorts of proof for two sorts of claim. He named them:
+
+- "A safety property is one which states that something will not happen."
+- "A liveness property is one which states that something must happen."
+
+He later said where the words came from: "I stole those terms from Petri nets", a way of modelling concurrent systems, "where they have similar but formally very different meanings."
+
+The usual shorthand comes from a 1985 paper by Bowen Alpern and Fred Schneider: safety says some **bad thing** never happens, and liveness says some **good thing** does happen. Their examples of safety include mutual exclusion and "deadlock freedom". Their examples of liveness include "starvation freedom" and "termination".
+
+That shorthand is a good start, but "bad" and "good" aren't what really separates the two. This is:
+
+- **Safety.** If the property is broken, it is broken at a particular step. Alpern and Schneider: "if the 'bad thing' happens during an execution, then there is an identifiable point at which it happens." Once it has happened, nothing later can undo it.
+- **Liveness.** However badly things have gone so far, the property can still come true. In their words, "no partial execution is irremediable: it always remains possible for the required 'good thing' to occur in the future." It can only fail over a run that goes on for ever.
+
+So ask one question of any requirement: **what would a failure look like?** If the answer is "a log that ends with the bad thing in it", the requirement is safety. If the answer is "a log that never ends and never contains the good thing", it's liveness.
+
+## Deadlock is on the safety side
+
+[The last lesson you need for this one](/learn/concurrency/deadlock/) was about deadlock, where every thread is waiting for another and none can move. It feels like a liveness failure, because nothing good is happening. By the test above it isn't.
+
+A deadlock is a state. The program reaches it at a particular step, and a short log shows the whole thing: this thread took lock 1, that thread took lock 2, each asked for the other's. Nothing later can undo it. "The program never reaches a deadlocked state" is a safety property, and that's why the lock-ordering fix could rule it out for good.
+
+The liveness failures are the ones where everybody keeps moving. In **livelock**, threads keep reacting to each other and none gets anywhere, like two people in a corridor stepping aside the same way again and again. In **starvation**, the system as a whole is busy and one particular thread never gets its turn.
+
+| Requirement | Kind | A failure looks like |
+|---|---|---|
+| Never two in the critical section | safety | a run that ends with both inside |
+| Never a deadlock | safety | a run that ends with nobody able to step |
+| A function never returns a wrong answer | safety | a run that ends with the wrong answer returned |
+| Every waiting thread gets in eventually | liveness | an endless run in which one keeps waiting |
+| The program finishes | liveness | an endless run |
+| Every request gets a reply | liveness | an endless run with a request still open |
+
+## Break it both ways
+
+Two processes, A and B, run the same few lines over and over, each trying to get into a critical section. You choose who takes each step. There are five protocols to try, from none at all up to a correct one. The lab watches for three things: both inside at once, nobody able to step, and a loop in which both keep stepping and nobody gets in.
+
+<SafeLiveLab />
+
+<Callout kind="real">
+What this lab is and isn't. It is two processes and at most four lines each, so small that every state can be listed: the largest protocol here has 20. Nothing runs at the same time. One process takes one whole line as a single step, including lines such as "wait until your flag == 0 or turn == you", which on a real machine are several separate reads. Peterson's own paper is careful to say that in his version that test "is not evaluated atomically". And real programs have far too many states to list the way this page does.
+</Callout>
+
+Here is what checking every state finds for each protocol:
+
+- **Check the lock, then take it** (13 states). Never both inside: broken in 4 steps. Never stuck: holds. Whoever tries gets in: broken by a loop.
+- **Raise my flag, then wait for yours to drop** (8 states). Never both inside: holds. Never stuck: broken in 2 steps. Whoever tries gets in: broken: it stops.
+- **Raise my flag, and back off if yours is up** (15 states). Never both inside: holds. Never stuck: holds. Whoever tries gets in: broken by a loop.
+- **Peterson's algorithm** (20 states). Never both inside: holds. Never stuck: holds. Whoever tries gets in: holds, if scheduling is fair.
+
+Look at the third one. It never lets two in. It never gets stuck. A reviewer checking for the bugs from earlier lessons would pass it. And two processes running it in step with each other will be polite for ever and neither will get in.
+
+## One schedule is not enough
+
+The first protocol, "check the lock, then take it", is the check-then-act mistake from earlier in this trail. Each process takes two steps to get in. With two steps each, there are six orders the four steps can come in. This program tries all six.
+
+<CodeLab code={`def both_inside(order):
+    lock = 0
+    passed = []
+    inside = []
+    for who in order:
+        if who in passed:
+            lock = 1                 # second step: take the lock and go in
+            inside.append(who)
+        elif lock == 0:
+            passed.append(who)       # first step: saw the lock free
+    return len(inside) == 2
+
+def orders(a, b):
+    # every way to interleave a steps of A with b steps of B
+    if a == 0 and b == 0:
+        return [[]]
+    out = []
+    if a > 0:
+        for rest in orders(a - 1, b):
+            out.append(["A"] + rest)
+    if b > 0:
+        for rest in orders(a, b - 1):
+            out.append(["B"] + rest)
+    return out
+
+bad = 0
+total = 0
+for order in orders(2, 2):
+    total += 1
+    if both_inside(order):
+        bad += 1
+        print("both inside:", " ".join(order))
+print(bad, "of", total, "orders break it")`} />
+
+It breaks in four of the six. The two orders that work are the ones where one process takes both its steps before the other starts. If that is the order a test happens to run, the test passes, and that's how a bug like this survives testing. A test runs one order. Listing them all is a different activity, and it's the only one that can tell you "never".
+
+<Callout kind="trap">
+A test that runs a program and watches can find a safety failure: it happens, the test sees it. No test of that kind can find a liveness failure. If the good thing hasn't happened after ten seconds, the test can't tell "never will" from "would have, in the eleventh". A common way round this is to turn a liveness wish into a safety rule with a number in it. "Every request gets a reply" can't be seen to fail. "Every request gets a reply within two seconds" can: at two seconds and no reply, the bad thing has happened, at a moment you can point to. A timeout is a liveness requirement rewritten as a safety one, at the price of sometimes being wrong about a slow reply.
+</Callout>
+
+## Fair to whom?
+
+Peterson's algorithm passed all three checks "if scheduling is fair", and the condition matters. Suppose the scheduler runs B, and only B, for ever. A never moves, so A never gets in. That's true of every protocol anyone could write. It tells you about the scheduler.
+
+So liveness is always claimed under an assumption about scheduling, called **fairness**. Lamport's 1977 paper builds it into what counts as a run worth considering: one "in which every process that does not halt" keeps being moved forward, without end. The lab uses the usual precise form of that idea: a process that is able to take a step, and stays able, is not passed over for ever.
+
+Peterson states the goal for his algorithm in the same two parts this lesson started with: the protocols "must preserve mutual exclusion and not have deadlock or lockout." The first is safety. "No deadlock or lockout means that no process waits forever inside a protocol", and that "forever" is the mark of liveness.
+
+## Using the split when you design
+
+Write requirements in two lists. The split earns its keep straight away, because each list on its own is easy to satisfy and useless:
+
+- A system that does nothing meets every safety requirement. The all-red traffic lights do. So does a database that refuses every write, or a lock that nobody is ever given.
+- A system that does anything at all, whenever asked, meets most liveness requirements. Lights that are green in every direction keep the traffic moving.
+
+A real design is the tension between the lists, and when something has to give, you should know in advance which list gives. [The consensus lesson](/learn/concurrency/consensus/) in this trail is a clean example: the Paxos algorithm never lets two machines disagree, whatever the network does, and it stops making progress when it has to. That's a choice of safety over liveness, made on purpose. A social media feed that shows you slightly stale posts while a server is unreachable has made the opposite choice.
+
+The two lists also need different evidence. For safety you look for a property that is true at the start and that no single step can break, called an **invariant**. For liveness you need an argument that the system keeps getting closer to the good thing and can't go round for ever.
+
+<GoDeeper title="The formal definitions, always and eventually, and two kinds of fairness">
+**Alpern and Schneider's definitions.** Treat a run as an infinite sequence of states (a program that finishes repeats its last state for ever), and a property as a set of runs. A property is a **safety property** if every run that is not in it has a finite beginning that already settles the matter: no way of continuing that beginning gives a run in the property. A property is a **liveness property** if every finite beginning can be continued into some run that is in the property. Their paper then proves a result that says the two kinds are all you need: "Every property P is the intersection of a safety property and a liveness property." "The program finishes with the right answer" splits into "it never finishes with a wrong answer", which is safety, and "it finishes", which is liveness.
+
+**Always and eventually.** Temporal logic gives these ideas symbols. For a statement `F` about the current state, `□F` says `F` is true at every moment of the run, and Lamport's paper on the subject reads it as "F is always true". `◇F` says `F` is true at some moment, now or later: "F is eventually true". The two are tied together the way "all" and "some" are: `◇F` means the same as "not always not F".
+
+With those, the lab's three checks are short:
+
+```text
+□ not (A inside and B inside)          never both inside
+□ (somebody can step)                  never stuck
+□ ◇ (A inside)                         A gets in again and again
+```
+
+A formula of the shape `□(something about one state)` is a safety property. The third line, "always, eventually", says that at every moment there is still a later moment when A is inside, and that is a liveness property.
+
+**Weak and strong fairness.** The fairness the lab assumes is the weaker of two standard kinds. Lamport defines weak fairness as: an operation "must be executed if it remains possible to do so for a long enough time". Strong fairness asks more: the operation must be executed if it is possible "often enough", even if it keeps becoming impossible in between. The difference shows in the lab's first protocol. Under weak fairness A can be starved while waiting for the lock: B takes the lock, releases it, and takes it again before A is scheduled, so A's wait is never possible for long. The page reports that loop. A strongly fair scheduler would have to let A in, because the lock was free again and again.
+
+**How the page checks liveness.** It lists every reachable state, then looks for a group of states that can all reach each other, in none of which the process is inside, and in which each process either takes a step or is at some point unable to. A run can circle inside such a group for ever, fairly. If there is no such group, no fair run keeps the process out. The site's tests check every one of the lab's answers a second way, by trying runs one at a time: every run of up to 16 steps for the two safety checks, and every loop of up to 12 steps for the liveness check.
+</GoDeeper>
+
+<Quiz
+  id="conc-safelive-1"
+  q="A team writes the requirement 'the service never returns another user's data'. What kind of property is it, and what would show it had failed?"
+  options={["Liveness: you would have to watch the service for ever", "Safety: one response containing another user's data, at one moment in one log", "Neither: it is a security requirement"]}
+  answer={1}
+  explain="If it fails, it fails at a step you can point to, and nothing afterwards undoes it. That is the mark of a safety property. Security requirements are properties like any others, and this one is safety."
+/>
+
+<Quiz
+  id="conc-safelive-2"
+  q="Two threads each need two locks and take them in opposite orders. They deadlock. Which kind of property was broken?"
+  options={["Liveness, because nothing good happens afterwards", "Safety, because the deadlock is a state reached at a particular step, and a finite log shows all of it", "Both equally"]}
+  answer={1}
+  explain="'Never reach a deadlocked state' is a safety property: Alpern and Schneider list deadlock freedom among their examples. It is true that nothing good happens afterwards, so the liveness property 'each thread eventually finishes' fails as well, but the thing that went wrong is a finite event. That's why a fixed lock order, which makes the bad state unreachable, cures it."
+/>
+
+<Quiz
+  id="conc-safelive-3"
+  q="A test runs a worker pool for 60 seconds and one job never completes. What has the test shown?"
+  options={["That the job can never complete: a liveness failure", "Nothing about 'never'. It has shown the job did not complete within 60 seconds, which is a failure only if the requirement had a time limit in it", "That the pool is deadlocked"]}
+  answer={1}
+  explain="A finite test can't show a liveness failure, because the good thing might have happened in second 61. It can show that a deadline was missed, which is a safety failure of a requirement with a number in it. To claim 'never' you need a different kind of evidence: a deadlock you can see in a stack dump, or a loop you can show repeats."
+/>
+
+## What to remember
+
+- A **safety** property says something never happens. When it fails, it fails at a step you can point to, and a finite log is the whole evidence.
+- A **liveness** property says something does happen, eventually. It can only fail over an endless run, so no finite test can catch it failing.
+- Deadlock is a safety failure: a bad state, reached at a step. Livelock and starvation are liveness failures: everyone keeps moving and somebody never arrives.
+- Doing nothing is perfectly safe. A design is the balance between its two lists, and you should know which one gives way under pressure.
+- Liveness is always claimed for a fair scheduler. A timeout turns a liveness wish into a safety rule you can test.
